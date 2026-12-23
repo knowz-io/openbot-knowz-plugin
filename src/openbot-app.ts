@@ -19,6 +19,13 @@ const dataDirectory = () => profile() ?? join(homedir(), "Library", "Application
 const WINDOW = "openbot-app://app/index.html";
 const QUIET_MS = 60_000;
 
+/** OpenBot has agents that work, and a restart would stop them. */
+export class OpenBotBusy extends MemoryError {
+  constructor() {
+    super("config", "OpenBot was busy in the last minute. Wait until its agents finish, or quit OpenBot, then run: knowz-openbot connect");
+  }
+}
+
 export class OpenBotApp {
   readonly #child: ChildProcess;
   readonly #waiting = new Map<number, { resolve: (value: any) => void; reject: (error: Error) => void }>();
@@ -111,7 +118,7 @@ export async function quitOpenBot(): Promise<void> {
   if (pid === null) return;
   const written = statSync(join(dataDirectory(), "openbot.db-wal"), { throwIfNoEntry: false })?.mtimeMs ?? 0;
   if (Date.now() - written < QUIET_MS) {
-    throw problem("OpenBot was busy in the last minute. Wait until its agents finish, or quit OpenBot, then try again.");
+    throw new OpenBotBusy();
   }
   process.kill(pid, "SIGTERM");
   await until("OpenBot to close", async () => runningPid() === null);

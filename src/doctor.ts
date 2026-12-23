@@ -1,16 +1,18 @@
 import { randomBytes } from "node:crypto";
 import { statSync } from "node:fs";
 import { join } from "node:path";
-import { type AdapterConfig, adapterDirectory, loadConfig } from "./config.ts";
+import { type AdapterConfig, loadConfig } from "./config.ts";
 import { readSignIn } from "./credentials.ts";
 import { MemoryError, toMemoryError } from "./errors.ts";
+import { adapterDirectory } from "./files.ts";
 import { KnowzApi } from "./knowz-api.ts";
 import { MemoryService } from "./memory.ts";
 import { type Access, accessOf } from "./scopes.ts";
+import { profilesOf } from "./settings.ts";
 import { SERVER_NAME, VERSION } from "./tools.ts";
 
 export interface DoctorOptions {
-  /** Without this, the doctor saves one test memory in each private vault and deletes it again. */
+  /** Without this, the doctor saves one test memory in the main vault of the agents and deletes it again. */
   readOnly: boolean;
   print: (line: string) => void;
 }
@@ -34,38 +36,42 @@ export async function runDoctor(options: DoctorOptions): Promise<boolean> {
     const value = loadConfig();
     const mode = statSync(join(adapterDirectory(), "config.json")).mode & 0o077;
     if (mode !== 0 && process.platform !== "win32") {
-      throw problem("Other users of this computer can read the configuration. Run setup again.");
+      throw problem("Other users of this computer can read the settings. Run: knowz-openbot start");
     }
-    return { value, detail: `profile ${value.profile}, ${value.agents.length} agent(s), ${value.shared.length} shared` };
+    return { value, detail: `profile ${value.profile}, ${value.agents.length} agent(s), ${value.vaults.length} vault(s)` };
   });
   if (!config) return false;
 
   await check("adapter", async () => ({ value: true, detail: await adapterState(config) }));
 
-  const api = new KnowzApi({ signIn: () => readSignIn(config.profile) });
-  const vaults = await check("sign-in", async () => {
-    const value = await api.listVaults();
-    return { value, detail: `${readSignIn(config.profile).apiUrl} accepts profile ${config.profile}` };
-  });
-  if (!vaults) return false;
+  const memory = new MemoryService((profile) => new KnowzApi({ signIn: () => readSignIn(profile) }));
+  const signIns = await Promise.all(
+    profilesOf(config).map((profile) =>
+      check(`sign-in ${profile}`, async () => {
+        const { workspace, email } = await memory.api(profile).account();
+        return { value: true, detail: `${readSignIn(profile).apiUrl} accepts it for ${email || workspace}` };
+      }),
+    ),
+  );
+  if (signIns.includes(null)) return false;
 
   if (config.agents.length === 0) {
     options.print("FAIL  agents: no agent is connected. Run: knowz-openbot connect");
     return false;
   }
-  const memory = new MemoryService(api);
+  const tested = new Set<string>();
   for (const agent of config.agents) {
     const access = accessOf(config, agent);
     const usable = await check(`vaults of ${agent.name}`, async () => {
-      const scopes = await memory.status(access);
-      const own = scopes[0];
-      if (!own?.write) throw problem(`The sign-in cannot write to the vault "${own?.vault}".`);
-      return {
-        value: true,
-        detail: scopes.map((scope) => `${scope.scope} = "${scope.vault}" (${scope.memories})`).join(", "),
-      };
+      const vaults = await memory.status(access);
+      const broken = vaults.find((vault) => vault.problem);
+      if (broken) throw problem(`${broken.vault}: ${broken.problem}`);
+      const lost = vaults.find((vault, index) => access.scopes[index]!.write && !vault.write);
+      if (lost) throw problem(`The sign-in cannot write to the vault "${lost.vault}".`);
+      return { value: true, detail: vaults.map(({ vault, write, memories }) => `${vault} (${memories}${write ? "" : ", read only"})`).join(", ") };
     });
-    if (usable && !options.readOnly) {
+    if (usable && !options.readOnly && !tested.has(agent.main)) {
+      tested.add(agent.main);
       await check(`save and recall as ${agent.name}`, () => saveAndRecall(memory, config, access));
     }
   }
@@ -96,7 +102,7 @@ async function saveAndRecall(
   try {
     // The question shares no key word with the memory, so only a search by meaning can find it.
     for (let attempt = 0; attempt < 15; attempt += 1) {
-      const result = await memory.recall(config, access, "When does the boat depart?");
+      const result = await memory.recall(config, access, "When does the boat depart?", { vaults: [access.agent.main] });
       if (result.complete && result.memories.some((entry) => entry.id === saved.memory.id)) {
         const seconds = ((performance.now() - started) / 1_000).toFixed(1);
         return { value: true, detail: `saved, found by meaning and deleted again in ${seconds} s` };

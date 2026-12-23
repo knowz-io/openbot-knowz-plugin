@@ -1,7 +1,7 @@
 import type { AdapterConfig } from "./config.ts";
-import { MemoryError } from "./errors.ts";
+import { MemoryError, toMemoryError } from "./errors.ts";
 import type { Item, KnowzApi } from "./knowz-api.ts";
-import { type Access, PRIVATE_SCOPE, type Scope, scopeNamed, scopesFor } from "./scopes.ts";
+import { type Access, type Scope, scopeForSave, scopeNamed, scopesForSearch, type Selection } from "./scopes.ts";
 
 export const MAX_MEMORY_CHARS = 8_000;
 const MAX_QUERY_CHARS = 1_000;
@@ -10,10 +10,13 @@ const MEANING_HITS = 8;
 const WORD_HITS = 3;
 const DUPLICATE_CANDIDATES = 20;
 export const LIST_PAGE_SIZE = 20;
+/** How long the adapter trusts what it knows about the vaults below a vault. */
+const TREE_MS = 30_000;
 
 export interface Memory {
   id: string;
-  scope: string;
+  /** The name of the vault in the rules of the agent. */
+  vault: string;
   updatedAt: string;
   text: string;
 }
@@ -28,55 +31,92 @@ export interface RecallResult {
   memories: Memory[];
   /** False when search by meaning did not cover everything. */
   complete: boolean;
+  searched: string[];
+  left: Scope[];
+  /** Vaults that did not answer. The other vaults can still have the memory. */
+  failed: { vault: string; reason: string }[];
+}
+
+export interface VaultStatus {
+  vault: string;
+  write: boolean;
+  /** Absent when Knowz did not answer for this vault. */
+  knowz_vault?: string;
+  memories?: number;
+  problem?: string;
+  save: string;
+  search: string;
+}
+
+interface Owned {
+  memory: Memory;
+  scope: Scope;
 }
 
 /** Memory operations for one authenticated agent. Knowz is the only store: nothing is cached or queued here. */
 export class MemoryService {
-  readonly #api: KnowzApi;
+  readonly #apiFor: (profile: string) => KnowzApi;
+  readonly #apis = new Map<string, KnowzApi>();
   readonly #vaultLocks = new Map<string, Promise<unknown>>();
+  readonly #trees = new Map<string, { until: number; parents: Promise<Map<string, string | null>> }>();
 
-  constructor(api: KnowzApi) {
-    this.#api = api;
+  /** `apiFor` makes the client of one Knowz account. It is called once for each. */
+  constructor(apiFor: (profile: string) => KnowzApi) {
+    this.#apiFor = apiFor;
   }
 
-  async save(config: AdapterConfig, access: Access, content: string, bankId?: string): Promise<SaveResult> {
+  api(profile: string): KnowzApi {
+    const known = this.#apis.get(profile) ?? this.#apiFor(profile);
+    this.#apis.set(profile, known);
+    return known;
+  }
+
+  /** Saves to the named vault, else to the main vault of the agent. */
+  async save(config: AdapterConfig, access: Access, content: string, to: { bankId?: string; vault?: string } = {}): Promise<SaveResult> {
     const text = checkedText(content);
-    const scope = writable(scopesFor(config, access, bankId)[0]);
-    return this.#inVault(scope.vaultId, async () => {
-      const existing = await this.#findSame(scope, text);
-      if (existing) return { memory: existing, created: false };
-      const id = await this.#api.createItem(scope.vaultId, titleOf(text), text);
-      return { memory: await this.#confirm(id, scope, text), created: true };
-    });
+    const scope = to.vault === undefined ? scopeForSave(config, access, to.bankId) : scopeNamed(access, to.vault);
+    return this.#saveIn(writable(scope), text);
   }
 
-  async recall(config: AdapterConfig, access: Access, query: string, bankId?: string): Promise<RecallResult> {
+  async recall(config: AdapterConfig, access: Access, query: string, where: { bankId?: string; vaults?: string[] } = {}): Promise<RecallResult> {
     const wanted = query.trim().slice(0, MAX_QUERY_CHARS);
     if (!wanted) throw new MemoryError("invalid", "The search text is empty.");
-    const found = await Promise.all(
-      scopesFor(config, access, bankId).map(async (scope) => {
+    const { scopes, left }: Selection = where.vaults?.length
+      ? { scopes: [...new Set(where.vaults)].map((name) => scopeNamed(access, name)), left: [] }
+      : scopesForSearch(config, access, wanted, where.bankId);
+    const answers = await Promise.allSettled(
+      scopes.map(async (scope) => {
+        const api = this.api(scope.profile);
         const [meaning, words] = await Promise.all([
-          this.#api.semanticSearch(scope.vaultId, wanted, MEANING_HITS),
-          this.#api.wordSearch(scope.vaultId, wanted, WORD_HITS),
+          api.semanticSearch(scope.vaultId, wanted, MEANING_HITS, scope.children),
+          api.wordSearch(scope.vaultId, wanted, WORD_HITS, scope.children),
         ]);
         const ids = [...new Set([...meaning.ids, ...words])];
         const memories = await Promise.all(ids.map((id) => this.#read(id, scope)));
         // Knowz also reports an empty vault as incomplete, and there is nothing to miss in one.
-        const complete = meaning.complete || (await this.#api.listItems(scope.vaultId, 1, 1)).total === 0;
+        const complete = meaning.complete || (await api.listItems(scope.vaultId, 1, 1, scope.children)).total === 0;
         return { memories: memories.filter((memory) => memory !== null), complete };
       }),
     );
+    const found = answers.flatMap((answer) => (answer.status === "fulfilled" ? [answer.value] : []));
+    const errors = answers.map((answer) => (answer.status === "rejected" ? answer.reason : null));
+    if (found.length === 0) throw errors[0];
+    // A vault can be below another one of the same agent, so the same memory can come twice.
+    const seen = new Set<string>();
     return {
-      memories: interleave(found.map((entry) => entry.memories)),
+      memories: interleave(found.map((entry) => entry.memories)).filter(({ id }) => !seen.has(id) && Boolean(seen.add(id))),
       complete: found.every((entry) => entry.complete),
+      searched: scopes.filter((_, index) => !errors[index]).map((scope) => scope.name),
+      left,
+      failed: scopes.flatMap((scope, index) => (errors[index] ? [{ vault: scope.name, reason: toMemoryError(errors[index]).message }] : [])),
     };
   }
 
   async correct(access: Access, id: string, content: string): Promise<Memory> {
     const text = checkedText(content);
-    const { scope } = await this.#owned(access, id);
+    const { scope } = await this.#writable(access, id);
     return this.#inVault(scope.vaultId, async () => {
-      await this.#api.updateItem(id, {
+      await this.api(scope.profile).updateItem(id, {
         title: titleOf(text),
         content: text,
         changeReason: "Corrected by an OpenBot agent",
@@ -86,41 +126,64 @@ export class MemoryService {
   }
 
   async forget(access: Access, id: string): Promise<Memory> {
-    const { memory } = await this.#owned(access, id);
-    await this.#api.deleteItem(id);
-    if (await this.#api.getItem(id)) throw new MemoryError("server", "Knowz still has this memory. It is not deleted.");
+    const { memory, scope } = await this.#writable(access, id);
+    await this.#delete(id, scope);
     return memory;
   }
 
   /** Moves the memory, so there is one copy to correct or forget. */
-  async share(access: Access, id: string, target: string): Promise<Memory> {
-    const { memory, scope: from } = await this.#owned(access, id);
-    const to = scopeNamed(access, target);
-    if (!to) throw new MemoryError("forbidden", `This agent has no access to a shared memory with the name "${target}".`);
-    writable(to);
-    if (to.vaultId === from.vaultId) return memory;
-    await this.#api.updateItem(id, { vaultId: to.vaultId, changeReason: `Moved to ${to.name} by an OpenBot agent` });
-    return this.#confirm(id, to, memory.text);
+  async move(access: Access, id: string, target: string): Promise<Memory> {
+    const { memory, scope: from } = await this.#writable(access, id);
+    const to = writable(scopeNamed(access, target));
+    if (sameId(to.vaultId, from.vaultId)) return memory;
+    if (to.profile === from.profile) {
+      await this.api(to.profile).updateItem(id, { vaultId: to.vaultId, changeReason: `Moved to ${to.name} by an OpenBot agent` });
+      return this.#confirm(id, to, memory.text);
+    }
+    // Knowz cannot move between accounts. The old one goes only after the new one is confirmed.
+    const { memory: saved } = await this.#saveIn(to, memory.text);
+    await this.#delete(id, from).catch((error: unknown) => {
+      const reason = error instanceof MemoryError ? error.message : "";
+      throw new MemoryError("server", `It is saved in "${to.name}" now, but the old copy in "${from.name}" is still there. ${reason}`.trim(), { cause: error });
+    });
+    return saved;
   }
 
-  async list(access: Access, scopeName: string, page: number): Promise<{ memories: Memory[]; total: number }> {
-    const scope = scopeNamed(access, scopeName);
-    if (!scope) throw new MemoryError("forbidden", `This agent has no access to a memory with the name "${scopeName}".`);
-    const { items, total } = await this.#api.listItems(scope.vaultId, page, LIST_PAGE_SIZE);
+  async list(access: Access, vault: string | undefined, page: number): Promise<{ vault: string; memories: Memory[]; total: number }> {
+    const scope = vault === undefined ? access.scopes[0] : scopeNamed(access, vault);
+    const { items, total } = await this.api(scope.profile).listItems(scope.vaultId, page, LIST_PAGE_SIZE, scope.children);
     const memories = await Promise.all(items.map((item) => this.#read(item.id, scope)));
-    return { memories: memories.filter((memory) => memory !== null), total };
+    return { vault: scope.name, memories: memories.filter((memory) => memory !== null), total };
   }
 
-  async status(access: Access): Promise<{ scope: string; vault: string; write: boolean; memories: number }[]> {
+  async status(access: Access): Promise<VaultStatus[]> {
     return Promise.all(
-      [access.own, ...access.shared].map(async (scope) => {
-        const [vault, page] = await Promise.all([
-          this.#api.getVault(scope.vaultId),
-          this.#api.listItems(scope.vaultId, 1, 1),
-        ]);
-        return { scope: scope.name, vault: vault.name, write: scope.write && vault.canWrite, memories: page.total };
+      access.scopes.map(async (scope) => {
+        const { name, save, search } = scope;
+        try {
+          const api = this.api(scope.profile);
+          const [vault, page] = await Promise.all([api.getVault(scope.vaultId), api.listItems(scope.vaultId, 1, 1, scope.children)]);
+          return { vault: name, write: scope.write && vault.canWrite, knowz_vault: vault.name, memories: page.total, save, search };
+        } catch (error) {
+          return { vault: name, write: false, problem: toMemoryError(error).message, save, search };
+        }
       }),
     );
+  }
+
+  async #saveIn(scope: Scope, text: string): Promise<SaveResult> {
+    return this.#inVault(scope.vaultId, async () => {
+      const existing = await this.#findSame(scope, text);
+      if (existing) return { memory: existing, created: false };
+      const id = await this.api(scope.profile).createItem(scope.vaultId, titleOf(text), text);
+      return { memory: await this.#confirm(id, scope, text), created: true };
+    });
+  }
+
+  async #delete(id: string, scope: Scope): Promise<void> {
+    const api = this.api(scope.profile);
+    await api.deleteItem(id);
+    if (await api.getItem(id)) throw new MemoryError("server", "Knowz still has this memory. It is not deleted.");
   }
 
   /**
@@ -128,31 +191,76 @@ export class MemoryService {
    * memory gives its new text, and a forgotten or moved memory gives nothing.
    */
   async #read(id: string, scope: Scope): Promise<Memory | null> {
-    const item = await this.#api.getItem(id);
-    return item && sameId(item.vaultId, scope.vaultId) ? toMemory(item, scope) : null;
+    const item = await this.api(scope.profile).getItem(id);
+    return item && (await this.#isIn(item.vaultId, scope)) ? toMemory(item, scope) : null;
   }
 
-  /** Finds a memory by ID, but only inside the scopes of this agent. Another agent's ID looks like no ID. */
-  async #owned(access: Access, id: string): Promise<{ memory: Memory; scope: Scope }> {
-    const item = await this.#api.getItem(id).catch((error: unknown) => {
-      if (error instanceof MemoryError && (error.kind === "forbidden" || error.kind === "not-found")) return null;
-      throw error;
-    });
-    const scope = [access.own, ...access.shared].find((entry) => item && sameId(entry.vaultId, item.vaultId));
-    if (!item || !scope) throw new MemoryError("not-found", "This agent has no memory with this ID.");
-    return { memory: toMemory(item, scope), scope: writable(scope) };
+  /** True for the vault itself and, when its rule says so, for a vault below it. */
+  async #isIn(vaultId: string, scope: Scope): Promise<boolean> {
+    if (sameId(vaultId, scope.vaultId)) return true;
+    if (!scope.children) return false;
+    const parents = await this.#tree(scope.profile);
+    const passed = new Set<string>();
+    for (let at = parents.get(vaultId.toLowerCase()) ?? null; at && !passed.has(at); at = parents.get(at) ?? null) {
+      if (sameId(at, scope.vaultId)) return true;
+      passed.add(at);
+    }
+    return false;
+  }
+
+  #tree(profile: string): Promise<Map<string, string | null>> {
+    const known = this.#trees.get(profile);
+    if (known && known.until > Date.now()) return known.parents;
+    const parents = this.api(profile)
+      .listVaults()
+      .then((vaults) => new Map(vaults.map((vault) => [vault.id.toLowerCase(), vault.parentId?.toLowerCase() ?? null])));
+    this.#trees.set(profile, { until: Date.now() + TREE_MS, parents });
+    parents.catch(() => this.#trees.delete(profile));
+    return parents;
+  }
+
+  /** Finds a memory by ID, but only inside the vaults of this agent. Another agent's ID looks like no ID. */
+  async #owned(access: Access, id: string): Promise<Owned> {
+    let failure: unknown = null;
+    for (const profile of new Set(access.scopes.map((scope) => scope.profile))) {
+      const item = await this.api(profile)
+        .getItem(id)
+        .catch((error: unknown) => {
+          const elsewhere = error instanceof MemoryError && (error.kind === "forbidden" || error.kind === "not-found");
+          if (!elsewhere) failure = error;
+          return null;
+        });
+      if (!item) continue;
+      const own = access.scopes.filter((scope) => scope.profile === profile);
+      const scope = own.find((entry) => sameId(entry.vaultId, item.vaultId)) ?? (await this.#above(item.vaultId, own));
+      if (scope) return { memory: toMemory(item, scope), scope: { ...scope, vaultId: item.vaultId } };
+    }
+    if (failure) throw failure;
+    throw new MemoryError("not-found", "This agent has no memory with this ID.");
+  }
+
+  async #above(vaultId: string, scopes: Scope[]): Promise<Scope | undefined> {
+    for (const scope of scopes) if (await this.#isIn(vaultId, scope)) return scope;
+    return undefined;
+  }
+
+  async #writable(access: Access, id: string): Promise<Owned> {
+    const owned = await this.#owned(access, id);
+    writable(owned.scope);
+    return owned;
   }
 
   async #findSame(scope: Scope, text: string): Promise<Memory | null> {
     // An item with the same title ranks first, so equal text is always among the candidates.
-    const ids = await this.#api.wordSearch(scope.vaultId, titleOf(text), DUPLICATE_CANDIDATES);
-    const candidates = await Promise.all(ids.map((id) => this.#read(id, scope)));
+    const only = { ...scope, children: false };
+    const ids = await this.api(scope.profile).wordSearch(scope.vaultId, titleOf(text), DUPLICATE_CANDIDATES);
+    const candidates = await Promise.all(ids.map((id) => this.#read(id, only)));
     return candidates.find((memory) => memory !== null && sameText(memory.text, text)) ?? null;
   }
 
   /** Reads a write back. A save counts only after Knowz returns it from the right vault. */
   async #confirm(id: string, scope: Scope, text: string): Promise<Memory> {
-    const memory = await this.#read(id, scope);
+    const memory = await this.#read(id, { ...scope, children: false });
     if (!memory || !sameText(memory.text, text)) {
       throw new MemoryError("server", "Knowz did not return the memory as it was sent.");
     }
@@ -181,9 +289,9 @@ function checkedText(content: string): string {
   return text;
 }
 
-function writable(scope: Scope | undefined): Scope {
-  if (scope?.write) return scope;
-  throw new MemoryError("forbidden", `This agent can read "${scope?.name ?? PRIVATE_SCOPE}" but cannot change it.`);
+function writable(scope: Scope): Scope {
+  if (scope.write) return scope;
+  throw new MemoryError("forbidden", `This agent can read "${scope.name}" but cannot change it.`);
 }
 
 function titleOf(text: string): string {
@@ -212,7 +320,7 @@ function sameId(left: string, right: string): boolean {
 }
 
 function toMemory(item: Item, scope: Scope): Memory {
-  return { id: item.id, scope: scope.name, updatedAt: item.updatedAt, text: item.content };
+  return { id: item.id, vault: scope.name, updatedAt: item.updatedAt, text: item.content };
 }
 
 /** Ranks of different vaults cannot be compared, so the best of each comes first. */

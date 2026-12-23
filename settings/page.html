@@ -1,0 +1,348 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Knowz memory for OpenBot</title>
+<style nonce="%NONCE%">
+  :root {
+    color-scheme: light dark;
+    --paper: light-dark(#f3f6f8, #14202b);
+    --sheet: light-dark(#ffffff, #1b2a37);
+    --ink: light-dark(#17303f, #e6eef3);
+    --quiet: light-dark(#566b78, #9db1be);
+    --line: light-dark(#cfdae1, #34495a);
+    --act: light-dark(#0b5f86, #7cc7ea);
+    --on-act: light-dark(#ffffff, #0f1c26);
+    --stop: light-dark(#a3301f, #ff9d8c);
+    font: 16px/1.5 "Avenir Next", Avenir, "Segoe UI", system-ui, sans-serif;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--paper); color: var(--ink); }
+  main { max-width: 78rem; margin: 0 auto; padding: 2.5rem 1.5rem 8rem; }
+  h1 { font-size: 1.75rem; line-height: 1.2; font-weight: 600; margin: 0 0 .4rem; letter-spacing: -.01em; }
+  h2 { font-size: 1.2rem; font-weight: 600; margin: 0; }
+  p { margin: 0; }
+  .lead { color: var(--quiet); max-width: 62ch; }
+  .quiet { color: var(--quiet); font-size: .9rem; }
+  .board { display: grid; grid-template-columns: minmax(0, 6fr) minmax(0, 5fr); gap: 3rem; margin-top: 2.5rem; align-items: start; }
+  @media (max-width: 60rem) { .board { grid-template-columns: minmax(0, 1fr); } }
+  .head { display: flex; justify-content: space-between; align-items: center; gap: 1rem; min-height: 2.4rem; margin-bottom: .75rem; }
+
+  button, select, input, textarea { font: inherit; color: inherit; }
+  button { cursor: pointer; border: 1px solid var(--line); background: var(--sheet); border-radius: .4rem; padding: .35rem .8rem; }
+  button:hover { border-color: var(--act); }
+  button.main { background: var(--act); border-color: var(--act); color: var(--on-act); font-weight: 600; }
+  button.plain { border: 0; background: none; padding: .1rem .2rem; color: var(--act); text-decoration: underline; text-underline-offset: .2em; }
+  button:disabled { opacity: .5; cursor: default; }
+  select, input[type="text"], textarea { width: 100%; background: var(--sheet); border: 1px solid var(--line); border-radius: .4rem; padding: .4rem .55rem; }
+  textarea { resize: vertical; min-height: 3.6rem; display: block; }
+  :focus-visible { outline: 3px solid color-mix(in srgb, var(--act) 55%, transparent); outline-offset: 1px; }
+
+  /* An agent is one sentence: who, where it saves, what else it can use. */
+  .agent { border-top: 1px solid var(--line); padding: .8rem 0; display: flex; flex-wrap: wrap; align-items: center; gap: .45rem .5rem; }
+  .agent strong { font-weight: 600; }
+  .use { display: inline-flex; align-items: stretch; background: var(--sheet); border: 1px solid var(--line); border-left: .5rem solid var(--mark); border-radius: .3rem; max-width: 100%; }
+  .use select { width: auto; max-width: 14rem; border: 0; background: none; padding: .2rem .3rem; }
+  .use span { padding: .2rem .2rem .2rem .5rem; overflow-wrap: anywhere; }
+  .use button { border: 0; background: none; padding: 0 .5rem; color: var(--quiet); }
+  .add select { width: auto; color: var(--act); border-style: dashed; background: none; padding: .2rem .4rem; }
+
+  /* A vault is a drawer: its colour is the same wherever an agent uses it. */
+  .vault { background: var(--sheet); border-left: .5rem solid var(--mark); padding: 1rem 1.1rem 1.1rem; margin-bottom: .9rem; transition: opacity .15s; }
+  .vault .name { display: flex; gap: .75rem; align-items: center; }
+  .vault .name input { font-weight: 600; font-size: 1.05rem; border-color: transparent; padding-left: .3rem; margin-left: -.3rem; background: none; }
+  .vault .name input:hover, .vault .name input:focus { border-color: var(--line); }
+  .vault label { display: block; margin-top: .7rem; font-size: .9rem; }
+  .vault label textarea { margin-top: .2rem; font-size: 1rem; }
+  .vault label.check { display: flex; gap: .5rem; align-items: center; }
+  .board.looking .vault:not(.used) { opacity: .38; }
+  @media (prefers-reduced-motion: reduce) { .vault { transition: none; } }
+
+  .bar { position: fixed; inset: auto 0 0; background: var(--sheet); border-top: 1px solid var(--line); padding: .8rem 1.5rem; }
+  .bar > div { max-width: 75rem; margin: 0 auto; display: flex; gap: .75rem; align-items: center; }
+  .bar p { flex: 1; }
+  .problem { color: var(--stop); }
+  .notes { margin-top: 1.25rem; display: grid; gap: .25rem; }
+  dialog { border: 0; border-radius: .5rem; padding: 1.5rem; width: min(34rem, calc(100vw - 2rem)); background: var(--sheet); color: var(--ink); }
+  dialog::backdrop { background: rgb(10 25 35 / .45); }
+  dialog label { display: block; margin-top: .9rem; }
+  dialog .foot { display: flex; justify-content: flex-end; gap: .6rem; margin-top: 1.4rem; }
+  code { font: .92em ui-monospace, Menlo, monospace; overflow-wrap: anywhere; }
+  [hidden] { display: none !important; }
+</style>
+</head>
+<body>
+<main id="main"><p class="lead">Loading your agents and vaults.</p></main>
+<div class="bar" id="bar" hidden><div>
+  <p id="message" role="status"></p>
+  <button id="discard">Discard</button>
+  <button id="save" class="main">Save changes</button>
+</div></div>
+<dialog id="adding" aria-labelledby="adding-title"></dialog>
+<script nonce="%NONCE%">
+"use strict";
+const $ = (id) => document.getElementById(id);
+const COLOURS = ["#1f7fb0", "#c26a1a", "#4c8c3f", "#8d57b0", "#b83e63", "#13877c", "#8a7413", "#5666c9"];
+const NAME = /^[a-z0-9][a-z0-9-]{0,47}$/;
+let session = sessionStorage.getItem("session") ?? "";
+let saved = null;
+let draft = null;
+
+/** Makes an element. Text always goes in as text, so nothing from a vault can become part of the page. */
+function make(tag, properties = {}, ...children) {
+  const element = document.createElement(tag);
+  for (const [key, value] of Object.entries(properties)) {
+    if (key === "mark") element.style.setProperty("--mark", value);
+    else if (key.startsWith("aria-")) element.setAttribute(key, value);
+    else element[key] = value;
+  }
+  element.append(...children.filter((child) => child !== null));
+  return element;
+}
+
+async function call(method, path, body) {
+  const headers = { Authorization: `Bearer ${session}`, ...(body ? { "Content-Type": "application/json" } : {}) };
+  const response = await fetch(`/settings/api/${path}`, { method, headers, body: body && JSON.stringify(body) }).catch(() => null);
+  if (!response) throw new Error("The memory program does not answer. Run: knowz-openbot service install");
+  const answer = await response.json().catch(() => ({}));
+  if (response.status === 401) closed();
+  if (!response.ok) throw new Error(answer.error ?? answer.message ?? "The memory program could not do this.");
+  return answer;
+}
+
+function closed() {
+  sessionStorage.removeItem("session");
+  $("bar").hidden = true;
+  $("main").replaceChildren(
+    make("h1", {}, "Open the settings again"),
+    make("p", { className: "lead" }, "A settings link works once, and an open page ends when the memory program restarts. Run this in a terminal: ", make("code", {}, "knowz-openbot settings")),
+  );
+}
+
+const colourOf = (name) => COLOURS[Math.max(0, draft.vaults.findIndex((vault) => vault.name === name)) % COLOURS.length];
+const accountOf = (profile) => draft.accounts.find((account) => account.profile === profile);
+const knowzVault = (vault) => accountOf(vault.profile)?.vaults.find((entry) => entry.id.toLowerCase() === vault.vaultId.toLowerCase());
+
+const options = (names, chosen) => names.map((name) => make("option", { value: name, textContent: name, selected: name === chosen }));
+
+function agentRow(agent) {
+  const row = make("div", { className: "agent" });
+  const names = draft.vaults.map((vault) => vault.name);
+  const change = (edit) => () => { edit(); render(); };
+  const main = make("select", { "aria-label": `Where ${agent.name} saves` }, ...options(names, agent.main));
+  main.onchange = change(() => {
+    agent.main = main.value;
+    agent.also = agent.also.filter((entry) => entry.vault !== agent.main);
+  });
+  row.append(make("strong", {}, agent.name), "saves to", make("span", { className: "use", mark: colourOf(agent.main) }, main));
+  if (agent.also.length > 0) row.append("and also uses");
+  for (const entry of agent.also) {
+    const level = make("select", { "aria-label": `What ${agent.name} may do in ${entry.vault}` },
+      make("option", { value: "read", textContent: "read only", selected: !entry.write }),
+      make("option", { value: "write", textContent: "read and write", selected: entry.write }));
+    level.onchange = change(() => { entry.write = level.value === "write"; });
+    const remove = make("button", { type: "button", textContent: "×", title: `Stop using ${entry.vault}`, "aria-label": `${agent.name}: stop using ${entry.vault}` });
+    remove.onclick = change(() => { agent.also = agent.also.filter((other) => other !== entry); });
+    row.append(make("span", { className: "use", mark: colourOf(entry.vault) }, make("span", {}, entry.vault), level, remove));
+  }
+  const free = names.filter((name) => name !== agent.main && !agent.also.some((entry) => entry.vault === name));
+  if (free.length > 0) {
+    const add = make("select", { "aria-label": `Give ${agent.name} one more vault` }, make("option", { value: "", textContent: "Add a vault" }), ...options(free));
+    add.onchange = change(() => { agent.also.push({ vault: add.value, write: true }); });
+    row.append(make("span", { className: "add" }, add));
+  }
+  const look = (on) => () => {
+    $("board").classList.toggle("looking", on);
+    for (const card of document.querySelectorAll(".vault")) {
+      card.classList.toggle("used", on && [agent.main, ...agent.also.map((entry) => entry.vault)].includes(card.dataset.name));
+    }
+  };
+  row.onmouseenter = look(true);
+  row.onmouseleave = look(false);
+  return row;
+}
+
+function vaultCard(vault) {
+  const card = make("section", { className: "vault", mark: colourOf(vault.name), "aria-label": vault.name });
+  card.dataset.name = vault.name;
+  const knowz = knowzVault(vault);
+  const name = make("input", { type: "text", value: vault.name, "aria-label": "Name that agents use", spellcheck: false });
+  name.onchange = () => {
+    const wanted = name.value.trim().toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 48);
+    if (NAME.test(wanted) && !draft.vaults.some((other) => other !== vault && other.name === wanted)) rename(vault.name, wanted);
+    render();
+  };
+  const users = draft.agents.filter((agent) => agent.main === vault.name).map((agent) => agent.name);
+  const needed = users.length > 0 || draft.newAgents === vault.name;
+  const remove = make("button", { type: "button", className: "plain", textContent: "Remove", disabled: needed, title: needed ? "It is still the main vault of an agent, or of new agents" : "The memories stay in Knowz" });
+  remove.onclick = () => {
+    draft.vaults = draft.vaults.filter((other) => other !== vault);
+    for (const agent of draft.agents) agent.also = agent.also.filter((entry) => entry.vault !== vault.name);
+    render();
+  };
+  const rule = (key, title, hint) => {
+    const area = make("textarea", { value: vault[key], maxLength: 300, placeholder: hint });
+    area.oninput = () => { vault[key] = area.value; bar(); };
+    return make("label", {}, title, area);
+  };
+  const children = make("input", { type: "checkbox", checked: vault.children });
+  children.onchange = () => { vault.children = children.checked; bar(); };
+  const below = accountOf(vault.profile)?.vaults.some((entry) => entry.parentId?.toLowerCase() === vault.vaultId.toLowerCase());
+  card.append(
+    make("div", { className: "name" }, name, remove),
+    make("p", { className: "quiet" }, `${knowz?.name ?? "Knowz vault not found"} in ${accountOf(vault.profile)?.label ?? `the sign-in "${vault.profile}", which does not work now`}`),
+    rule("save", "What belongs here", "Decisions, contacts and deadlines of the customer Acme"),
+    rule("search", "When to look here", "If this is empty, agents use the line above"),
+    ...(below || vault.children ? [make("label", { className: "check" }, children, "Also search the vaults below it in Knowz")] : []),
+  );
+  return card;
+}
+
+function rename(from, to) {
+  const next = (name) => (name === from ? to : name);
+  for (const vault of draft.vaults) vault.name = next(vault.name);
+  for (const agent of draft.agents) {
+    agent.main = next(agent.main);
+    for (const entry of agent.also) entry.vault = next(entry.vault);
+  }
+  if (draft.newAgents) draft.newAgents = next(draft.newAgents);
+}
+
+function render() {
+  const later = make("select", { "aria-label": "Main vault of new agents" },
+    make("option", { value: "", textContent: "a new vault for each", selected: draft.newAgents === null }), ...options(draft.vaults.map((vault) => vault.name), draft.newAgents));
+  later.onchange = () => { draft.newAgents = later.value || null; render(); };
+  const add = make("button", { type: "button", textContent: "Add a vault" });
+  add.onclick = openAdding;
+  $("main").replaceChildren(
+    make("h1", {}, "Where your OpenBot agents remember"),
+    make("p", { className: "lead" }, "Choose the vaults of each agent, and write down what belongs in each vault. Agents follow the rules from their next chat. An agent can never use a vault that is not in its line."),
+    make("div", { className: "board", id: "board" },
+      make("section", { "aria-label": "Agents" },
+        make("div", { className: "head" }, make("h2", {}, "Agents")),
+        ...(draft.agents.length > 0 ? draft.agents.map(agentRow) : [make("p", { className: "quiet" }, "No agent is connected yet. Run ", make("code", {}, "knowz-openbot connect"), ".")]),
+        make("div", { className: "agent" }, "Agents that you make later save to", make("span", { className: "use", mark: draft.newAgents ? colourOf(draft.newAgents) : "transparent" }, later)),
+        make("p", { className: "quiet" }, "A new agent in OpenBot appears here after ", make("code", {}, "knowz-openbot connect"), ", which restarts OpenBot.")),
+      make("section", { "aria-label": "Vaults" },
+        make("div", { className: "head" }, make("h2", {}, "Vaults"), add),
+        ...(draft.vaults.length > 0 ? draft.vaults.map(vaultCard) : [make("p", { className: "quiet" }, "Add a vault, then choose it for an agent.")]),
+        make("div", { className: "notes quiet" },
+          ...draft.broken.map(({ profile, reason }) => make("p", {}, `The sign-in "${profile}" does not work now. ${reason}`)),
+          make("p", {}, "To use one more Knowz account, run ", make("code", {}, "knowz-openbot account add"), ", then load this page again.")))),
+  );
+  bar();
+}
+
+const routing = ({ revision, profile, vaults, agents, newAgents }) => ({
+  revision, profile, vaults, newAgents, agents: agents.map(({ id, main, also }) => ({ id, main, also })),
+});
+
+function bar(problem = "") {
+  const changed = JSON.stringify(routing(draft)) !== JSON.stringify(routing(saved));
+  $("bar").hidden = !changed && !problem;
+  $("save").disabled = $("discard").disabled = !changed;
+  $("message").textContent = problem || "You have changes that are not saved.";
+  $("message").className = problem ? "problem" : "";
+}
+
+function openAdding() {
+  const dialog = $("adding");
+  const account = make("select", {}, ...draft.accounts.map(({ profile, label }) => make("option", { value: profile, textContent: label, selected: profile === draft.profile })));
+  const choice = make("select");
+  const title = make("input", { type: "text", maxLength: 120, placeholder: "Acme" });
+  const titleLabel = make("label", {}, "Name of the new Knowz vault", title);
+  const rule = make("textarea", { maxLength: 300, placeholder: "Decisions, contacts and deadlines of the customer Acme" });
+  const problem = make("p", { className: "problem", role: "alert" });
+  const add = make("button", { type: "submit", className: "main", textContent: "Add vault" });
+  const vaults = () => accountOf(account.value)?.vaults ?? [];
+  const fill = () => {
+    const listed = new Set(draft.vaults.map((vault) => vault.vaultId.toLowerCase()));
+    const pathOf = (vault, depth = 0) => {
+      const above = depth < 6 && vaults().find((other) => other.id === vault.parentId);
+      return above ? `${pathOf(above, depth + 1)} / ${vault.name}` : vault.name;
+    };
+    const free = vaults().filter((vault) => !listed.has(vault.id.toLowerCase())).map((vault) => ({ vault, path: pathOf(vault) }));
+    choice.replaceChildren(
+      make("option", { value: "", textContent: "New vault" }),
+      ...free.sort((left, right) => left.path.localeCompare(right.path)).map(({ vault, path }) =>
+        make("option", { value: vault.id, textContent: `${path}${vault.canWrite ? "" : " (read only)"}` })));
+    pick();
+  };
+  const pick = () => {
+    titleLabel.hidden = choice.value !== "";
+    rule.value = (vaults().find((vault) => vault.id === choice.value)?.description ?? "").replace(/\s+/g, " ").trim().slice(0, 300);
+  };
+  account.onchange = fill;
+  choice.onchange = pick;
+  const cancel = make("button", { type: "button", textContent: "Cancel" });
+  cancel.onclick = () => dialog.close();
+  const form = make("form", { method: "dialog" },
+    make("h2", { id: "adding-title" }, "Add a vault"),
+    make("label", {}, "Knowz account", account),
+    make("label", {}, "Knowz vault", choice),
+    titleLabel,
+    make("label", {}, "What belongs here", rule),
+    make("p", { className: "quiet" }, "An agent that can write to a vault can also change and delete the notes that are in it."),
+    problem,
+    make("div", { className: "foot" }, cancel, add));
+  form.onsubmit = async (event) => {
+    event.preventDefault();
+    if (!choice.value && !title.value.trim()) { problem.textContent = "Type a name for the new vault."; title.focus(); return; }
+    add.disabled = true;
+    try {
+      let vault = vaults().find((entry) => entry.id === choice.value);
+      if (!vault) {
+        vault = await call("POST", "vaults", { profile: account.value, title: title.value, description: rule.value });
+        for (const state of [saved, draft]) state.accounts.find((entry) => entry.profile === account.value).vaults.push(vault);
+      }
+      const base = vault.name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+/, "").slice(0, 40).replace(/-+$/, "") || "vault";
+      let name = base;
+      for (let count = 2; draft.vaults.some((entry) => entry.name === name); count += 1) name = `${base}-${count}`;
+      draft.vaults.push({ name, profile: account.value, vaultId: vault.id, children: false, save: rule.value, search: "" });
+      dialog.close();
+      render();
+    } catch (error) {
+      problem.textContent = error.message;
+      add.disabled = false;
+    }
+  };
+  fill();
+  dialog.replaceChildren(form);
+  dialog.showModal();
+}
+
+$("discard").onclick = () => { draft = structuredClone(saved); render(); };
+$("save").onclick = async () => {
+  $("save").disabled = true;
+  try {
+    Object.assign(saved, await call("PUT", "routing", routing(draft)));
+    draft = structuredClone(saved);
+    render();
+    $("bar").hidden = false;
+    $("message").textContent = "Saved. Agents use it from their next chat.";
+  } catch (error) {
+    if (session && sessionStorage.getItem("session")) bar(error.message);
+  }
+};
+window.onbeforeunload = () => (saved && JSON.stringify(routing(draft)) !== JSON.stringify(routing(saved)) ? "" : undefined);
+
+(async () => {
+  const ticket = location.hash.slice(1);
+  history.replaceState(null, "", location.pathname);
+  try {
+    if (ticket) {
+      ({ session } = await call("POST", "open", { ticket }));
+      sessionStorage.setItem("session", session);
+    }
+    if (!session) return closed();
+    saved = await call("GET", "state");
+    draft = structuredClone(saved);
+    render();
+  } catch (error) {
+    if (sessionStorage.getItem("session")) $("main").replaceChildren(make("h1", {}, "The settings did not load"), make("p", { className: "lead" }, error.message));
+  }
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,185 @@
+import { createHash, randomBytes } from "node:crypto";
+import { readFileSync, rmSync } from "node:fs";
+import type { IncomingMessage, ServerResponse } from "node:http";
+import { z } from "zod";
+import { listAccounts } from "./accounts.ts";
+import { type AdapterConfig, ConfigParts, loadConfig, saveConfig, ticketPath } from "./config.ts";
+import { MemoryError, toMemoryError } from "./errors.ts";
+import { writePrivateFile } from "./files.ts";
+import type { KnowzApi } from "./knowz-api.ts";
+import type { MemoryService } from "./memory.ts";
+
+const TICKET_MS = 2 * 60_000;
+const SESSION_MS = 8 * 60 * 60_000;
+
+const Ticket = z.object({ hash: z.string(), until: z.number() });
+/** What the page can change. It never sees a key, and it cannot add an agent. */
+const Change = z.strictObject({
+  revision: z.string(),
+  profile: ConfigParts.profile,
+  vaults: ConfigParts.vaults,
+  agents: z.array(z.strictObject({ id: z.uuid(), main: ConfigParts.vaultName, also: ConfigParts.also })),
+  newAgents: ConfigParts.newAgents,
+});
+const NewVault = z.strictObject({ profile: ConfigParts.profile, title: z.string().trim().min(1).max(120), description: z.string().max(500) });
+
+/**
+ * The link of the settings page has a ticket that works once, for two minutes. The page changes it for a
+ * session that lives only in this program and in that browser tab, so the link in the history opens nothing.
+ */
+export function newSettingsLink(port: number): string {
+  const ticket = randomBytes(32).toString("base64url");
+  writePrivateFile(ticketPath(), JSON.stringify({ hash: hash(ticket), until: Date.now() + TICKET_MS }));
+  return `http://127.0.0.1:${port}/settings#${ticket}`;
+}
+
+export class SettingsPage {
+  readonly #memory: MemoryService;
+  readonly #log: (line: string) => void;
+  readonly #sessions = new Map<string, number>();
+
+  constructor({ memory, log }: { memory: MemoryService; log: (line: string) => void }) {
+    this.#memory = memory;
+    this.#log = log;
+  }
+
+  async handle(request: IncomingMessage, response: ServerResponse, path: string, body: unknown): Promise<void> {
+    const route = `${request.method} ${path.slice("/settings".length)}`;
+    if (route === "GET ") return sendPage(response);
+    if (route === "POST /api/open") {
+      const session = this.#open(body);
+      return session ? send(response, 200, { session }) : send(response, 401, { error: "This link was used or is too old." });
+    }
+    const given = /^Bearer\s+(\S+)$/iu.exec(request.headers.authorization ?? "")?.[1] ?? "";
+    if ((this.#sessions.get(hash(given)) ?? 0) < Date.now()) return send(response, 401, { error: "This page is closed now." });
+    try {
+      switch (route) {
+        case "GET /api/state":
+          return send(response, 200, await this.#state());
+        case "PUT /api/routing":
+          return send(response, 200, await this.#change(parsed(Change, body)));
+        case "POST /api/vaults": {
+          const { profile, title, description } = parsed(NewVault, body);
+          return send(response, 200, await this.#memory.api(profile).createVault(title, description));
+        }
+        default:
+          return send(response, 404, { error: "Not found." });
+      }
+    } catch (error) {
+      const failure = toMemoryError(error);
+      this.#log(`settings failed:${failure.kind}`);
+      return send(response, failure === error ? 400 : 500, { error: failure.message });
+    }
+  }
+
+  #open(body: unknown): string | null {
+    const ticket = (body as { ticket?: unknown } | null)?.ticket;
+    if (typeof ticket !== "string") return null;
+    try {
+      const saved = Ticket.parse(JSON.parse(readFileSync(ticketPath(), "utf8")));
+      if (saved.hash !== hash(ticket)) return null;
+      rmSync(ticketPath());
+      if (saved.until < Date.now()) return null;
+    } catch {
+      return null;
+    }
+    const session = randomBytes(32).toString("base64url");
+    this.#sessions.set(hash(session), Date.now() + SESSION_MS);
+    return session;
+  }
+
+  async #state(): Promise<object> {
+    const config = loadConfig();
+    const { accounts, broken } = await listAccounts(profilesOf(config));
+    const withVaults = await Promise.all(
+      accounts.map(async ({ profile, label }) => {
+        try {
+          return { profile, label, vaults: await this.#memory.api(profile).listVaults() };
+        } catch (error) {
+          return { profile, label, vaults: [], problem: toMemoryError(error).message };
+        }
+      }),
+    );
+    return { ...editable(config), accounts: withVaults, broken };
+  }
+
+  async #change({ revision, agents, ...rest }: z.infer<typeof Change>): Promise<object> {
+    const before = loadConfig();
+    if (revision !== revisionOf(before)) {
+      throw new MemoryError("invalid", "The settings were changed in another place. Load this page again, then make your change.");
+    }
+    const choices = new Map(agents.map((agent) => [agent.id, agent]));
+    const after: AdapterConfig = {
+      ...before,
+      ...rest,
+      agents: before.agents.map((agent) => ({ ...agent, ...choices.get(agent.id) })),
+    };
+    await checkVaults(before, after, (profile) => this.#memory.api(profile));
+    // The checks took a moment, and nothing may be lost that came in between.
+    if (revision !== revisionOf(loadConfig())) throw new MemoryError("invalid", "The settings were changed in another place. Load this page again.");
+    saveConfig(after);
+    this.#log("settings changed");
+    return editable(loadConfig());
+  }
+}
+
+export function profilesOf(config: AdapterConfig): string[] {
+  return [...new Set([config.profile, ...config.vaults.map((vault) => vault.profile)])];
+}
+
+/** Asks Knowz about a new account, and about each vault that is new or that an agent can write to for the first time. */
+export async function checkVaults(before: AdapterConfig, after: AdapterConfig, apiFor: (profile: string) => KnowzApi): Promise<void> {
+  const written = (config: AdapterConfig) =>
+    new Set(config.agents.flatMap((agent) => [agent.main, ...agent.also.filter((entry) => entry.write).map((entry) => entry.vault)]));
+  const key = (vault: AdapterConfig["vaults"][number], config: AdapterConfig) =>
+    `${vault.profile} ${vault.vaultId.toLowerCase()} ${written(config).has(vault.name)}`;
+  const known = new Set(before.vaults.map((vault) => key(vault, before)));
+  if (after.profile !== before.profile) await apiFor(after.profile).account();
+  await Promise.all(
+    after.vaults
+      .filter((vault) => !known.has(key(vault, after)))
+      .map(async (vault) => {
+        const { name, canRead, canWrite } = await apiFor(vault.profile).getVault(vault.vaultId);
+        const missing = !canRead ? "read" : written(after).has(vault.name) && !canWrite ? "write to" : null;
+        if (missing) throw new MemoryError("forbidden", `The Knowz sign-in cannot ${missing} the vault "${name}".`);
+      }),
+  );
+}
+
+function editable(config: AdapterConfig): object {
+  const agents = config.agents.map(({ id, name, main, also }) => ({ id, name, main, also }));
+  return { revision: revisionOf(config), profile: config.profile, vaults: config.vaults, agents, newAgents: config.newAgents };
+}
+
+function revisionOf(config: AdapterConfig): string {
+  return hash(JSON.stringify(config)).slice(0, 16);
+}
+
+function hash(value: string): string {
+  return createHash("sha256").update(value).digest("hex");
+}
+
+function parsed<T>(schema: z.ZodType<T>, body: unknown): T {
+  const result = schema.safeParse(body);
+  if (result.success) return result.data;
+  const issue = result.error.issues[0];
+  throw new MemoryError("invalid", `${issue?.message ?? "The change is not valid."}`);
+}
+
+function sendPage(response: ServerResponse): void {
+  const nonce = randomBytes(16).toString("base64");
+  const page = readFileSync(new URL("../settings/page.html", import.meta.url), "utf8").replaceAll("%NONCE%", nonce);
+  response.writeHead(200, {
+    "Content-Type": "text/html; charset=utf-8",
+    "Cache-Control": "no-store",
+    "Content-Security-Policy": `default-src 'none'; script-src 'nonce-${nonce}'; style-src 'nonce-${nonce}'; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'`,
+    "Referrer-Policy": "no-referrer",
+    "X-Content-Type-Options": "nosniff",
+  });
+  response.end(page);
+}
+
+function send(response: ServerResponse, status: number, body: unknown): void {
+  response.writeHead(status, { "Content-Type": "application/json", "Cache-Control": "no-store" });
+  response.end(JSON.stringify(body));
+}

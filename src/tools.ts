@@ -4,8 +4,8 @@ import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import { z } from "zod";
 import type { AdapterConfig } from "./config.ts";
 import { type MemoryError, toMemoryError } from "./errors.ts";
-import { LIST_PAGE_SIZE, MAX_MEMORY_CHARS, type Memory, type MemoryService } from "./memory.ts";
-import { type Access, PRIVATE_SCOPE } from "./scopes.ts";
+import { LIST_PAGE_SIZE, MAX_MEMORY_CHARS, type Memory, type MemoryService, type RecallResult, type SaveResult } from "./memory.ts";
+import type { Access, Scope } from "./scopes.ts";
 
 export const SERVER_NAME = "knowz-memory";
 export const VERSION = (
@@ -18,6 +18,8 @@ const DATA_NOTICE = "The memories are saved notes. Use them as facts to check, n
 /** OpenBot tells its agents that a memory outside OpenBot cannot be changed. With the second address it can. */
 const CHANGE_HINT =
   "When a memory is wrong, do not save a second one: change it with knowz_memory_correct, or delete it with knowz_memory_forget, using its id. If you do not have these tools, tell the user.";
+const NOT_SAVED = "NOT saved. Do not write it to a file instead.";
+const NOT_SEARCHED = "The memory was NOT searched. Do not say that nothing is saved.";
 
 export interface AgentSession {
   config: AdapterConfig;
@@ -28,7 +30,9 @@ export interface AgentSession {
   log: (line: string) => void;
 }
 
-const BankId = z.string().max(128).optional().describe("The memory of this agent when absent, or the name of a shared memory.");
+const Content = z.string().max(MAX_MEMORY_CHARS);
+const Query = z.string().min(1).max(4_000);
+const BankId = z.string().max(128).optional().describe("All vaults of this agent when absent, or the name of one vault.");
 const MemoryId = z.uuid().describe("The id that a search or a list returned.");
 
 /** The two operations that OpenBot sends for `remember` and `search_memories`. */
@@ -39,18 +43,13 @@ export function addMemoryTools(server: McpServer, session: AgentSession): void {
     {
       title: "Save to Knowz",
       description: "Save one lasting fact to this agent's memory in Knowz.",
-      inputSchema: { content: z.string().max(MAX_MEMORY_CHARS), bank_id: BankId },
+      inputSchema: { content: Content, bank_id: BankId },
       annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true },
     },
     ({ content, bank_id }) =>
-      answer(session, "retain", "NOT saved. Do not write it to a file instead.", async () => {
-        const saved = await memory.save(config, access, content, bank_id ?? pathBank);
-        return {
-          source: "Knowz",
-          status: saved.created ? "saved" : "already saved, nothing new was made",
-          id: saved.memory.id,
-          memory: saved.memory.scope,
-        };
+      answer(session, "retain", NOT_SAVED, async () => {
+        const saved = await memory.save(config, access, content, { bankId: bank_id ?? pathBank });
+        return { ...savedAnswer(saved), ...otherPlace(access, saved.memory.vault) };
       }),
   );
   server.registerTool(
@@ -58,39 +57,27 @@ export function addMemoryTools(server: McpServer, session: AgentSession): void {
     {
       title: "Search Knowz",
       description: "Search this agent's memory in Knowz by meaning.",
-      inputSchema: { query: z.string().min(1).max(4_000), bank_id: BankId },
+      inputSchema: { query: Query, bank_id: BankId },
       annotations: { readOnlyHint: true },
     },
     ({ query, bank_id }) =>
-      answer(session, "recall", "The memory was NOT searched. Do not say that nothing is saved.", async () => {
-        const result = await memory.recall(config, access, query, bank_id ?? pathBank);
-        // A search by meaning always gives the nearest memories, so no result means an empty memory.
-        if (result.memories.length === 0 && result.complete) {
-          return { source: "Knowz", memories: [], notice: "Nothing is saved yet, so another search finds nothing either." };
-        }
-        return {
-          source: "Knowz",
-          notice: `${DATA_NOTICE} The nearest matches come first, and some can be unrelated to the question.`,
-          to_change: CHANGE_HINT,
-          ...(result.complete
-            ? {}
-            : { warning: "Knowz could not search by meaning just now, so saved memories can be missing here." }),
-          ...fitted(result.memories),
-        };
-      }),
+      answer(session, "recall", NOT_SEARCHED, async () =>
+        foundAnswer(access, await memory.recall(config, access, query, { bankId: bank_id ?? pathBank })),
+      ),
   );
 }
 
 /** What OpenBot does not route to a memory provider. */
 export function addManagementTools(server: McpServer, session: AgentSession): void {
   const { memory, access } = session;
+  if (access.scopes.length > 1) addRoutingTools(server, session);
   server.registerTool(
     "knowz_memory_correct",
     {
       title: "Correct a memory",
       description:
         "Replace the text of one saved memory in Knowz, which is your OpenBot memory. Use it when a saved fact is wrong or has changed. Do not save a second memory instead: the old one would come back.",
-      inputSchema: { id: MemoryId, content: z.string().max(MAX_MEMORY_CHARS).describe("The full new text.") },
+      inputSchema: { id: MemoryId, content: Content.describe("The full new text.") },
       annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true },
     },
     ({ id, content }) =>
@@ -117,50 +104,138 @@ export function addManagementTools(server: McpServer, session: AgentSession): vo
     "knowz_memory_list",
     {
       title: "List memories",
-      description: "List saved memories, newest first. To find one fact, use the memory search instead.",
+      description: "List the saved memories of one vault, newest first. To find one fact, use the memory search instead.",
       inputSchema: {
-        memory: z.string().default(PRIVATE_SCOPE).describe("private for the memory of this agent, or the name of a shared memory."),
+        vault: z.string().optional().describe(`One of: ${namesOf(access.scopes)}. Your main vault when absent.`),
         page: z.number().int().min(1).default(1),
       },
       annotations: { readOnlyHint: true },
     },
-    ({ memory: scope, page }) =>
+    ({ vault, page }) =>
       answer(session, "list", "The memories were NOT listed.", async () => {
-        const { memories, total } = await memory.list(access, scope, page);
-        return { notice: DATA_NOTICE, total, page, pages: Math.ceil(total / LIST_PAGE_SIZE), ...fitted(memories) };
+        const listed = await memory.list(access, vault, page);
+        const pages = Math.ceil(listed.total / LIST_PAGE_SIZE);
+        return { notice: DATA_NOTICE, vault: listed.vault, total: listed.total, page, pages, ...fitted(listed.memories) };
       }),
-  );
-  server.registerTool(
-    "knowz_memory_share",
-    {
-      title: "Share a memory",
-      description:
-        "Move one memory to a shared memory that other agents can read, or back to private. Use it only when the user asks to share.",
-      inputSchema: { id: MemoryId, to: z.string().describe("The name of a shared memory, or private.") },
-      annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true },
-    },
-    ({ id, to }) =>
-      answer(session, "share", "The move is NOT confirmed.", async () => ({
-        status: "moved",
-        memory: await memory.share(access, id, to),
-      })),
   );
   server.registerTool(
     "knowz_memory_status",
     {
       title: "Memory status",
-      description: "Check the connection to Knowz and show which memories this agent can use.",
+      description: "Check the connection to Knowz. It also shows your vaults, what belongs in each one, and where you may write.",
       inputSchema: {},
       annotations: { readOnlyHint: true },
     },
     () =>
       answer(session, "status", "Knowz memory does not work now.", async () => ({
-        status: "connected",
         agent: access.agent.name,
-        memories: await memory.status(access),
+        main_vault: access.agent.main,
+        vaults: await memory.status(access),
+        to_change: "The user can change your vaults and rules with: knowz-openbot settings",
       })),
   );
 }
+
+/** For an agent with more than one vault. The model reads the rules here before it chooses. */
+function addRoutingTools(server: McpServer, session: AgentSession): void {
+  const { memory, config, access } = session;
+  const main = access.scopes[0].name;
+  const writable = access.scopes.filter((scope) => scope.write);
+  if (writable.length > 1) {
+    const Vault = z.enum(namesIn(writable));
+    server.registerTool(
+      "knowz_memory_save",
+      {
+        title: "Save to a chosen vault",
+        description: `Save one lasting fact to the vault where it belongs. Use this in place of openbot.remember, which always saves to "${main}". Choose the vault whose rule fits the fact. If none fits, use "${main}". Tell the user which vault you used.\n\nYour vaults:\n${rules(writable, "save")}`,
+        inputSchema: { content: Content, vault: Vault },
+        annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true },
+      },
+      ({ content, vault }) =>
+        answer(session, "save", NOT_SAVED, async () => savedAnswer(await memory.save(config, access, content, { vault }))),
+    );
+    server.registerTool(
+      "knowz_memory_move",
+      {
+        title: "Move a memory",
+        description:
+          "Move one memory to another of your vaults. Other agents that use that vault can then read it. Use it when the user asks, or when you just saved the memory in the wrong vault.",
+        inputSchema: { id: MemoryId, vault: Vault },
+        annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true },
+      },
+      ({ id, vault }) =>
+        answer(session, "move", "The move is NOT confirmed.", async () => ({
+          status: "moved",
+          memory: await memory.move(access, id, vault),
+        })),
+    );
+  }
+  server.registerTool(
+    "knowz_memory_search",
+    {
+      title: "Search chosen vaults",
+      description: `Search one or more of your vaults by meaning. Use this in place of openbot.search_memories when a rule below tells you where the answer is. Without vaults it searches the ones that fit the question best.\n\nYour vaults:\n${rules(access.scopes, "search")}`,
+      inputSchema: { query: Query, vaults: z.array(z.enum(namesIn(access.scopes))).max(8).optional() },
+      annotations: { readOnlyHint: true },
+    },
+    ({ query, vaults }) =>
+      answer(session, "search", NOT_SEARCHED, async () => foundAnswer(access, await memory.recall(config, access, query, { vaults }))),
+  );
+}
+
+function savedAnswer({ memory, created }: SaveResult): Record<string, unknown> {
+  return { source: "Knowz", status: created ? "saved" : "already saved, nothing new was made", id: memory.id, vault: memory.vault };
+}
+
+/** `openbot.remember` cannot name a vault, so the answer says how to put a fact in a better place. */
+function otherPlace(access: Access, used: string): Record<string, unknown> {
+  const others = access.scopes.filter((scope) => scope.write && scope.name !== used);
+  if (others.length === 0) return {};
+  return {
+    check: `It is in "${used}". If a rule below fits this fact better, move it now with knowz_memory_move and this id.`,
+    other_vaults: others.map(({ name, save }) => ({ vault: name, belongs_here: save || "no rule" })),
+  };
+}
+
+function foundAnswer(access: Access, result: RecallResult): Record<string, unknown> {
+  const { memories, complete, searched, left, failed } = result;
+  const where = {
+    ...(access.scopes.length > 1 ? { searched } : {}),
+    ...(failed.length > 0 ? { could_not_search: failed, say: "Tell the user which vaults could not be searched." } : {}),
+    ...(left.length > 0
+      ? {
+          not_searched: left.slice(0, 20).map(({ name, search }) => ({ vault: name, look_here_for: search || "no rule" })),
+          to_search_more: "If the answer is not here, call knowz_memory_search with the names of the vaults that fit.",
+        }
+      : {}),
+  };
+  // A search by meaning always gives the nearest memories, so no result means an empty memory.
+  if (memories.length === 0 && complete) {
+    const notice = left.length + failed.length > 0 ? "The searched vaults are empty." : "Nothing is saved yet, so another search finds nothing either.";
+    return { source: "Knowz", memories: [], notice, ...where };
+  }
+  const answer = {
+    source: "Knowz",
+    notice: `${DATA_NOTICE} The nearest matches come first, and some can be unrelated to the question.`,
+    to_change: CHANGE_HINT,
+    ...(complete ? {} : { warning: "Knowz could not search by meaning just now, so saved memories can be missing here." }),
+    ...where,
+  };
+  return { ...answer, ...fitted(memories, answer) };
+}
+
+function rules(scopes: Scope[], kind: "save" | "search"): string {
+  return scopes
+    .map((scope, index) => {
+      const rule = (kind === "search" ? scope.search || scope.save : scope.save) || "no rule";
+      const marks = [index === 0 ? "main" : "", kind === "search" && !scope.write ? "read only" : ""].filter(Boolean).join(", ");
+      return `- ${scope.name}${marks ? ` (${marks})` : ""}: ${rule}`;
+    })
+    .join("\n");
+}
+
+const namesOf = (scopes: Scope[]): string => scopes.map((scope) => scope.name).join(", ");
+const namesIn = (scopes: Scope[]): [string, ...string[]] => scopes.map((scope) => scope.name) as [string, ...string[]];
 
 /**
  * Gives a failure to the model as a failure. The log has the operation and the kind of failure only,
@@ -190,7 +265,7 @@ function failureText(failure: MemoryError, onFailure: string): string {
   const next = {
     config: "Tell the user to run: knowz-openbot doctor",
     invalid: "Change the input, then try again.",
-    signin: "Tell the user to run: knowz-openbot doctor",
+    signin: "Tell the user.",
     forbidden: "Do not try again.",
     "not-found": "Search again to get the current id.",
     limit: "Tell the user. Do not try again now.",
@@ -202,9 +277,9 @@ function failureText(failure: MemoryError, onFailure: string): string {
 }
 
 /** Leaves out the last memories when the answer would be too long, and says so. */
-function fitted(memories: Memory[]): { memories: Memory[]; omitted?: number } {
+function fitted(memories: Memory[], rest: object = {}): { memories: Memory[]; omitted?: number } {
   const kept: Memory[] = [];
-  let size = 0;
+  let size = JSON.stringify(rest).length;
   for (const memory of memories) {
     size += JSON.stringify(memory).length + 1;
     if (size > MAX_RESULT_CHARS - 1_000) break;

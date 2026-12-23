@@ -1,5 +1,5 @@
 import { createCipheriv, randomBytes, scryptSync } from "node:crypto";
-import { mkdirSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
 import { hostname } from "node:os";
 import { join } from "node:path";
@@ -7,7 +7,7 @@ import { fileURLToPath } from "node:url";
 
 export const CLI = fileURLToPath(new URL("../src/cli.ts", import.meta.url));
 
-/** Writes a sign-in the way the Knowz CLI does when the computer has no keychain. */
+/** Writes a sign-in the way the Knowz CLI does when the computer has no keychain. Older profiles stay, without a key. */
 export function writeSignIn(directory: string, profile: string, apiUrl: string, key: string): void {
   mkdirSync(directory, { recursive: true });
   const installSalt = randomBytes(32);
@@ -28,7 +28,9 @@ export function writeSignIn(directory: string, profile: string, apiUrl: string, 
     join(directory, "credentials.enc"),
     JSON.stringify({ v: 1, mode: "machine-bound", salt: base64(salt), nonce: base64(nonce), ct: base64(ct), tag: base64(cipher.getAuthTag()) }),
   );
-  writeFileSync(join(directory, "config.json"), JSON.stringify({ activeProfile: profile, profiles: { [profile]: { apiUrl } } }));
+  const path = join(directory, "config.json");
+  const older = existsSync(path) ? JSON.parse(readFileSync(path, "utf8")).profiles : {};
+  writeFileSync(path, JSON.stringify({ activeProfile: profile, profiles: { ...older, [profile]: { apiUrl } } }));
 }
 
 export async function freePort(): Promise<string> {

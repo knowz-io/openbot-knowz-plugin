@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.3.0
+
+- **One command to install:** `start` asks for the account and the kind of memory, and does the rest. A second run updates and repairs. An AI agent can do it with `guide`.
+- **Each agent is bound to its own vaults**, with its own key: one main vault, and others to read or also to write. `connect` limits the tools of an agent to that agent.
+- **Rules for each vault** say what belongs there and when to look there. Agents see them in the new tools `knowz_memory_save` and `knowz_memory_search`.
+- **Several Knowz accounts** at the same time, with `account add`.
+- **A settings page** for agents, vaults and rules, with `settings`. The same changes work with `vault`, `agent set` and `new-agents`.
+- A vault can include the vaults below it.
+- A search covers up to four vaults, and names the others. If one account does not answer, the others still do.
+- `knowz_memory_move` takes the place of `knowz_memory_share`, also between accounts.
+- The settings of 0.2 are not taken over. The README says how to update.
+
 ## 0.2.0
 
 - `connect` gives all OpenBot agents one Knowz memory in place of OpenBot's own, and `disconnect` undoes it.

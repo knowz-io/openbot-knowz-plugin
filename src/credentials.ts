@@ -1,12 +1,13 @@
 import { createDecipheriv, scryptSync } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
 import { createRequire } from "node:module";
-import { homedir, hostname } from "node:os";
+import { hostname } from "node:os";
 import { join } from "node:path";
 import { MemoryError } from "./errors.ts";
+import { knowzCliDirectory, ownAccountsDirectory } from "./files.ts";
 
 /**
- * Reads the sign-in that the Knowz CLI saved. This module never writes it, so `knowz login`
+ * Reads the sign-ins that the Knowz CLI saved. This module never writes one, so `knowz login`
  * stays the only place where a Knowz key enters the computer.
  */
 
@@ -18,21 +19,45 @@ export interface KnowzSignIn {
   key: string;
 }
 
-export function knowzCliDirectory(): string {
-  return process.env.KNOWZ_CONFIG_DIR ?? join(homedir(), ".knowz");
-}
-
 export function readSignIn(profile: string): KnowzSignIn {
-  const apiUrl = profileApiUrl(profile);
-  const key = usesEncryptedFile() ? readEncryptedFile(profile) : readKeychain(profile);
-  if (!key) {
-    throw new MemoryError("signin", `No Knowz sign-in is saved for the profile "${profile}". ${signInHint(profile)}`);
-  }
-  return { apiUrl, key };
+  const directory = directoryOf(profile);
+  if (!directory) throw new MemoryError("signin", `This computer has no Knowz profile "${profile}". ${REPAIR}`);
+  const key = savedKey(directory, profile);
+  if (!key) throw new MemoryError("signin", `No Knowz sign-in is saved for the profile "${profile}". ${REPAIR}`);
+  return { apiUrl: checkedApiUrl(String(profilesIn(directory)[profile]?.apiUrl)), key };
 }
 
-export function signInHint(profile: string): string {
-  return `Run: knowz login --sso --profile ${profile}`;
+export interface Profile {
+  name: string;
+  /** True for a sign-in that `knowz-openbot account add` made. */
+  own: boolean;
+}
+
+/** All profiles, also the ones that the Knowz CLI lists although nobody signed in to them. */
+export function profiles(): Profile[] {
+  const names = new Set([knowzCliDirectory(), ownAccountsDirectory()].flatMap((directory) => Object.keys(profilesIn(directory))));
+  return [...names].map((name) => ({ name, own: directoryOf(name) === ownAccountsDirectory() }));
+}
+
+export function isSignedIn(profile: string): boolean {
+  const directory = directoryOf(profile);
+  return directory !== null && savedKey(directory, profile) !== null;
+}
+
+const REPAIR = "To sign in again, run `knowz-openbot account renew` in a terminal.";
+
+function directoryOf(profile: string): string | null {
+  return [knowzCliDirectory(), ownAccountsDirectory()].find((directory) => Object.hasOwn(profilesIn(directory), profile)) ?? null;
+}
+
+function profilesIn(directory: string): Record<string, { apiUrl?: unknown } | undefined> {
+  const path = join(directory, "config.json");
+  if (!existsSync(path)) return {};
+  return (parseJson(readFileSync(path, "utf8")) as { profiles?: Record<string, { apiUrl?: unknown }> } | null)?.profiles ?? {};
+}
+
+function savedKey(directory: string, profile: string): string | null {
+  return usesEncryptedFile(directory) ? readEncryptedFile(directory, profile) : readKeychain(profile);
 }
 
 /** Plain http would send the key in clear text, so only a server on this computer may use it. */
@@ -53,24 +78,9 @@ export function checkedApiUrl(value: string): string {
   return url.origin + url.pathname.replace(/\/+$/u, "");
 }
 
-function profileApiUrl(profile: string): string {
-  const path = join(knowzCliDirectory(), "config.json");
-  if (!existsSync(path)) {
-    throw new MemoryError("signin", `The Knowz CLI is not set up. ${signInHint(profile)}`);
-  }
-  const config = parseJson(readFileSync(path, "utf8")) as {
-    profiles?: Record<string, { apiUrl?: unknown } | undefined>;
-  } | null;
-  const apiUrl = config?.profiles?.[profile]?.apiUrl;
-  if (typeof apiUrl !== "string") {
-    throw new MemoryError("signin", `The Knowz CLI has no profile "${profile}". ${signInHint(profile)}`);
-  }
-  return checkedApiUrl(apiUrl);
-}
-
-function usesEncryptedFile(): boolean {
+function usesEncryptedFile(directory: string): boolean {
   if (process.env.KNOWZ_FORCE_FILE_KEYSTORE === "1") return true;
-  const marker = join(knowzCliDirectory(), "credential-backend");
+  const marker = join(directory, "credential-backend");
   return existsSync(marker) && readFileSync(marker, "utf8").trim() === "encrypted-file";
 }
 
@@ -97,8 +107,7 @@ interface Envelope {
   tag: string;
 }
 
-function readEncryptedFile(profile: string): string | null {
-  const directory = knowzCliDirectory();
+function readEncryptedFile(directory: string, profile: string): string | null {
   const path = join(directory, "credentials.enc");
   if (!existsSync(path)) return null;
   try {
@@ -118,7 +127,7 @@ function readEncryptedFile(profile: string): string | null {
     const value = (JSON.parse(plain) as Record<string, unknown>)[profile];
     return typeof value === "string" && value ? value : null;
   } catch (error) {
-    throw new MemoryError("signin", `The saved Knowz sign-in cannot be opened. ${signInHint(profile)}`, {
+    throw new MemoryError("signin", `The saved Knowz sign-in cannot be opened. ${REPAIR}`, {
       cause: error,
     });
   }

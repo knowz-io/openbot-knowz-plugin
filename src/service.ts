@@ -3,9 +3,9 @@ import { existsSync, mkdirSync, realpathSync, rmSync } from "node:fs";
 import { homedir } from "node:os";
 import { delimiter, isAbsolute, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { adapterDirectory, logPath } from "./config.ts";
+import { logPath } from "./config.ts";
 import { MemoryError } from "./errors.ts";
-import { writePrivateFile } from "./files.ts";
+import { adapterDirectory, writePrivateFile } from "./files.ts";
 
 /** A macOS LaunchAgent that keeps the adapter running for the user who is signed in. */
 

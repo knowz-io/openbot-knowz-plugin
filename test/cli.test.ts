@@ -1,6 +1,5 @@
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
-import { randomUUID } from "node:crypto";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -34,12 +33,12 @@ async function setUp(t: TestContext) {
   return { knowz, home, env, run, config: () => JSON.parse(readFileSync(join(home, ".knowz/openbot-memory/config.json"), "utf8")) };
 }
 
-test("setup, serve, doctor and uninstall work from nothing", async (t) => {
+test("start, serve, doctor and uninstall work from nothing", async (t) => {
   const { knowz, home, env, run, config } = await setUp(t);
   const port = await freePort();
   assert.match((await run("doctor")).out, /not set up/u);
-  assert.equal((await run("setup", "--profile", "bot", "--port", port)).code, 0);
-  const added = await run("agent", "add", "helper", "--create-vault", "--print-key");
+  assert.equal((await run("start", "--manual", "--account", "bot", "--private", "--port", port)).code, 0);
+  const added = await run("agent", "add", "helper", "--print-key");
   const key = /kob_\S+/u.exec(added.out)?.[0] ?? "";
   assert.match(added.out, new RegExp(`http://127.0.0.1:${port}/mcp`, "u"));
 
@@ -60,33 +59,32 @@ test("setup, serve, doctor and uninstall work from nothing", async (t) => {
   assert.equal(knowz.items.size, 0);
 
   // A new agent works without a restart, and a replaced key stops at once.
-  const other = /kob_\S+/u.exec((await run("agent", "add", "other", "--create-vault", "--print-key")).out)![0];
+  const other = /kob_\S+/u.exec((await run("agent", "add", "other", "--print-key")).out)![0];
   const url = `http://127.0.0.1:${port}/mcp`;
   await callTool(url, other, "retain", { content: "Works at once." });
   assert.deepEqual(texts(await callTool(url, other, "recall", { query: "works" })), ["Works at once."]);
   await run("agent", "key", "helper", "--print-key");
   await assert.rejects(callTool(url, key, "recall", { query: "x" }), /not valid/u);
 
-  const vaultId = config().agents[0].vaultId;
+  const vaultId = config().vaults[0].vaultId;
   const removed = await run("uninstall");
   assert.match(removed.out, new RegExp(`stay in the Knowz vault ${vaultId}`, "u"));
   assert.equal(existsSync(join(home, ".knowz/openbot-memory")), false);
   assert.equal(existsSync(join(home, ".knowz/credentials.enc")), true);
   assert.equal(knowz.vaults.size, 2);
 
-  // After a new install, the old memories are one option away.
-  await run("setup", "--profile", "bot");
-  const again = await run("agent", "add", "helper", "--create-vault");
-  assert.equal(again.code, 1);
-  assert.match(again.out, new RegExp(`already has a vault .*--vault ${vaultId}`, "u"));
-  assert.equal((await run("agent", "add", "helper", "--vault", vaultId, "--print-key")).code, 0);
+  // After a new install, an agent with the same name gets its old vault again.
+  await run("start", "--manual", "--account", "bot", "--private");
+  await run("agent", "add", "helper", "--print-key");
+  assert.equal(config().vaults[0].vaultId, vaultId);
+  assert.equal(knowz.vaults.size, 2);
 });
 
 test("the management tools also work as a local command, and only through the running adapter", async (t) => {
   const { env, run } = await setUp(t);
   const port = await freePort();
-  await run("setup", "--profile", "bot", "--port", port);
-  const key = /kob_\S+/u.exec((await run("agent", "add", "helper", "--create-vault", "--print-key")).out)![0];
+  await run("start", "--manual", "--account", "bot", "--private", "--port", port);
+  const key = /kob_\S+/u.exec((await run("agent", "add", "helper", "--print-key")).out)![0];
   const connect = async (withKey: string) => {
     const client = new Client({ name: "openbot", version: "1" });
     t.after(() => client.close());
@@ -109,7 +107,7 @@ test("the management tools also work as a local command, and only through the ru
   const client = await connect(key);
   assert.deepEqual(
     (await client.listTools()).tools.map((tool) => tool.name).sort(),
-    ["knowz_memory_correct", "knowz_memory_forget", "knowz_memory_list", "knowz_memory_share", "knowz_memory_status"],
+    ["knowz_memory_correct", "knowz_memory_forget", "knowz_memory_list", "knowz_memory_status"],
   );
   const listed = (await client.callTool({ name: "knowz_memory_list", arguments: {} })).content as { text: string }[];
   assert.match(listed[0]!.text, /plant needs water/u);
@@ -123,7 +121,7 @@ test("uninstall and skill install leave files of others alone", async (t) => {
   mkdirSync(join(skill, ".."), { recursive: true });
   writeFileSync(skill, "A skill from somebody else.");
   writeFileSync(join(home, "letter.txt"), "Mine.");
-  await run("setup", "--profile", "bot");
+  await run("start", "--manual", "--account", "bot");
   assert.match((await run("skill", "install")).out, /is a different skill/u);
   await run("uninstall");
   assert.equal(readFileSync(skill, "utf8"), "A skill from somebody else.");
@@ -131,55 +129,146 @@ test("uninstall and skill install leave files of others alone", async (t) => {
   assert.equal(existsSync(join(home, "config.json")), false);
 });
 
-test("a vault that already has notes gives a warning", async (t) => {
+test("start without a terminal says what is missing, and makes nothing", async (t) => {
+  const { knowz, home, run, config } = await setUp(t);
+  const asked = await run("start", "--manual");
+  assert.equal(asked.code, 1);
+  assert.match(asked.out, /--account bot {3}Test workspace \(bot@example\.com\)/u);
+  assert.match((await run("start", "--manual", "--account", "nobody")).out, /No Knowz sign-in fits "nobody"/u);
+  assert.equal(existsSync(join(home, ".knowz/openbot-memory/config.json")), false);
+
+  // An account can be named by its email or workspace, and all agents share one vault when nothing else is said.
+  assert.equal((await run("start", "--manual", "--account", "BOT@example.com")).code, 0);
+  assert.equal(config().profile, "bot");
+  assert.equal(config().newAgents, "openbot-memory");
+  assert.equal(knowz.vaults.size, 1);
+  assert.match((await run("start", "--manual")).out, /settings stay as they are/u);
+  assert.equal(knowz.vaults.size, 1);
+
+  // A second computer finds the same vault by its ID, and never by accident.
+  rmSync(join(home, ".knowz/openbot-memory"), { recursive: true });
+  assert.match((await run("start", "--manual", "--account", "bot")).out, /already has a vault "OpenBot memory".*--vault /u);
+});
+
+test("commands bind agents to vaults and write the rules", async (t) => {
+  const { knowz, run, config } = await setUp(t);
+  await run("start", "--manual", "--account", "bot");
+  await run("agent", "add", "Shopper", "--print-key");
+  const acme = knowz.addVault("Acme GmbH", { description: "Everything about Acme" });
+  assert.match((await run("vaults")).out, new RegExp(`${acme} {2}Acme GmbH: Everything about Acme`, "u"));
+
+  assert.match((await run("vault", "add", "acme", "--vault", acme)).out, /Belongs here: Everything about Acme/u);
+  await run("vault", "add", "family", "--create", "Family", "--save", "Preferences and shopping");
+  assert.equal((await run("vault", "set", "acme", "--search", "Any Acme question", "--children")).code, 0);
+  assert.match((await run("agent", "set", "shopper", "--main", "family", "--read", "acme")).out, /saves to family, also uses acme \(read only\)/u);
+  assert.match((await run("agent", "set", "shopper", "--also", "acme")).out, /also uses acme$/mu);
+  await run("vault", "set", "family", "--rename", "home");
+  await run("vault", "set", "acme", "--no-children");
+  const shown = JSON.parse((await run("show", "--json")).out);
+  assert.deepEqual(shown.agents, [{ name: "Shopper", main: "home", also: [{ vault: "acme", write: true }] }]);
+  assert.deepEqual(
+    shown.vaults.map((vault: Record<string, unknown>) => [vault.name, vault.account, vault.save, vault.search, vault.children]),
+    [
+      ["openbot-memory", "bot", "Memory that OpenBot agents use together.", "", false],
+      ["acme", "bot", "Everything about Acme", "Any Acme question", false],
+      ["home", "bot", "Preferences and shopping", "", false],
+    ],
+  );
+
+  for (const [args, message] of [
+    [["agent", "set", "shopper", "--main", "nowhere"], /no vault "nowhere"/u],
+    [["agent", "set", "shopper", "--drop", "home"], /is the main vault/u],
+    [["vault", "remove", "home"], /is the main vault of: Shopper/u],
+    [["vault", "remove", "openbot-memory"], /New agents get/u],
+    [["vault", "add", "again", "--vault", acme], /in the list twice/u],
+    [["vault", "add", "Not Good", "--vault", acme], /lowercase letters/u],
+    [["vault", "add", "both"], /--vault <id>, or --create/u],
+    [["vault", "add", "family", "--create", "Family"], /already has a vault "Family"/u],
+  ] as const) {
+    const before = JSON.stringify(config());
+    const refused = await run(...args);
+    assert.equal(refused.code, 1, args.join(" "));
+    assert.match(refused.out, message);
+    assert.equal(JSON.stringify(config()), before);
+  }
+  assert.equal((await run("vault", "remove", "acme")).code, 0);
+  assert.deepEqual(config().agents[0].also, []);
+  assert.match((await run("new-agents", "private")).out, /own new vault/u);
+});
+
+test("an agent cannot be bound to a vault that its sign-in cannot write to", async (t) => {
   const { knowz, run } = await setUp(t);
-  await run("setup", "--profile", "bot");
-  const vault = knowz.addVault("mine");
-  const note = { id: randomUUID(), title: "Note", content: "Note", vaultId: vault, filePath: null, updatedAt: "" };
-  knowz.items.set(note.id, note);
-  assert.match((await run("agent", "add", "one", "--vault", vault, "--print-key")).out, /already has 1 note.*read, change and delete/u);
+  await run("start", "--manual", "--account", "bot");
+  await run("agent", "add", "Shopper", "--print-key");
+  await run("vault", "add", "handbook", "--vault", knowz.addVault("Handbook", { canWrite: false }));
+  assert.match((await run("agent", "set", "Shopper", "--main", "handbook")).out, /cannot write to the vault "Handbook"/u);
+  assert.equal((await run("agent", "set", "Shopper", "--read", "handbook")).code, 0);
+});
+
+test("a second agent with the same name does not get the private vault of the first", async (t) => {
+  const { knowz, run, config } = await setUp(t);
+  await run("start", "--manual", "--account", "bot", "--private");
+  await run("agent", "add", "Bot", "--print-key");
+  await run("agent", "add", "bot", "--print-key");
+  assert.notEqual(config().agents[0].main, config().agents[1].main);
+  assert.equal(knowz.vaults.size, 2);
+});
+
+test("account add signs in with the Knowz command, and leaves the active profile alone", async (t) => {
+  const { knowz, home, env, run, config } = await setUp(t);
+  const active = readFileSync(join(home, ".knowz/config.json"), "utf8");
+  const bin = join(home, "bin");
+  mkdirSync(bin);
+  // A stand-in for `knowz login`, which writes the same files.
+  const script = `#!${process.execPath}
+if (process.argv[2] === "--version") process.exit(0);
+const { writeSignIn } = await import(${JSON.stringify(new URL("./sign-in.ts", import.meta.url).href)});
+console.log(process.argv.slice(2).join(" "));
+writeSignIn(process.env.KNOWZ_CONFIG_DIR, process.argv[5], ${JSON.stringify(knowz.address())}, "ukz_test");
+`;
+  writeFileSync(join(bin, "knowz"), script, { mode: 0o755 });
+  writeFileSync(join(bin, "package.json"), '{"type":"module"}');
+  Object.assign(env, { PATH: `${bin}:${process.env.PATH}` });
+  const added = await run("account", "add");
+  assert.match(added.out, /login --sso --profile openbot\n/u);
+  assert.match(added.out, /Added the account "openbot": Test workspace/u);
+  assert.equal(readFileSync(join(home, ".knowz/config.json"), "utf8"), active);
+  const { accounts } = JSON.parse((await run("accounts", "--json")).out);
+  // Two sign-ins to one account stay apart here, because one of them can be limited to some vaults.
+  assert.deepEqual(accounts.map((entry: { account: string }) => entry.account), ["openbot", "bot"]);
+  assert.equal((await run("start", "--manual", "--account", "openbot")).code, 0);
+  assert.equal(knowz.vaults.size, 1);
+
+  // When the sign-in ends, the vaults get a new one.
+  knowz.key = "ukz_new";
+  assert.match((await run("vaults")).out, /account renew/u);
+  assert.match((await run("account", "renew")).out, /cannot be used|did not accept/u);
+  assert.equal(config().vaults[0].profile, "openbot");
+  writeFileSync(join(bin, "knowz"), script.replace('"ukz_test"', '"ukz_new"'), { mode: 0o755 });
+  assert.match((await run("account", "renew", "openbot")).out, /The vaults use the account "openbot-\d"/u);
+  assert.match(config().vaults[0].profile, /^openbot-\d$/u);
+  assert.equal(config().profile, config().vaults[0].profile);
+  assert.match((await run("vaults")).out, /OpenBot memory/u);
+});
+
+test("the guide for an AI agent names only commands that exist", async (t) => {
+  const { run } = await setUp(t);
+  const [guide, help] = [(await run("guide")).out, (await run("--help")).out];
+  const used = [...guide.matchAll(/knowz-openbot ((?:account|vault|agent|service|skill) [a-z]+|[a-z-]+)/gu)].map((match) => match[1]!);
+  assert.ok(used.length > 8);
+  for (const command of new Set(used)) assert.ok(help.includes(command.split(" ")[0]!), command);
+  for (const option of new Set(guide.match(/--[a-z][a-z-]*/gu))) assert.ok(help.includes(option) || option === "--json", option);
 });
 
 test("the doctor names the broken part", async (t) => {
   const { knowz, run } = await setUp(t);
-  await run("setup", "--profile", "bot");
-  await run("agent", "add", "helper", "--create-vault", "--print-key");
+  await run("start", "--manual", "--account", "bot");
+  await run("agent", "add", "helper", "--print-key");
   knowz.key = "ukz_other";
-  assert.match((await run("doctor")).out, /FAIL {2}sign-in: .*expired or was revoked/u);
+  assert.match((await run("doctor")).out, /FAIL {2}sign-in bot: .*expired or was revoked/u);
   knowz.key = "ukz_test";
-  knowz.vectorSearch = true;
   [...knowz.vaults.values()][0]!.canWrite = false;
   assert.match((await run("doctor", "--read-only")).out, /FAIL {2}vaults of helper: .*cannot write/u);
-});
-
-test("setup refuses choices that would mix memories or lose the sign-in", async (t) => {
-  const { knowz, run, config } = await setUp(t);
-  assert.match((await run("setup", "--profile", "nobody")).out, /no profile "nobody".*knowz login --sso --profile nobody/u);
-  await run("setup", "--profile", "bot");
-  const vault = knowz.addVault("mine");
-  await run("agent", "add", "one", "--vault", vault, "--print-key");
-  assert.match((await run("agent", "add", "two", "--vault", vault)).out, /use the same vault/u);
-  assert.match((await run("shared", "add", "team", "--vault", vault)).out, /use the same vault/u);
-  assert.match((await run("agent", "add", "one", "--create-vault")).out, /in use/u);
-  assert.match((await run("agent", "add", "private", "--create-vault")).out, /reserved/u);
-  assert.match((await run("agent", "add", "three")).out, /--create-vault, or --vault/u);
-  assert.equal(config().agents.length, 1);
-  assert.equal(knowz.vaults.size, 1);
-});
-
-test("grants are explicit and can be read only", async (t) => {
-  const { run, config } = await setUp(t);
-  await run("setup", "--profile", "bot");
-  await run("agent", "add", "one", "--create-vault", "--print-key");
-  await run("shared", "add", "team", "--create-vault");
-  assert.deepEqual(config().shared[0].grants, []);
-  await run("shared", "grant", "team", "one", "--read-only");
-  assert.equal(config().shared[0].grants[0].write, false);
-  await run("shared", "grant", "team", "one");
-  assert.deepEqual(config().shared[0].grants.map((grant: { write: boolean }) => grant.write), [true]);
-  assert.match((await run("agent", "list")).out, /shared: team \(read and write\)/u);
-  await run("agent", "remove", "one");
-  assert.deepEqual(config().shared[0].grants, []);
 });
 
 test("the login service file is a valid property list", { skip: process.platform !== "darwin" }, () => {

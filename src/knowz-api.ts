@@ -5,8 +5,17 @@ import { MemoryError } from "./errors.ts";
 export interface Vault {
   id: string;
   name: string;
+  description: string;
+  parentId: string | null;
   canRead: boolean;
   canWrite: boolean;
+}
+
+export interface Account {
+  /** Two sign-ins with the same value reach the same vaults. */
+  id: string;
+  workspace: string;
+  email: string;
 }
 
 export interface Item {
@@ -62,6 +71,18 @@ export class KnowzApi {
 
   constructor(options: KnowzApiOptions) {
     this.#options = options;
+  }
+
+  /** Who the sign-in belongs to. */
+  async account(): Promise<Account> {
+    this.#signIn ??= this.#options.signIn();
+    const reply = await this.#send("POST", "/api/v1/auth/validate-key", { body: { apiKey: this.#signIn.key } });
+    // This address answers 400 for a key that it does not know.
+    const data = asRecord(dataOf(reply.status === 400 ? { ...reply, status: 401 } : reply));
+    const tenant = asRecord(data?.tenant);
+    const user = asRecord(data?.user);
+    const id = `${this.#signIn.apiUrl} ${requiredId(tenant?.tenantId)} ${text(user?.userId)}`;
+    return { id, workspace: text(tenant?.name), email: text(user?.email) || text(tenant?.email) };
   }
 
   async listVaults(): Promise<Vault[]> {
@@ -123,10 +144,10 @@ export class KnowzApi {
     if (reply.status !== 404) dataOf(reply);
   }
 
-  async listItems(vaultId: string, page: number, pageSize: number): Promise<ItemPage> {
+  async listItems(vaultId: string, page: number, pageSize: number, children = false): Promise<ItemPage> {
     const query = new URLSearchParams({
       vaultId,
-      includeDescendants: "false",
+      includeDescendants: String(children),
       pageNumber: String(page),
       pageSize: String(pageSize),
     });
@@ -141,8 +162,8 @@ export class KnowzApi {
   }
 
   /** Word search. It sees an item at once, before Knowz has indexed it for search by meaning. */
-  async wordSearch(vaultId: string, words: string, limit: number): Promise<string[]> {
-    const query = new URLSearchParams({ query: words, vaultId, includeChildren: "false", limit: String(limit) });
+  async wordSearch(vaultId: string, words: string, limit: number, children = false): Promise<string[]> {
+    const query = new URLSearchParams({ query: words, vaultId, includeChildren: String(children), limit: String(limit) });
     const data = await this.#data("GET", `/api/v1/knowledge/search?${query}`);
     const list = Array.isArray(data) ? data : asList(asRecord(data)?.items);
     return list.map((entry) => requiredId(asRecord(entry)?.id));
@@ -153,30 +174,30 @@ export class KnowzApi {
    * vaults cannot use it, so the client then changes to the question route, which also writes an
    * answer that nobody reads and is slower.
    */
-  semanticSearch(vaultId: string, query: string, limit: number): Promise<SemanticHits> {
+  semanticSearch(vaultId: string, query: string, limit: number, children = false): Promise<SemanticHits> {
     // Knowz runs two searches at a time for one account. One at a time leaves room for other programs.
-    const next = this.#lastSearch.then(() => this.#searchByMeaning(vaultId, query, limit));
+    const next = this.#lastSearch.then(() => this.#searchByMeaning(vaultId, query, limit, children));
     this.#lastSearch = next.catch(() => undefined);
     return next;
   }
 
-  async #searchByMeaning(vaultId: string, query: string, limit: number): Promise<SemanticHits> {
+  async #searchByMeaning(vaultId: string, query: string, limit: number, children: boolean): Promise<SemanticHits> {
     if (this.#semanticRoute === "search") {
       const reply = await this.#send("POST", "/api/v1/mcp/tools/call", {
-        body: { name: "search_knowledge", arguments: { query, vaultId, includeChildVaults: false, limit } },
+        body: { name: "search_knowledge", arguments: { query, vaultId, includeChildVaults: children, limit } },
       });
       if (reply.status !== 401 && reply.status !== 403) return vectorHits(reply);
-      const viaQuestion = await this.#questionSearch(vaultId, query, limit);
+      const viaQuestion = await this.#questionSearch(vaultId, query, limit, children);
       this.#semanticRoute = "query";
       return viaQuestion;
     }
-    return this.#questionSearch(vaultId, query, limit);
+    return this.#questionSearch(vaultId, query, limit, children);
   }
 
-  async #questionSearch(vaultId: string, query: string, limit: number): Promise<SemanticHits> {
+  async #questionSearch(vaultId: string, query: string, limit: number, children: boolean): Promise<SemanticHits> {
     const data = asRecord(
       await this.#data("POST", "/api/v1/knowledge/query", {
-        body: { query, vaultId, includeDescendants: false, maxResults: limit },
+        body: { query, vaultId, includeDescendants: children, maxResults: limit },
         timeoutMs: 60_000,
       }),
     );
@@ -242,7 +263,7 @@ function dataOf(reply: Reply): unknown {
   if (status >= 200 && status < 300 && json && json.success !== false) return json.data;
   switch (status) {
     case 401:
-      throw new MemoryError("signin", "Knowz did not accept the sign-in. It is expired or was revoked.");
+      throw new MemoryError("signin", "Knowz did not accept the sign-in. It is expired or was revoked. To sign in again, run `knowz-openbot account renew` in a terminal.");
     case 403:
       throw new MemoryError("forbidden", "The Knowz sign-in has no access to this vault.");
     case 404:
@@ -276,6 +297,8 @@ function toVault(value: unknown): Vault {
   return {
     id: requiredId(vault?.id),
     name: text(vault?.name),
+    description: text(vault?.description),
+    parentId: text(vault?.parentVaultId) || null,
     canRead: vault?.canRead !== false,
     canWrite: vault?.canWrite !== false,
   };

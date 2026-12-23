@@ -4,7 +4,7 @@ import { join } from "node:path";
 import type { TestContext } from "node:test";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
-import { type AdapterConfig, configReader, newAgent, newConfig, saveConfig } from "../src/config.ts";
+import { type AdapterConfig, configReader, newAgent, newConfig, saveConfig, type VaultConfig } from "../src/config.ts";
 import type { KnowzSignIn } from "../src/credentials.ts";
 import { KnowzApi } from "../src/knowz-api.ts";
 import { MemoryService } from "../src/memory.ts";
@@ -31,28 +31,28 @@ export interface TestVaults {
   team: string;
 }
 
-/** Runs the real adapter on a free port: alpha can write to the shared memory "team", beta can read it. */
+/** Runs the real adapter on a free port. Each agent has its own main vault. Alpha can write to "team", beta can read it. */
 export async function startAdapter(
   t: TestContext,
-  options: { vaults: TestVaults; signIn: () => KnowzSignIn; timeoutMs?: number },
+  options: { vaults: TestVaults; signIn: (profile: string) => KnowzSignIn; timeoutMs?: number },
 ): Promise<TestAdapter> {
   const directory = mkdtempSync(join(tmpdir(), "knowz-openbot-test-"));
   process.env.KNOWZ_OPENBOT_DIR = directory;
-  const alpha = newAgent("alpha", options.vaults.alpha);
-  const beta = newAgent("beta", options.vaults.beta);
   const config = newConfig("test");
+  const { alpha: alphaVault, beta: betaVault, team } = options.vaults;
+  config.vaults.push(
+    testVault("alpha-home", alphaVault),
+    testVault("beta-home", betaVault),
+    testVault("team", team, { save: "What the whole team must know", search: "Office, wifi and release questions" }),
+  );
+  const alpha = newAgent("alpha", "alpha-home");
+  const beta = newAgent("beta", "beta-home");
+  alpha.agent.also.push({ vault: "team", write: true });
+  beta.agent.also.push({ vault: "team", write: false });
   config.agents.push(alpha.agent, beta.agent);
-  config.shared.push({
-    name: "team",
-    vaultId: options.vaults.team,
-    grants: [
-      { agentId: alpha.agent.id, write: true },
-      { agentId: beta.agent.id, write: false },
-    ],
-  });
   saveConfig(config);
   const log: string[] = [];
-  const memory = new MemoryService(new KnowzApi({ signIn: options.signIn, timeoutMs: options.timeoutMs }));
+  const memory = new MemoryService((profile) => new KnowzApi({ signIn: () => options.signIn(profile), timeoutMs: options.timeoutMs }));
   const server = createAdapterServer({ readConfig: configReader(), memory, log: (line) => log.push(line) });
   const address = `http://127.0.0.1:${await listen(server, 0)}`;
   t.after(async () => {
@@ -68,6 +68,10 @@ export async function startAdapter(
     save: () => saveConfig(config),
     call: (key, path, tool, args) => callTool(address + path, key, tool, args),
   };
+}
+
+export function testVault(name: string, vaultId: string, more: Partial<VaultConfig> = {}): VaultConfig {
+  return { name, profile: "test", vaultId, children: false, save: "", search: "", ...more };
 }
 
 /** Connects again for every call, as OpenBot does. */
