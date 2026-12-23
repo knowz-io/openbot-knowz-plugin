@@ -9,12 +9,14 @@
   "repository": { "type": "git", "url": "git+https://github.com/knowz-io/openbot-knowz-plugin.git" },
   "engines": { "node": ">=22.18" },
   "bin": { "knowz-openbot": "dist/cli.js" },
-  "files": ["dist", "openbot", "skills", "README.md", "LICENSE", "SECURITY.md"],
+  "files": ["dist", "openbot", "skills", "README.md", "CHANGELOG.md", "LICENSE", "SECURITY.md"],
   "scripts": {
     "build": "rm -rf dist && tsc -p tsconfig.build.json && chmod +x dist/cli.js",
     "typecheck": "tsc -p tsconfig.json",
     "test": "node --test \"test/*.test.ts\"",
     "test:live": "node --test --test-concurrency=4 \"test/live/*.test.ts\"",
+    "test:openbot": "node --test \"test/openbot/*.test.ts\"",
+    "prepack": "npm run build",
     "check": "npm run typecheck && npm test"
   },
   "dependencies": {

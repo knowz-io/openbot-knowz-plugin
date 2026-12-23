@@ -5,6 +5,7 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
+import { runToolsBridge } from "./bridge.ts";
 import {
   type AdapterConfig,
   adapterDirectory,
@@ -38,6 +39,7 @@ const USAGE = `knowz-openbot ${VERSION}: Knowz as the memory of OpenBot agents
   shared remove <name>
   service install | uninstall                       Keep the adapter running (macOS)
   serve                                             Run the adapter in this terminal
+  tools                                             The /tools address as a local MCP command (key in KNOWZ_OPENBOT_KEY)
   skill install | uninstall                         Add the Knowz memory skill to ~/.agents/skills
   doctor [--read-only]                              Check everything, with one test memory
   uninstall                                         Remove the service, the skill and the settings
@@ -156,6 +158,8 @@ async function main(argv: string[]): Promise<void> {
       return print(uninstallService() ? "The adapter is stopped and does not start again." : "The service was not installed.");
     case "serve":
       return serve();
+    case "tools":
+      return runToolsBridge(loadConfig().port, process.env.KNOWZ_OPENBOT_KEY);
     case "skill install":
       cpSync(fileURLToPath(new URL("../skills/knowz-memory", import.meta.url)), skillPath(), { recursive: true });
       return print(`Installed ${skillPath()}. Agents see it in a new chat.`);
@@ -214,8 +218,8 @@ async function vaultFor(
 }
 
 function giveKey(config: AdapterConfig, agent: string, key: string, printKey: boolean): void {
-  print(`In OpenBot, open the settings of this agent, then Memory > Hindsight > Self-hosted, and use:`);
-  print(`  Address: http://127.0.0.1:${config.port}/mcp`);
+  print(`In OpenBot, open the settings of this agent, choose Memory > Hindsight > Local server, and use:`);
+  print(`  Server address: http://127.0.0.1:${config.port}/mcp`);
   if (printKey) return print(`  API key: ${key}`);
   if (process.platform === "darwin") {
     execFileSync("pbcopy", { input: key });

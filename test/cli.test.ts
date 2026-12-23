@@ -7,6 +7,8 @@ import { hostname, tmpdir } from "node:os";
 import { join } from "node:path";
 import { test, type TestContext } from "node:test";
 import { fileURLToPath } from "node:url";
+import { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 import { FakeKnowz } from "./fake-knowz.ts";
 import { callTool, texts } from "./helpers.ts";
 
@@ -106,6 +108,40 @@ test("setup, serve, doctor and uninstall work from nothing", async (t) => {
   assert.equal(existsSync(join(home, ".knowz/openbot-memory")), false);
   assert.equal(existsSync(join(home, ".knowz/credentials.enc")), true);
   assert.equal(knowz.vaults.size, 2);
+});
+
+test("the management tools also work as a local command, and only through the running adapter", async (t) => {
+  const { env, run } = await setUp(t);
+  const port = await freePort();
+  await run("setup", "--profile", "bot", "--port", port);
+  const key = /kob_\S+/u.exec((await run("agent", "add", "helper", "--create-vault", "--print-key")).out)![0];
+  const connect = async (withKey: string) => {
+    const client = new Client({ name: "openbot", version: "1" });
+    t.after(() => client.close());
+    await client.connect(
+      new StdioClientTransport({
+        command: process.execPath,
+        args: [CLI, "tools"],
+        env: { ...(env as Record<string, string>), KNOWZ_OPENBOT_KEY: withKey },
+        stderr: "ignore",
+      }),
+    );
+    return client;
+  };
+  await assert.rejects(connect(key), /does not answer.*service install/u);
+
+  const server = spawn(process.execPath, [CLI, "serve"], { env });
+  t.after(() => server.kill());
+  await new Promise((resolve) => server.stdout.once("data", resolve));
+  await callTool(`http://127.0.0.1:${port}/mcp`, key, "retain", { content: "The plant needs water on Mondays." });
+  const client = await connect(key);
+  assert.deepEqual(
+    (await client.listTools()).tools.map((tool) => tool.name).sort(),
+    ["knowz_memory_correct", "knowz_memory_forget", "knowz_memory_list", "knowz_memory_share", "knowz_memory_status"],
+  );
+  const listed = (await client.callTool({ name: "knowz_memory_list", arguments: {} })).content as { text: string }[];
+  assert.match(listed[0]!.text, /plant needs water/u);
+  await assert.rejects(connect("kob_wrong"), /not valid/u);
 });
 
 test("the doctor names the broken part", async (t) => {
