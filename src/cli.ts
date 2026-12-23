@@ -17,11 +17,14 @@ import {
   removeAdapterFiles,
   saveConfig,
 } from "./config.ts";
+import { connectEveryAgent, disconnectEveryAgent } from "./connect.ts";
 import { readSignIn } from "./credentials.ts";
-import { runDoctor } from "./doctor.ts";
+import { adapterState, runDoctor } from "./doctor.ts";
 import { MemoryError, toMemoryError } from "./errors.ts";
 import { KnowzApi } from "./knowz-api.ts";
 import { MemoryService } from "./memory.ts";
+import { OpenBotApp, openOpenBot, quitOpenBot, requireOpenBot } from "./openbot-app.ts";
+import { EVERY_AGENT_SCOPE, PRIVATE_SCOPE } from "./scopes.ts";
 import { createAdapterServer, listen } from "./server.ts";
 import { installService, uninstallService } from "./service.ts";
 import { VERSION } from "./tools.ts";
@@ -29,7 +32,9 @@ import { VERSION } from "./tools.ts";
 const USAGE = `knowz-openbot ${VERSION}: Knowz as the memory of OpenBot agents
 
   setup --profile <knowz profile> [--port <port>]   Choose the Knowz sign-in to use
-  agent add <name> --create-vault | --vault <id>    Give an OpenBot agent a private memory and a key
+  connect [--vault <id>]                            Give all OpenBot agents one Knowz memory (macOS, restarts OpenBot)
+  disconnect                                        Give all OpenBot agents their OpenBot memory back
+  agent add <name> --create-vault | --vault <id>    Or: give one OpenBot agent a private memory and a key
   agent key <name>                                  Make a new key; the old key stops working
   agent list
   agent remove <name>                               The vault and its memories stay in Knowz
@@ -82,7 +87,15 @@ async function main(argv: string[]): Promise<void> {
       if (values["allow-host"]) config.allowedHosts = values["allow-host"];
       const vaults = await new KnowzApi({ signIn: () => readSignIn(config.profile) }).listVaults();
       saveConfig(config);
-      return print(`Signed in with the Knowz profile "${config.profile}" (${vaults.length} vaults). Next: knowz-openbot agent add <name> --create-vault`);
+      return print(`Signed in with the Knowz profile "${config.profile}" (${vaults.length} vaults). Next: knowz-openbot service install`);
+    }
+    case "connect":
+      return connect(values.vault);
+    case "disconnect": {
+      const { port } = loadConfig();
+      requireOpenBot();
+      const changed = await inOpenBot((openbot) => disconnectEveryAgent(openbot, `http://127.0.0.1:${port}`));
+      return print(`OpenBot memory is back for: ${changed.join(", ") || "no agent"}. What was saved in Knowz stays in Knowz.`);
     }
     case "agent add": {
       const config = loadConfig();
@@ -185,6 +198,51 @@ async function main(argv: string[]): Promise<void> {
   }
 }
 
+/** One memory in place of OpenBot's own, for all agents at once. Run it again after a new agent is made. */
+async function connect(vault: string | undefined): Promise<void> {
+  requireOpenBot();
+  const config = loadConfig();
+  const own = config.agents.filter((agent) => !agent.everyAgent).map((agent) => agent.name);
+  if (own.length > 0) {
+    throw usage(`These agents have a private memory: ${own.join(", ")}. "connect" gives one memory to all agents. Remove them first with: knowz-openbot agent remove <name>`);
+  }
+  await adapterState(config);
+  let entry = config.agents[0];
+  if (entry && vault && entry.vaultId.toLowerCase() !== vault.toLowerCase()) {
+    throw usage(`The agents already use the vault ${entry.vaultId}. To change it, first run: knowz-openbot agent remove ${entry.name}`);
+  }
+  if (!entry) {
+    const vaultId = await vaultFor(config, { vault, "create-vault": !vault }, "OpenBot memory", "Memory that all OpenBot agents use.");
+    entry = newAgent(EVERY_AGENT_SCOPE, vaultId, true).agent;
+    config.agents.push(entry);
+  }
+  // Only a hash of the key is kept, so every run gives all agents a new one.
+  const { key, keyHash } = newAgentKey();
+  entry.keyHash = keyHash;
+  saveConfig(config);
+  const result = await inOpenBot((openbot) => connectEveryAgent(openbot, `http://127.0.0.1:${config.port}`, key));
+  print(`These agents now remember in the Knowz vault ${entry.vaultId}: ${result.connected.join(", ") || "none"}.`);
+  for (const agent of result.left) print(`Not changed: ${agent.name}. Its memory is set to "${agent.memory}".`);
+  if (result.olderMemories > 0) print(`${result.olderMemories} older memories stay in OpenBot. The agents do not see them now. "disconnect" brings them back.`);
+  for (const agent of result.failed) print(`FAILED: ${agent.name}: ${agent.reason}`);
+  if (result.failed.length > 0) process.exitCode = 1;
+}
+
+/** Restarts OpenBot to change its settings, and always opens it again in the normal way. */
+async function inOpenBot<T>(run: (openbot: OpenBotApp) => Promise<T>): Promise<T> {
+  await quitOpenBot();
+  try {
+    const openbot = await OpenBotApp.start();
+    try {
+      return await run(openbot);
+    } finally {
+      await openbot.quit();
+    }
+  } finally {
+    openOpenBot();
+  }
+}
+
 async function serve(): Promise<void> {
   const readConfig = configReader();
   const config = readConfig();
@@ -258,8 +316,8 @@ function checkNameIsFree(config: AdapterConfig, name: string): void {
 }
 
 function checkName(name: string): void {
-  if (!/^[a-z0-9][a-z0-9-]{0,47}$/u.test(name) || name === "private") {
-    throw usage(`Use lowercase letters, digits and hyphens for a name. "private" is reserved.`);
+  if (!/^[a-z0-9][a-z0-9-]{0,47}$/u.test(name) || name === PRIVATE_SCOPE || name === EVERY_AGENT_SCOPE) {
+    throw usage(`Use lowercase letters, digits and hyphens for a name. "${PRIVATE_SCOPE}" and "${EVERY_AGENT_SCOPE}" are reserved.`);
   }
 }
 

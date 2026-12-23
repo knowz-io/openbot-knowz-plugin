@@ -2,7 +2,7 @@
 
 [OpenBot](https://github.com/openbot-hub/openbot) agents remember in [Knowz](https://knowz.io) instead of OpenBot's own database, whichever model runs the agent. When an agent calls `remember` or `search_memories`, OpenBot sends the call to a small adapter on your computer, and the adapter saves to or searches your Knowz vaults.
 
-- Each agent has its own private vault. Agents share only the memories that you let them share.
+- One command gives all your agents one memory, in place of OpenBot's own. Or give each agent a private memory, and choose what they share.
 - Search is by meaning, so other words find the same fact.
 - An agent can correct, forget, list and share memories with five extra tools.
 - A failed save is reported as failed. Nothing is queued, and nothing is saved in OpenBot instead.
@@ -29,20 +29,37 @@ You need a Mac, Node.js 22.18 or later, OpenBot 0.94.0 or later, and a Knowz acc
    npm install -g "./$(npm pack --silent | tail -1)"
    ```
 
-3. Set it up. `agent add` makes a new Knowz vault for one agent and puts the agent's key on the clipboard.
+3. Set it up.
 
    ```bash
    knowz-openbot setup --profile openbot
    knowz-openbot service install
    knowz-openbot skill install
-   knowz-openbot agent add helper --create-vault
    ```
 
-   Keep the key on the clipboard for the next two sections. It is not shown again. `knowz-openbot agent key helper` makes a new one.
+## Switch it on for all agents
 
-## Switch it on in OpenBot
+```bash
+knowz-openbot connect
+knowz-openbot doctor
+```
 
-Do this for each agent. Give each agent its own `agent add` and its own key.
+`connect` makes the Knowz vault "OpenBot memory", and every OpenBot agent then saves to it and searches it. To use a vault that you have, add `--vault <id>`.
+
+- **It restarts OpenBot**, because OpenBot has no command for this setting. It does not start while an agent works. Your chats and the OpenBot app are not changed.
+- **All agents see all memories.** That includes an agent that other people can write to, for example in a messaging app. Use private memories if you do not want that.
+- An agent with memory off, or with another memory service, keeps its setting.
+- Run `connect` again after you make a new agent. OpenBot has no setting for the memory of new agents.
+
+Try it: tell one agent "Remember that I drink oat milk", and ask another one "What should I order for coffee?"
+
+## Or: a private memory for each agent
+
+Do this in place of `connect`, for each agent. Give each agent its own `agent add` and its own key. `agent add` makes a new Knowz vault and puts the key on the clipboard. The key is not shown again. `knowz-openbot agent key helper` makes a new one.
+
+```bash
+knowz-openbot agent add helper --create-vault
+```
 
 **Memory**
 
@@ -61,15 +78,9 @@ Do this for each agent. Give each agent its own `agent add` and its own key.
 
 > OpenBot lets every agent use a new server until you do step 4. An agent that can use this server can read and change the private memories of the agent that owns the key.
 
-Then run the check. It saves, finds and deletes one test memory for each agent.
+Then run `knowz-openbot doctor`. It saves, finds and deletes one test memory for each key.
 
-```bash
-knowz-openbot doctor
-```
-
-Try it: tell the agent "Remember that I drink oat milk", start a new chat, and ask "What should I order for coffee?"
-
-## Share a memory between agents
+## Share a private memory between agents
 
 ```bash
 knowz-openbot shared add team --create-vault
@@ -108,8 +119,9 @@ Ask the first agent to "share the memory about our release day with team". The s
 | --- | --- |
 | Knowz did not accept the sign-in | `knowz login --sso --profile openbot`. A restart is not needed. |
 | Nothing answers at http://127.0.0.1:8791 | `knowz-openbot service install`. Do this also after you change your Node.js version. |
+| OpenBot was busy in the last minute | Wait until its agents finish, or quit OpenBot, then run the command again. |
 | This key is in use by a different OpenBot agent | Add a second agent with `agent add`, and use its own key. |
-| The Knowz memory key is missing or not valid (401) | Make a new key with `agent key <name>`, and enter it in both places in OpenBot. |
+| The Knowz memory key is missing or not valid (401) | Make a new key with `agent key <name>`, and enter it in both places in OpenBot. After `connect`, run `connect` again instead. |
 
 The log is `~/.knowz/openbot-memory/adapter.log`. It has agent names, operations, results and times, and no memory text.
 
@@ -130,11 +142,15 @@ Agents, keys and memories stay as they are.
 
 ## Go back to OpenBot memory
 
-In the settings of the agent, set **Memory** to **OpenBot**. This takes effect at once, and the older OpenBot memories are there again. What was saved in Knowz stays in Knowz.
+```bash
+knowz-openbot disconnect
+```
+
+This restarts OpenBot and undoes `connect` for all agents. For one agent, open its settings and set **Memory** to **OpenBot**. The older OpenBot memories are there again. What was saved in Knowz stays in Knowz.
 
 ## Uninstall
 
-1. In OpenBot, set **Memory** back to **OpenBot** for each agent, and remove the custom servers in **Marketplace**.
+1. Run `knowz-openbot disconnect`. For private memories, set **Memory** back to **OpenBot** for each agent, and remove the custom servers in **Marketplace**.
 2. Remove the adapter. This prints the vaults that stay in Knowz.
 
    ```bash
@@ -142,7 +158,7 @@ In the settings of the agent, set **Memory** to **OpenBot**. This takes effect a
    npm uninstall -g @knowzai/openbot-memory
    ```
 
-3. To delete the memories too, delete those vaults in Knowz. To use them again after a new install, add the agent with `--vault <id>` instead of `--create-vault`.
+3. To delete the memories too, delete those vaults in Knowz. To use them again after a new install, add `--vault <id>` to `connect` or `agent add`.
 
 ## Files
 

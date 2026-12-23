@@ -1,15 +1,33 @@
 {
   "name": "@knowzai/openbot-memory",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Knowz as the memory of OpenBot agents: a loopback MCP server for remember and search_memories, plus tools to correct, forget, list and share",
   "type": "module",
   "private": true,
   "license": "MIT",
-  "author": { "name": "Knowz AI", "url": "https://knowz.io" },
-  "repository": { "type": "git", "url": "git+https://github.com/knowz-io/openbot-knowz-plugin.git" },
-  "engines": { "node": ">=22.18" },
-  "bin": { "knowz-openbot": "dist/cli.js" },
-  "files": ["dist", "openbot", "skills", "README.md", "CHANGELOG.md", "LICENSE", "SECURITY.md"],
+  "author": {
+    "name": "Knowz AI",
+    "url": "https://knowz.io"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/knowz-io/openbot-knowz-plugin.git"
+  },
+  "engines": {
+    "node": ">=22.18"
+  },
+  "bin": {
+    "knowz-openbot": "dist/cli.js"
+  },
+  "files": [
+    "dist",
+    "openbot",
+    "skills",
+    "README.md",
+    "CHANGELOG.md",
+    "LICENSE",
+    "SECURITY.md"
+  ],
   "scripts": {
     "build": "rm -rf dist && tsc -p tsconfig.build.json && chmod +x dist/cli.js",
     "typecheck": "tsc -p tsconfig.json",

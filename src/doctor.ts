@@ -50,7 +50,7 @@ export async function runDoctor(options: DoctorOptions): Promise<boolean> {
   if (!vaults) return false;
 
   if (config.agents.length === 0) {
-    options.print("FAIL  agents: no agent is added. Run: knowz-openbot agent add <name> --create-vault");
+    options.print("FAIL  agents: no agent is connected. Run: knowz-openbot connect");
     return false;
   }
   const memory = new MemoryService(api);
@@ -72,7 +72,7 @@ export async function runDoctor(options: DoctorOptions): Promise<boolean> {
   return healthy;
 }
 
-async function adapterState(config: AdapterConfig): Promise<string> {
+export async function adapterState(config: AdapterConfig): Promise<string> {
   const address = `http://127.0.0.1:${config.port}`;
   const answer = await fetch(`${address}/health`, { signal: AbortSignal.timeout(3_000) })
     .then((response) => response.json() as Promise<{ name?: string; version?: string }>)

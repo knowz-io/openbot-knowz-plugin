@@ -28,7 +28,7 @@ export interface AgentSession {
   log: (line: string) => void;
 }
 
-const BankId = z.string().max(128).optional().describe("Private memory of this agent when absent, or the name of a shared memory.");
+const BankId = z.string().max(128).optional().describe("The memory of this agent when absent, or the name of a shared memory.");
 const MemoryId = z.uuid().describe("The id that a search or a list returned.");
 
 /** The two operations that OpenBot sends for `remember` and `search_memories`. */
@@ -119,7 +119,7 @@ export function addManagementTools(server: McpServer, session: AgentSession): vo
       title: "List memories",
       description: "List saved memories, newest first. To find one fact, use the memory search instead.",
       inputSchema: {
-        memory: z.string().default(PRIVATE_SCOPE).describe("private, or the name of a shared memory."),
+        memory: z.string().default(PRIVATE_SCOPE).describe("private for the memory of this agent, or the name of a shared memory."),
         page: z.number().int().min(1).default(1),
       },
       annotations: { readOnlyHint: true },

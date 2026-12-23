@@ -6,7 +6,8 @@ Report a problem in private to security@knowz.io. Do not open a public issue for
 
 - It listens on 127.0.0.1 only. It refuses requests with an unknown host name and requests from web pages.
 - Every request needs the key of one agent. The key decides which vaults the request can use. The `bank_id` that OpenBot sends only selects between them, and it gives no access.
-- The first automatic `bank_id` that arrives with a key stays with that key. When the same key is used in a second OpenBot agent, that agent is refused, so that two private memories do not mix.
+- The first automatic `bank_id` that arrives with a key stays with that key. When the same key is used in a second OpenBot agent, that agent is refused, so that two private memories do not mix. The key of `connect` is made for all agents, so it has one memory for all of them and no such limit.
+- `connect` starts OpenBot once with a private pipe to change the memory setting, then opens it again in the normal way. No port is opened, and the pipe ends when that OpenBot closes. The key goes through the pipe and is never shown.
 - It reads each search result again by its ID and checks its vault and its deletion state before it returns it.
 - It stores only a SHA-256 hash of each agent key. The Knowz key stays where the Knowz command line keeps it: the macOS keychain, or the encrypted file of the CLI.
 - It sends the Knowz key only to the address of your Knowz profile, over HTTPS, and follows no redirects.

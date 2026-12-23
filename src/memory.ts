@@ -1,7 +1,7 @@
 import type { AdapterConfig } from "./config.ts";
 import { MemoryError } from "./errors.ts";
 import type { Item, KnowzApi } from "./knowz-api.ts";
-import { type Access, PRIVATE_SCOPE, type Scope, scopesFor } from "./scopes.ts";
+import { type Access, PRIVATE_SCOPE, type Scope, scopeNamed, scopesFor } from "./scopes.ts";
 
 export const MAX_MEMORY_CHARS = 8_000;
 const MAX_QUERY_CHARS = 1_000;
@@ -95,7 +95,7 @@ export class MemoryService {
   /** Moves the memory, so there is one copy to correct or forget. */
   async share(access: Access, id: string, target: string): Promise<Memory> {
     const { memory, scope: from } = await this.#owned(access, id);
-    const to = [access.own, ...access.shared].find((scope) => scope.name === target);
+    const to = scopeNamed(access, target);
     if (!to) throw new MemoryError("forbidden", `This agent has no access to a shared memory with the name "${target}".`);
     writable(to);
     if (to.vaultId === from.vaultId) return memory;
@@ -104,7 +104,7 @@ export class MemoryService {
   }
 
   async list(access: Access, scopeName: string, page: number): Promise<{ memories: Memory[]; total: number }> {
-    const scope = [access.own, ...access.shared].find((candidate) => candidate.name === scopeName);
+    const scope = scopeNamed(access, scopeName);
     if (!scope) throw new MemoryError("forbidden", `This agent has no access to a memory with the name "${scopeName}".`);
     const { items, total } = await this.#api.listItems(scope.vaultId, page, LIST_PAGE_SIZE);
     const memories = await Promise.all(items.map((item) => this.#read(item.id, scope)));

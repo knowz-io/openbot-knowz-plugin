@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.2.0
+
+- `connect` gives all OpenBot agents one Knowz memory in place of OpenBot's own, and `disconnect` undoes it.
+
 ## 0.1.0
 
 First version, for OpenBot 0.94.0.
