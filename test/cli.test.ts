@@ -133,16 +133,18 @@ test("start without a terminal says what is missing, and makes nothing", async (
   const { knowz, home, run, config } = await setUp(t);
   const asked = await run("start", "--manual");
   assert.equal(asked.code, 1);
-  assert.match(asked.out, /--account bot {3}Test workspace \(bot@example\.com\)/u);
+  assert.match(asked.out, /--account bot$/mu);
+  assert.equal(knowz.requests.length, 0, "a sign-in that nobody chose is not opened");
   assert.match((await run("start", "--manual", "--account", "nobody")).out, /No Knowz sign-in fits "nobody"/u);
   assert.equal(existsSync(join(home, ".knowz/openbot-memory/config.json")), false);
 
-  // An account can be named by its email or workspace, and all agents share one vault when nothing else is said.
-  assert.equal((await run("start", "--manual", "--account", "BOT@example.com")).code, 0);
+  // All agents share one vault when nothing else is said.
+  assert.match((await run("start", "--manual", "--account", "BOT")).out, /Knowz account: Test workspace \(bot@example\.com\)/u);
   assert.equal(config().profile, "bot");
   assert.equal(config().newAgents, "openbot-memory");
   assert.equal(knowz.vaults.size, 1);
   assert.match((await run("start", "--manual")).out, /settings stay as they are/u);
+  assert.match((await run("vaults", "--account", "bot@example.com")).out, /OpenBot memory/u);
   assert.equal(knowz.vaults.size, 1);
 
   // A second computer finds the same vault by its ID, and never by accident.
@@ -233,9 +235,10 @@ writeSignIn(process.env.KNOWZ_CONFIG_DIR, process.argv[5], ${JSON.stringify(know
   assert.match(added.out, /login --sso --profile openbot\n/u);
   assert.match(added.out, /Added the account "openbot": Test workspace/u);
   assert.equal(readFileSync(join(home, ".knowz/config.json"), "utf8"), active);
-  const { accounts } = JSON.parse((await run("accounts", "--json")).out);
-  // Two sign-ins to one account stay apart here, because one of them can be limited to some vaults.
-  assert.deepEqual(accounts.map((entry: { account: string }) => entry.account), ["openbot", "bot"]);
+  const before = knowz.requests.length;
+  const listed = JSON.parse((await run("accounts", "--json")).out);
+  assert.deepEqual([listed.accounts.map((entry: { account: string }) => entry.account), listed.not_opened], [["openbot"], ["bot"]]);
+  assert.equal(knowz.requests.length - before, 1);
   assert.equal((await run("start", "--manual", "--account", "openbot")).code, 0);
   assert.equal(knowz.vaults.size, 1);
 

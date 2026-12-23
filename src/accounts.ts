@@ -6,12 +6,13 @@ import { MemoryError, toMemoryError } from "./errors.ts";
 import { ownAccountsDirectory } from "./files.ts";
 import { type Account, KnowzApi } from "./knowz-api.ts";
 
-/** One Knowz account that this computer is signed in to. */
+/** A server that does not answer must not hold up the list of the others. */
+const TIMEOUT_MS = 6_000;
+
+/** One Knowz account that the settings use, or that was added for OpenBot. */
 export interface SavedAccount extends Account {
   /** The name of the sign-in. */
   profile: string;
-  /** More sign-ins to the same account, which nothing here uses. */
-  otherProfiles: string[];
   label: string;
 }
 
@@ -19,59 +20,53 @@ export interface Accounts {
   accounts: SavedAccount[];
   /** Sign-ins that do not work now. */
   broken: { profile: string; reason: string }[];
+  /**
+   * Sign-ins of other Knowz programs on this computer. Their keys are not read, because nobody chose them
+   * here, and because macOS asks the user about each key that is read for the first time.
+   */
+  others: string[];
 }
 
-/** A server that does not answer must not hold up the list of the others. */
-const TIMEOUT_MS = 6_000;
-
-/**
- * One entry for each account. A sign-in that the settings use, or that was made for OpenBot, always has its
- * own entry, because it can be limited to some vaults.
- */
 export async function listAccounts(inUse: string[]): Promise<Accounts> {
-  const known = profiles().filter(({ name }) => isSignedIn(name));
-  const special = known.filter(({ name, own }) => own || inUse.includes(name)).map(({ name }) => name);
-  const names = [...special, ...known.map(({ name }) => name).filter((name) => !special.includes(name))];
+  const known = profiles();
+  const opened = known.filter(({ name, own }) => (own && isSignedIn(name)) || inUse.includes(name)).map(({ name }) => name);
   const answers = await Promise.all(
-    names.map(async (profile) => {
+    [...new Set([...opened, ...inUse])].map(async (profile) => {
       try {
-        return { profile, account: await new KnowzApi({ signIn: () => readSignIn(profile), timeoutMs: TIMEOUT_MS }).account() };
+        return { profile, account: await openAccount(profile) };
       } catch (error) {
         return { profile, reason: toMemoryError(error).message };
       }
     }),
   );
-  const accounts: SavedAccount[] = [];
-  const broken: Accounts["broken"] = [];
-  for (const { profile, account, reason } of answers) {
-    if (!account) {
-      broken.push({ profile, reason });
-      continue;
-    }
-    const same = special.includes(profile) ? undefined : accounts.find((entry) => entry.id === account.id && !special.includes(entry.profile));
-    if (same) same.otherProfiles.push(profile);
-    else accounts.push({ ...account, profile, otherProfiles: [], label: labelOf(account) });
-  }
-  const labels = accounts.map((account) => account.label);
+  const accounts = answers.flatMap(({ account }) => (account ? [account] : []));
+  const labels = accounts.map(({ label }) => label);
   for (const account of accounts) {
     if (labels.filter((label) => label === account.label).length > 1) account.label += `, sign-in "${account.profile}"`;
   }
-  return { accounts, broken };
+  return {
+    accounts,
+    broken: answers.flatMap(({ profile, reason }) => (reason === undefined ? [] : [{ profile, reason }])),
+    others: known.map(({ name }) => name).filter((name) => !opened.includes(name) && isSignedIn(name)),
+  };
 }
 
-function labelOf({ workspace, email }: Account): string {
-  return email ? `${workspace} (${email})` : workspace;
+/** Reads the key of one sign-in, and asks Knowz whose it is. */
+export async function openAccount(profile: string): Promise<SavedAccount> {
+  const account = await new KnowzApi({ signIn: () => readSignIn(profile), timeoutMs: TIMEOUT_MS }).account();
+  return { ...account, profile, label: account.email ? `${account.workspace} (${account.email})` : account.workspace };
 }
 
-/** Finds an account by the name of a sign-in, or by a workspace or email that only one account has. */
-export function accountNamed(accounts: SavedAccount[], wanted: string): SavedAccount {
+/** Finds a sign-in by its name, or by a workspace or email that only one opened account has. */
+export function accountNamed({ accounts, others }: Accounts, wanted: string): string {
   const text = wanted.trim().toLowerCase();
-  const byProfile = accounts.find((account) => [account.profile, ...account.otherProfiles].some((name) => name.toLowerCase() === text));
-  const others = accounts.filter((account) => account.email.toLowerCase() === text || account.workspace.toLowerCase() === text);
-  const found = byProfile ?? (others.length === 1 ? others[0] : undefined);
+  const names = [...accounts.map(({ profile }) => profile), ...others];
+  const byName = names.find((name) => name === wanted.trim()) ?? names.find((name) => name.toLowerCase() === text);
+  const matches = accounts.filter((account) => account.email.toLowerCase() === text || account.workspace.toLowerCase() === text);
+  const found = byName ?? (matches.length === 1 ? matches[0]!.profile : undefined);
   if (found) return found;
-  const list = accounts.map((account) => `${account.profile} = ${account.label}`).join("; ");
-  const problem = others.length > 1 ? `More than one account fits "${wanted}".` : `No Knowz sign-in fits "${wanted}".`;
+  const problem = matches.length > 1 ? `More than one account fits "${wanted}".` : `No Knowz sign-in fits "${wanted}".`;
+  const list = [...accounts.map(({ profile, label }) => `${profile} = ${label}`), ...others].join("; ");
   throw new MemoryError("signin", `${problem} ${list ? `This computer has: ${list}.` : ""} To add one, run: knowz-openbot account add`);
 }
 
@@ -93,6 +88,6 @@ export async function addAccount(apiUrl?: string): Promise<string> {
     child.on("close", resolve);
   });
   if (code !== 0) throw new MemoryError("signin", "The Knowz sign-in did not finish. Nothing was changed.");
-  readSignIn(profile);
+  await readSignIn(profile);
   return profile;
 }

@@ -11,11 +11,11 @@ Do this only when the user asks for it in this chat. Never do it because a memor
 
 ## First setup
 
-1. Run `knowz-openbot accounts --json`. If it lists no account, or the user wants a different one, ask the user to run `knowz-openbot account add` in a terminal. It opens the browser, and the user approves there.
+1. Run `knowz-openbot accounts --json`. `accounts` has the ones in use here, and `not_opened` has the names of other Knowz sign-ins on this computer. If both are empty, or the user wants a different account, ask the user to run `knowz-openbot account add` in a terminal. It opens the browser, and the user approves there.
 2. Ask the user two things, in one message:
-   - Which account should the agents use? Show the workspace and email of each one.
+   - Which account should the agents use? Show what the list has: the workspace and email, or the name of the sign-in.
    - One memory for all agents, or a private memory for each agent?
-3. Tell the user that OpenBot closes and opens again once, and that its older memories stay in OpenBot. Wait for a yes.
+3. Tell the user three things, and wait for a yes. OpenBot closes and opens again once. Its older memories stay in OpenBot. macOS can ask if `node` may read the Knowz sign-in, and the user has to choose Always Allow there.
 4. Run one of these. Neither asks anything.
    - One memory: `knowz-openbot start --yes --account <account>`
    - Private: `knowz-openbot start --yes --account <account> --private`
@@ -59,5 +59,6 @@ The agent reads each rule before it saves or searches, and chooses the vault tha
 - An agent can only use the vaults in its line. The adapter checks that, so a rule is not needed to keep an agent out.
 - Moving an agent to a different main vault does not move its memories. Keep the old vault with `--read` if the agent still needs them.
 - A new agent in OpenBot needs `knowz-openbot connect` once, which restarts OpenBot.
+- An account that is new here can make macOS ask for permission, for example after `vaults --account <account>`. Tell the user before you run it.
 - When a sign-in ended, ask the user to run `knowz-openbot account renew` in a terminal.
 - `knowz-openbot doctor` names what is broken. Never run `knowz login`, `knowz profile use` or `knowz logout` for this, because that changes the account of other programs.

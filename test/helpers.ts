@@ -34,7 +34,7 @@ export interface TestVaults {
 /** Runs the real adapter on a free port. Each agent has its own main vault. Alpha can write to "team", beta can read it. */
 export async function startAdapter(
   t: TestContext,
-  options: { vaults: TestVaults; signIn: (profile: string) => KnowzSignIn; timeoutMs?: number },
+  options: { vaults: TestVaults; signIn: (profile: string) => KnowzSignIn | Promise<KnowzSignIn>; timeoutMs?: number },
 ): Promise<TestAdapter> {
   const directory = mkdtempSync(join(tmpdir(), "knowz-openbot-test-"));
   process.env.KNOWZ_OPENBOT_DIR = directory;

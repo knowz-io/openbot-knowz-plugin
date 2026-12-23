@@ -38,7 +38,7 @@ export interface ItemPage {
 }
 
 export interface KnowzApiOptions {
-  signIn: () => KnowzSignIn;
+  signIn: () => KnowzSignIn | Promise<KnowzSignIn>;
   timeoutMs?: number;
 }
 
@@ -75,13 +75,13 @@ export class KnowzApi {
 
   /** Who the sign-in belongs to. */
   async account(): Promise<Account> {
-    this.#signIn ??= this.#options.signIn();
-    const reply = await this.#send("POST", "/api/v1/auth/validate-key", { body: { apiKey: this.#signIn.key } });
+    const signIn = (this.#signIn ??= await this.#options.signIn());
+    const reply = await this.#send("POST", "/api/v1/auth/validate-key", { body: { apiKey: signIn.key } });
     // This address answers 400 for a key that it does not know.
     const data = asRecord(dataOf(reply.status === 400 ? { ...reply, status: 401 } : reply));
     const tenant = asRecord(data?.tenant);
     const user = asRecord(data?.user);
-    const id = `${this.#signIn.apiUrl} ${requiredId(tenant?.tenantId)} ${text(user?.userId)}`;
+    const id = `${signIn.apiUrl} ${requiredId(tenant?.tenantId)} ${text(user?.userId)}`;
     return { id, workspace: text(tenant?.name), email: text(user?.email) || text(tenant?.email) };
   }
 
@@ -227,17 +227,17 @@ export class KnowzApi {
     if (reply.status !== 401) return reply;
     // The user can sign in again while the adapter runs. Use the new key without a restart.
     const before = this.#signIn;
-    this.#signIn = this.#options.signIn();
-    return before?.key === this.#signIn.key ? reply : this.#attempt(method, path, options);
+    const now = (this.#signIn = await this.#options.signIn());
+    return before?.key === now.key ? reply : this.#attempt(method, path, options);
   }
 
   async #attempt(method: string, path: string, options: RequestOptions): Promise<Reply> {
-    this.#signIn ??= this.#options.signIn();
+    const signIn = (this.#signIn ??= await this.#options.signIn());
     const timeoutMs = options.timeoutMs ?? this.#options.timeoutMs ?? DEFAULT_TIMEOUT_MS;
-    const headers: Record<string, string> = { "X-Api-Key": this.#signIn.key, Accept: "application/json" };
+    const headers: Record<string, string> = { "X-Api-Key": signIn.key, Accept: "application/json" };
     if (options.body !== undefined) headers["Content-Type"] = "application/json";
     try {
-      const response = await fetch(this.#signIn.apiUrl + path, {
+      const response = await fetch(signIn.apiUrl + path, {
         method,
         headers,
         body: options.body === undefined ? undefined : JSON.stringify(options.body),

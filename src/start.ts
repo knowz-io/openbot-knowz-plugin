@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join, sep } from "node:path";
 import { createInterface, type Interface } from "node:readline/promises";
 import { fileURLToPath } from "node:url";
-import { accountNamed, addAccount, listAccounts } from "./accounts.ts";
+import { accountNamed, addAccount, listAccounts, openAccount, type SavedAccount } from "./accounts.ts";
 import { configExists, loadConfig, newConfig, saveConfig } from "./config.ts";
 import { adapterState, runDoctor } from "./doctor.ts";
 import { MemoryError } from "./errors.ts";
@@ -40,9 +40,12 @@ export async function start(options: StartOptions, print: Print): Promise<boolea
     const config = known ? loadConfig() : newConfig("none");
     if (options.port) config.port = Number(options.port);
     if (options.allowHosts) config.allowedHosts = options.allowHosts;
-    if (!known || options.account) config.profile = await chooseAccount(options.account, known ? profilesOf(config) : [], questions, print);
-
     const plan: string[] = [];
+    if (!known || options.account) {
+      const { profile, label } = await chooseAccount(options.account, known ? profilesOf(config) : [], questions, print);
+      config.profile = profile;
+      plan.push(`Knowz account: ${label}`);
+    }
     let makeVault: (() => Promise<void>) | null = null;
     if (!known || options.vault || options.private) {
       const vaultId = options.private ? null : (options.vault ?? (await chooseVault(config.profile, questions)));
@@ -89,28 +92,34 @@ export async function start(options: StartOptions, print: Print): Promise<boolea
   }
 }
 
-async function chooseAccount(wanted: string | undefined, inUse: string[], questions: Questions | null, print: Print): Promise<string> {
-  const { accounts, broken } = await listAccounts(inUse);
-  if (wanted) return accountNamed(accounts, wanted).profile;
+async function chooseAccount(wanted: string | undefined, inUse: string[], questions: Questions | null, print: Print): Promise<SavedAccount> {
+  const known = await listAccounts(inUse);
+  if (wanted) return openAccount(accountNamed(known, wanted));
+  const { accounts, broken, others } = known;
   for (const { profile, reason } of broken) print(`Not usable now: the sign-in "${profile}". ${reason}`);
   if (!questions) {
-    const list = accounts.map((account) => `  --account ${account.profile}   ${account.label}`).join("\n");
+    const list = [...accounts.map(({ profile, label }) => `  --account ${profile}   ${label}`), ...others.map((name) => `  --account ${name}`)];
     throw new MemoryError(
       "signin",
-      accounts.length > 0
-        ? `Choose the Knowz account with one of these options:\n${list}\nTo sign in to another one, run: knowz-openbot account add`
+      list.length > 0
+        ? `Choose the Knowz account with one of these options:\n${list.join("\n")}\nTo sign in to another one, run: knowz-openbot account add`
         : "This computer has no Knowz sign-in. Run this in a terminal, and approve it in the browser: knowz-openbot account add",
     );
   }
-  const add = "Sign in to another Knowz account in the browser";
-  const choice =
-    accounts.length === 0
-      ? 0
-      : await questions.choose("Which Knowz account should your agents use? You can add more for single agents later.", [...accounts.map(({ label }) => label), add]);
-  const account = accounts[choice];
-  if (account) return account.profile;
-  print(accounts.length === 0 ? "\nSign in to Knowz. The browser opens now." : "\nThe browser opens now.");
-  return questions.pause(() => addAccount());
+  const names = [...accounts.map(({ profile }) => profile), ...others];
+  const texts = [...accounts.map(({ label }) => label), ...others.map((name) => `The sign-in "${name}" of the Knowz command line`)];
+  for (;;) {
+    const add = "Sign in to another Knowz account in the browser";
+    const question = "Which Knowz account should your agents use? You can add more for single agents later.";
+    const name = names.length === 0 ? undefined : names[await questions.choose(question, [...texts, add])];
+    if (!name) print("\nSign in to Knowz. The browser opens now.");
+    try {
+      return await openAccount(name ?? (await questions.pause(() => addAccount())));
+    } catch (error) {
+      if (!name || !(error instanceof MemoryError)) throw error;
+      print(`\nThe sign-in "${name}" does not work now. ${error.message}`);
+    }
+  }
 }
 
 /** The ID of a vault, "" for a new one that all agents use, or null for one vault for each agent. */

@@ -6,7 +6,7 @@
   "category": "productivity",
   "creatorName": "Knowz AI",
   "iconUrl": "https://knowz.io/apple-touch-icon.png",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "prompts": [
     {
       "id": "prompt-list",
@@ -33,7 +33,7 @@
         "command": "npx",
         "args": [
           "-y",
-          "@knowzai/openbot-memory@0.3.0",
+          "@knowzai/openbot-memory@0.3.1",
           "tools"
         ],
         "auth": [

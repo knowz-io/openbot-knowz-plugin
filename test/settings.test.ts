@@ -99,6 +99,23 @@ test("a saved change binds an agent to other vaults at once", async (t) => {
   assert.equal((await adapter.call(adapter.keys.alpha, "/mcp", "retain", { content: "x" })).json.vault, "alpha-home");
 });
 
+test("another sign-in of this computer is opened only when the user chooses it", async (t) => {
+  const { knowz, call, open } = await setUp(t);
+  const directory = process.env.KNOWZ_CONFIG_DIR!;
+  const path = join(directory, "config.json");
+  const { apiUrl } = JSON.parse(readFileSync(path, "utf8")).profiles.test;
+  writeSignIn(directory, "work", apiUrl, knowz.key);
+  const session = await open();
+  const { json } = await call("GET", "state", undefined, session);
+  assert.deepEqual(json.others, ["work"]);
+  assert.equal(JSON.stringify(json.accounts).includes("work"), false);
+  const opened = await call("POST", "account", { profile: "work" }, session);
+  assert.deepEqual([opened.status, opened.json.profile, opened.json.vaults.length], [200, "work", 3]);
+  assert.equal(JSON.stringify(opened.json).includes(knowz.key), false);
+  assert.equal((await call("POST", "account", { profile: "nobody" }, session)).status, 400);
+  assert.equal((await call("POST", "account", { profile: "work" })).status, 401);
+});
+
 test("a change that is old, wrong or not allowed changes nothing", async (t) => {
   const { adapter, knowz, call, open } = await setUp(t);
   const session = await open();

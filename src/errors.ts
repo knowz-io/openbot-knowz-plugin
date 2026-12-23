@@ -23,3 +23,10 @@ export function toMemoryError(error: unknown): MemoryError {
   if (error instanceof MemoryError) return error;
   return new MemoryError("server", "The Knowz memory adapter had an internal error.", { cause: error });
 }
+
+/** Waits for a promise that depends on a person, and gives up with `late` after a while. */
+export async function patiently<T>(promise: Promise<T>, patienceMs: number, late: () => Error): Promise<T> {
+  let timer: NodeJS.Timeout | undefined;
+  const limit = new Promise<never>((_, reject) => (timer = setTimeout(() => reject(late()), patienceMs)));
+  return Promise.race([promise, limit]).finally(() => clearTimeout(timer));
+}

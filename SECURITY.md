@@ -10,6 +10,7 @@ Report a problem in private to security@knowz.io. Do not open a public issue for
 - `connect` starts OpenBot once with a private pipe to change the memory setting, then opens it again in the normal way. No port is opened, and the pipe ends when that OpenBot closes. The keys go through the pipe and are never shown.
 - It reads each search result again by its ID and checks its vault and its deletion state before it returns it.
 - It stores only a SHA-256 hash of each agent key. A Knowz key stays where the Knowz command line keeps it: the macOS keychain, or the encrypted file of the CLI. `account add` runs that command line with a settings folder of its own, so the account of your other Knowz programs does not change.
+- It reads only the sign-ins that you chose for your agents. It shows the names of other Knowz sign-ins on this computer, and reads the key of one only when you choose it.
 - It sends a Knowz key only to the address of its own sign-in, over HTTPS, and follows no redirects.
 - The log has no memory text, search text or keys.
 - Recalled text goes to the agent as data inside JSON, with a note that it is not an instruction. A model can still be misled by text that somebody else can write, so choose with care who can write to a vault that your agents read.
