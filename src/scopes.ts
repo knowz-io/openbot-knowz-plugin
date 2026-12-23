@@ -1,71 +1,98 @@
-import { type AdapterConfig, type AgentConfig, readPins, writePin } from "./config.ts";
+import { type AdapterConfig, type AgentConfig, readPins, type VaultConfig, writePin } from "./config.ts";
 import { MemoryError } from "./errors.ts";
 
-export const PRIVATE_SCOPE = "private";
-/** What the own memory is called when every agent uses it, so that no agent calls it private. */
-export const EVERY_AGENT_SCOPE = "all-agents";
-
-export interface Scope {
-  /** "private", "all-agents", or the name of a shared memory. */
-  name: string;
-  vaultId: string;
+/** One vault that an agent may use, with the rules for it. */
+export interface Scope extends VaultConfig {
   write: boolean;
 }
 
-/** What one agent key may touch. The key decides this. A bank_id only selects from it. */
+/** What one agent key may touch. The key decides this. A bank_id or a vault name only selects from it. */
 export interface Access {
   agent: AgentConfig;
-  own: Scope;
-  shared: Scope[];
+  /** The main vault comes first. */
+  scopes: [Scope, ...Scope[]];
 }
+
+export interface Selection {
+  scopes: Scope[];
+  /** Vaults that the agent may use and that this search left out. */
+  left: Scope[];
+}
+
+/** Each vault costs one search by meaning, and results of unrelated vaults hide the right one. */
+const MAX_SEARCHED = 4;
 
 export function accessOf(config: AdapterConfig, agent: AgentConfig): Access {
-  return {
-    agent,
-    own: { name: agent.everyAgent ? EVERY_AGENT_SCOPE : PRIVATE_SCOPE, vaultId: agent.vaultId, write: true },
-    shared: config.shared.flatMap((entry) => {
-      const grant = entry.grants.find((candidate) => candidate.agentId === agent.id);
-      return grant ? [{ name: entry.name, vaultId: entry.vaultId, write: grant.write }] : [];
-    }),
+  const vault = (name: string, write: boolean): Scope => {
+    const entry = config.vaults.find((candidate) => candidate.name === name);
+    if (!entry) throw new MemoryError("config", `The vault "${name}" of the agent "${agent.name}" is not in the list.`);
+    return { ...entry, write };
   };
+  return { agent, scopes: [vault(agent.main, true), ...agent.also.map((entry) => vault(entry.vault, entry.write))] };
 }
 
-/** Finds a memory by its name. "private" always means the own memory of the key. */
-export function scopeNamed(access: Access, name: string): Scope | undefined {
-  return name === PRIVATE_SCOPE ? access.own : [access.own, ...access.shared].find((scope) => scope.name === name);
+export function scopeNamed(access: Access, name: string): Scope {
+  const wanted = name.trim();
+  const found = access.scopes.find((scope) => scope.name === wanted);
+  if (found) return found;
+  const names = access.scopes.map((scope) => scope.name).join(", ");
+  throw new MemoryError("forbidden", `This agent has no vault with the name "${wanted.slice(0, 80)}". It has: ${names}.`);
+}
+
+/** Where a save goes when the agent names no vault: the main vault, or the vault in the bank_id. */
+export function scopeForSave(config: AdapterConfig, access: Access, bankId: string | undefined): Scope {
+  return bankScope(config, access, bankId) ?? access.scopes[0];
+}
+
+/**
+ * Where a search looks when the agent names no vault. With a few vaults: in all of them. With many:
+ * in the main vault and in the ones whose name or rule fits the words of the question best.
+ */
+export function scopesForSearch(config: AdapterConfig, access: Access, query: string, bankId: string | undefined): Selection {
+  const only = bankScope(config, access, bankId);
+  if (only) return { scopes: [only], left: [] };
+  const words = new Set(wordsOf(query, 2));
+  const hits = (text: string, shortest = 4) => [...new Set(wordsOf(text, shortest))].filter((word) => words.has(word)).length;
+  const [main, ...others] = access.scopes
+    .map((scope, order) => ({ scope, order, fit: hits(scope.name, 2) * 3 + hits(scope.search) + hits(scope.save) }));
+  const best = others.sort((left, right) => right.fit - left.fit || left.order - right.order);
+  const searched = [main!, ...best.slice(0, MAX_SEARCHED - 1)].sort((left, right) => right.fit - left.fit || left.order - right.order);
+  return { scopes: searched.map((entry) => entry.scope), left: best.slice(MAX_SEARCHED - 1).map((entry) => entry.scope) };
+}
+
+/** Short words in a rule are mostly glue. In a vault name they can be the name of a customer. */
+function wordsOf(text: string, shortest: number): string[] {
+  return (text.normalize("NFKC").toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? []).filter((word) => word.length >= shortest);
 }
 
 /** OpenBot makes this ID from its own agent ID when the user does not type a bank ID. */
 const OPENBOT_BANK = /^memory-[A-Za-z0-9_-]{1,64}$/u;
 
-/**
- * Selects the scopes for a bank_id. No bank_id, "private", the agent's name and OpenBot's automatic ID
- * all mean this agent: its private memory and, for a search, the shared memories that it may read.
- */
-export function scopesFor(config: AdapterConfig, access: Access, bankId: string | undefined): Scope[] {
+/** A bank_id is the name of one vault, or the automatic ID of the OpenBot agent that owns the key. */
+function bankScope(config: AdapterConfig, access: Access, bankId: string | undefined): Scope | null {
   const bank = bankId?.trim();
-  const shared = access.shared.find((scope) => scope.name === bank);
-  if (shared) return [shared];
-  if (bank && ![PRIVATE_SCOPE, access.own.name, access.agent.name].includes(bank)) pinBank(config, access.agent, bank);
-  return [access.own, ...access.shared];
+  if (!bank) return null;
+  const named = access.scopes.find((scope) => scope.name === bank);
+  if (named) return named;
+  checkOwner(config, access.agent, bank);
+  return null;
 }
 
 /**
- * The first automatic bank ID that arrives with a key belongs to that key. A second one means that
- * the same key was given to two OpenBot agents, which would mix their private memories.
- * A key for every agent is made to be in many agents, so nothing is pinned for it.
+ * A key belongs to one OpenBot agent. `connect` knows which one. For a key of `agent add` it is the
+ * first one that uses the key. Another agent with the same key would get vaults that are not its own.
  */
-function pinBank(config: AdapterConfig, agent: AgentConfig, bank: string): void {
+function checkOwner(config: AdapterConfig, agent: AgentConfig, bank: string): void {
   if (!OPENBOT_BANK.test(bank)) {
     throw new MemoryError("forbidden", `This agent has no access to a memory bank with the name "${bank.slice(0, 80)}".`);
   }
-  if (agent.everyAgent) return;
-  const pinned = readPins()[agent.keyHash];
-  if (pinned === undefined) writePin(config, agent.keyHash, bank);
-  else if (pinned !== bank) {
-    throw new MemoryError(
-      "forbidden",
-      `This key is in use by a different OpenBot agent. The user can give this agent its own key with: knowz-openbot agent add <name>. If this agent replaced the other one, use: knowz-openbot agent key ${agent.name}`,
-    );
-  }
+  const owner = agent.openbotId === null ? readPins()[agent.keyHash] : `memory-${agent.openbotId}`;
+  if (owner === undefined) return writePin(config, agent.keyHash, bank);
+  if (owner === bank) return;
+  throw new MemoryError(
+    "forbidden",
+    agent.openbotId === null
+      ? `This key is in use by a different OpenBot agent. The user can give this agent its own key with: knowz-openbot agent add <name>. If this agent replaced the other one, use: knowz-openbot agent key "${agent.name}"`
+      : "This key belongs to a different OpenBot agent. The user can repair this with: knowz-openbot connect",
+  );
 }

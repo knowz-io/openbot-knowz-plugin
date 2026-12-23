@@ -17,6 +17,15 @@ interface StoredItem {
   updatedAt: string;
 }
 
+interface StoredVault {
+  id: string;
+  name: string;
+  description: string;
+  parentVaultId: string | null;
+  canRead: boolean;
+  canWrite: boolean;
+}
+
 export interface Fault {
   /** Which requests to change, as "METHOD /path-start". */
   match: string;
@@ -26,9 +35,10 @@ export interface Fault {
 
 export class FakeKnowz {
   readonly items = new Map<string, StoredItem>();
-  readonly vaults = new Map<string, { id: string; name: string; canRead: boolean; canWrite: boolean }>();
+  readonly vaults = new Map<string, StoredVault>();
   readonly requests: { method: string; path: string; key: string | undefined }[] = [];
   key = "ukz_test";
+  readonly account = { tenant: { tenantId: randomUUID(), name: "Test workspace" }, user: { userId: randomUUID(), email: "bot@example.com" } };
   faults: Fault[] = [];
   /** False imitates a Knowz server whose vector index does not answer. */
   vectorSearch = true;
@@ -94,6 +104,10 @@ export class FakeKnowz {
 
   async start(): Promise<string> {
     await new Promise<void>((resolve) => this.#server.listen(0, "127.0.0.1", resolve));
+    return this.address();
+  }
+
+  address(): string {
     return `http://127.0.0.1:${(this.#server.address() as AddressInfo).port}`;
   }
 
@@ -102,8 +116,8 @@ export class FakeKnowz {
     await new Promise((resolve) => this.#server.close(resolve));
   }
 
-  addVault(name: string, access: { canRead?: boolean; canWrite?: boolean } = {}): string {
-    const vault = { id: randomUUID(), name, canRead: true, canWrite: true, ...access };
+  addVault(name: string, more: Partial<StoredVault> = {}): string {
+    const vault = { id: randomUUID(), name, description: "", parentVaultId: null, canRead: true, canWrite: true, ...more };
     this.vaults.set(vault.id, vault);
     return vault.id;
   }
@@ -115,15 +129,16 @@ export class FakeKnowz {
   #answer(method: string, url: URL, key: string | undefined, body: any): { status: number; body: unknown } {
     const ok = (data: unknown) => ({ status: 200, body: { success: true, data } });
     const fail = (status: number) => ({ status, body: { success: false, errors: ["secret internal detail"] } });
-    if (key !== this.key) return fail(401);
     const path = url.pathname;
+    if (path === "/api/v1/auth/validate-key") return body.apiKey === this.key ? ok({ isValid: true, ...this.account }) : fail(400);
+    if (key !== this.key) return fail(401);
     const id = /^\/api\/v1\/knowledge\/([0-9a-f-]{36})$/u.exec(path)?.[1];
 
     if (path === "/api/v1/vaults" && method === "GET") return ok([...this.vaults.values()]);
     if (path === "/api/v1/vaults" && method === "POST" && [...this.vaults.values()].some((vault) => vault.name === body.name)) {
       return fail(400);
     }
-    if (path === "/api/v1/vaults" && method === "POST") return ok(this.vaults.get(this.addVault(body.name)));
+    if (path === "/api/v1/vaults" && method === "POST") return ok(this.vaults.get(this.addVault(body.name, { description: body.description })));
     if (path.startsWith("/api/v1/vaults/")) {
       const vault = this.vaults.get(path.split("/").at(-1) ?? "");
       return vault ? ok(vault) : fail(404);
@@ -136,23 +151,24 @@ export class FakeKnowz {
       return ok({ id: item.id });
     }
     if (path === "/api/v1/knowledge" && method === "GET") {
-      const all = [...this.items.values()].filter((item) => item.vaultId === url.searchParams.get("vaultId")).reverse();
+      const vaults = this.#reach(url.searchParams.get("vaultId") ?? "", url.searchParams.get("includeDescendants") === "true");
+      const all = [...this.items.values()].filter((item) => vaults.has(item.vaultId)).reverse();
       const size = Number(url.searchParams.get("pageSize"));
       const start = (Number(url.searchParams.get("pageNumber")) - 1) * size;
       return ok({ items: all.slice(start, start + size).map(({ content: _, ...rest }) => rest), totalCount: all.length });
     }
     if (path === "/api/v1/knowledge/search") {
-      const hits = this.#search(url.searchParams.get("query") ?? "", url.searchParams.get("vaultId") ?? "");
+      const hits = this.#search(url.searchParams.get("query") ?? "", url.searchParams.get("vaultId") ?? "", url.searchParams.get("includeChildren") === "true");
       return ok(hits.slice(0, Number(url.searchParams.get("limit"))));
     }
     if (path === "/api/v1/knowledge/query") {
-      return ok({ answer: "unused", sources: this.#search(body.query, body.vaultId).slice(0, body.maxResults) });
+      return ok({ answer: "unused", sources: this.#search(body.query, body.vaultId, body.includeDescendants).slice(0, body.maxResults) });
     }
     if (path === "/api/v1/mcp/tools/call") {
       if (this.vaultLimitedKey) return fail(403);
-      const { query, vaultId, limit } = body.arguments;
+      const { query, vaultId, limit, includeChildVaults } = body.arguments;
       const stale = [...this.staleIndex].filter(([, vault]) => vault === vaultId).map(([staleId]) => ({ id: staleId, content: "old" }));
-      const items = this.vectorSearch ? [...stale, ...this.#search(query, vaultId)].slice(0, limit) : [];
+      const items = this.vectorSearch ? [...stale, ...this.#search(query, vaultId, includeChildVaults)].slice(0, limit) : [];
       const payload = { items, degraded: !this.vectorSearch || items.length === 0 };
       return { status: 200, body: { content: [{ type: "text", text: JSON.stringify(payload) }] } };
     }
@@ -175,12 +191,20 @@ export class FakeKnowz {
     return { title: body.title, content, vaultId: body.vaultId, filePath: body.filePath ?? null, updatedAt: new Date().toISOString() };
   }
 
-  #search(query: string, vaultId: string): StoredItem[] {
+  /** The vault, and with `below` also the vaults under it. */
+  #reach(vaultId: string, below: boolean): Set<string> {
+    const reached = new Set([vaultId]);
+    if (below) for (const { id, parentVaultId } of [...this.vaults.values()]) if (reached.has(parentVaultId ?? "")) reached.add(id);
+    return reached;
+  }
+
+  #search(query: string, vaultId: string, below: boolean): StoredItem[] {
+    const vaults = this.#reach(vaultId, below);
     const words = query.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [];
     const score = (item: StoredItem) =>
       words.filter((word) => item.content.toLowerCase().includes(word)).length + (item.title === query ? 100 : 0);
     return [...this.items.values()]
-      .filter((item) => item.vaultId === vaultId && score(item) > 0)
+      .filter((item) => vaults.has(item.vaultId) && score(item) > 0)
       .sort((left, right) => score(right) - score(left));
   }
 }

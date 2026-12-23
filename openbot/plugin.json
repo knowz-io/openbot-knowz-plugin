@@ -1,12 +1,12 @@
 {
   "slug": "knowz-memory",
   "name": "Knowz Memory",
-  "tagline": "Correct, forget and share memories in Knowz",
-  "description": "Knowz Memory gives an OpenBot agent the tools that go with Knowz as its memory: correct a saved fact, forget it, list what is saved, and share a fact with other agents. It connects to the Knowz memory adapter on this computer. Memories are kept in your own Knowz vaults, one for each agent.",
+  "tagline": "Correct, forget and move memories in Knowz",
+  "description": "Knowz Memory gives an OpenBot agent the tools that go with Knowz as its memory: save to and search the right vault, correct a saved fact, forget it, list what is saved, and move a fact to another vault. It connects to the Knowz memory adapter on this computer. Memories are kept in your own Knowz vaults, and you choose which ones each agent can use.",
   "category": "productivity",
   "creatorName": "Knowz AI",
   "iconUrl": "https://knowz.io/apple-touch-icon.png",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "prompts": [
     {
       "id": "prompt-list",
@@ -17,15 +17,15 @@
       "text": "My saved phone number is out of date. Correct the memory."
     },
     {
-      "id": "prompt-share",
-      "text": "Share the memory about our release day with the team memory."
+      "id": "prompt-move",
+      "text": "Move the memory about our release day to the team vault."
     }
   ],
   "apps": [
     {
       "id": "app-knowz-memory",
       "name": "Knowz Memory",
-      "description": "Correct, forget, list and share the memories of one agent, over the Knowz memory adapter on this computer.",
+      "description": "Save, search, correct, forget, list and move the memories of one agent, over the Knowz memory adapter on this computer.",
       "iconUrl": "https://knowz.io/apple-touch-icon.png",
       "server": {
         "name": "knowz-memory-tools",
@@ -33,7 +33,7 @@
         "command": "npx",
         "args": [
           "-y",
-          "@knowzai/openbot-memory@0.2.0",
+          "@knowzai/openbot-memory@0.3.0",
           "tools"
         ],
         "auth": [
@@ -47,7 +47,7 @@
                 "label": "Agent key",
                 "env": "KNOWZ_OPENBOT_KEY",
                 "placeholder": "kob_…",
-                "hint": "Run knowz-openbot agent add <name> --create-vault. The key belongs to one agent, so let only that agent use this app."
+                "hint": "Run knowz-openbot agent add <name>. The key belongs to one agent, so let only that agent use this app."
               }
             ],
             "docsUrl": "https://github.com/knowz-io/openbot-knowz-plugin",

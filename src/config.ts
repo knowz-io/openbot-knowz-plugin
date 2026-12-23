@@ -2,59 +2,87 @@ import { createHash, randomBytes, randomUUID, timingSafeEqual } from "node:crypt
 import { existsSync, readdirSync, readFileSync, rmdirSync, rmSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { z } from "zod";
-import { knowzCliDirectory } from "./credentials.ts";
 import { MemoryError } from "./errors.ts";
-import { writePrivateFile } from "./files.ts";
+import { adapterDirectory, ownAccountsDirectory, writePrivateFile } from "./files.ts";
 
 export const DEFAULT_PORT = 8791;
+export const MAX_RULE_CHARS = 300;
 
-const Name = z
+/** The short name of a vault, which agents and people use. */
+export const VaultName = z
   .string()
-  .regex(/^[a-z0-9][a-z0-9-]{0,47}$/u, "Use lowercase letters, digits and hyphens, at most 48 characters.");
+  .regex(/^[a-z0-9][a-z0-9-]{0,47}$/u, "Use lowercase letters, digits and hyphens for a vault name, at most 48 characters.");
+export const AgentName = z.string().trim().min(1).max(120);
+/** A rule goes to the model on one line of a list, so it cannot look like a new section. */
+export const Rule = z
+  .string()
+  .transform((text) => text.replace(/\s+/gu, " ").trim())
+  .pipe(z.string().max(MAX_RULE_CHARS, `A rule has at most ${MAX_RULE_CHARS} characters.`));
+
+const Profile = z.string().min(1).max(64);
+
+/** The parts of the settings that the settings page also uses. */
+export const ConfigParts = {
+  /** The Knowz account for new vaults, as the name of a profile of the Knowz command line. */
+  profile: Profile,
+  vaultName: VaultName,
+  vaults: z.array(
+    z.strictObject({
+      name: VaultName,
+      profile: Profile,
+      vaultId: z.uuid(),
+      /** Also read the vaults below this one in Knowz. */
+      children: z.boolean().default(false),
+      /** What belongs in this vault, and when to look in it. Agents read both. */
+      save: Rule.default(""),
+      search: Rule.default(""),
+    }),
+  ),
+  /** Vaults that an agent uses besides its main vault. */
+  also: z.array(z.strictObject({ vault: VaultName, write: z.boolean() })).default([]),
+  /** The main vault of an agent that `connect` sees for the first time. Null makes a new vault for each. */
+  newAgents: VaultName.nullable().default(null),
+};
 
 const Config = z.strictObject({
-  version: z.literal(1),
-  profile: z.string().min(1).max(64),
+  version: z.literal(2),
+  profile: ConfigParts.profile,
   port: z.number().int().min(1024).max(65535),
   /** Extra Host names that callers may use, such as host.docker.internal for OpenBot in a container. */
   allowedHosts: z.array(z.string().min(1)).default([]),
+  vaults: ConfigParts.vaults,
   agents: z.array(
     z.strictObject({
       id: z.uuid(),
-      name: Name,
+      name: AgentName,
+      /** Set by `connect`. The key then works for this one OpenBot agent only. */
+      openbotId: z.string().min(1).max(128).nullable().default(null),
       keyHash: z.string().regex(/^[0-9a-f]{64}$/u),
-      vaultId: z.uuid(),
-      /** One memory for every OpenBot agent: all of them use this key and see the same memories. */
-      everyAgent: z.boolean().default(false),
+      /** Where a save goes when the agent names no vault. */
+      main: VaultName,
+      also: ConfigParts.also,
     }),
   ),
-  shared: z.array(
-    z.strictObject({
-      name: Name,
-      vaultId: z.uuid(),
-      grants: z.array(z.strictObject({ agentId: z.uuid(), write: z.boolean() })),
-    }),
-  ),
+  newAgents: ConfigParts.newAgents,
 });
 
 export type AdapterConfig = z.infer<typeof Config>;
 export type AgentConfig = AdapterConfig["agents"][number];
+export type VaultConfig = AdapterConfig["vaults"][number];
 
-/** The bank that OpenBot chose for each agent key, by key hash. Only the server writes this file. */
+/** The bank that OpenBot chose for each key of `agent add`, by key hash. Only the server writes this file. */
 const Pins = z.record(z.string(), z.string());
-
-export function adapterDirectory(): string {
-  return process.env.KNOWZ_OPENBOT_DIR ?? join(knowzCliDirectory(), "openbot-memory");
-}
 
 const configPath = () => join(adapterDirectory(), "config.json");
 const pinsPath = () => join(adapterDirectory(), "banks.json");
 
 export const logPath = () => join(adapterDirectory(), "adapter.log");
+export const ticketPath = () => join(adapterDirectory(), "settings-ticket.json");
 
 /** Removes only the files of the adapter, because the user can choose a folder that has other files. */
 export function removeAdapterFiles(): void {
-  for (const path of [configPath(), pinsPath(), logPath()]) rmSync(path, { force: true });
+  for (const path of [configPath(), pinsPath(), logPath(), ticketPath()]) rmSync(path, { force: true });
+  rmSync(ownAccountsDirectory(), { recursive: true, force: true });
   if (existsSync(adapterDirectory()) && readdirSync(adapterDirectory()).length === 0) rmdirSync(adapterDirectory());
 }
 
@@ -63,12 +91,12 @@ export function configExists(): boolean {
 }
 
 export function newConfig(profile: string, port = DEFAULT_PORT): AdapterConfig {
-  return { version: 1, profile, port, allowedHosts: [], agents: [], shared: [] };
+  return { version: 2, profile, port, allowedHosts: [], vaults: [], agents: [], newAgents: null };
 }
 
 export function loadConfig(): AdapterConfig {
   if (!configExists()) {
-    throw new MemoryError("config", "The adapter is not set up. Run: knowz-openbot setup --profile <profile>");
+    throw new MemoryError("config", "Knowz memory is not set up. Run: knowz-openbot start");
   }
   let raw: unknown;
   try {
@@ -76,23 +104,19 @@ export function loadConfig(): AdapterConfig {
   } catch (error) {
     throw new MemoryError("config", `${configPath()} is not valid JSON.`, { cause: error });
   }
-  const parsed = Config.safeParse(raw);
-  if (!parsed.success) {
-    const issue = parsed.error.issues[0];
-    throw new MemoryError("config", `${configPath()} is not valid: ${issue?.path.join(".")}: ${issue?.message}`);
+  if ((raw as { version?: unknown } | null)?.version === 1) {
+    const vault = (raw as { agents?: { vaultId?: string }[] }).agents?.[0]?.vaultId;
+    const again = `knowz-openbot start${vault ? ` --vault ${vault}` : ""}`;
+    throw new MemoryError("config", `${configPath()} is from version 0.2. Delete it, then run: ${again}. The memories stay in Knowz.`);
   }
-  checkVaultsAreSeparate(parsed.data);
-  return parsed.data;
+  return checked(raw, configPath());
 }
 
 export function saveConfig(config: AdapterConfig): void {
-  const parsed = Config.safeParse(config);
-  if (!parsed.success) throw new MemoryError("invalid", parsed.error.issues[0]?.message ?? "The setting is not valid.");
-  checkVaultsAreSeparate(parsed.data);
-  writePrivateFile(configPath(), `${JSON.stringify(parsed.data, null, 2)}\n`);
+  writePrivateFile(configPath(), `${JSON.stringify(checked(config, "The setting"), null, 2)}\n`);
 }
 
-/** Reads the configuration again only after it changed, so new agents work without a restart. */
+/** Reads the configuration again only after it changed, so new rules work without a restart. */
 export function configReader(): () => AdapterConfig {
   let cached: { stamp: string; config: AdapterConfig } | null = null;
   return () => {
@@ -103,18 +127,36 @@ export function configReader(): () => AdapterConfig {
   };
 }
 
-/** Two agents on one vault would read each other's private memory, whatever their keys are. */
-function checkVaultsAreSeparate(config: AdapterConfig): void {
-  const seen = new Map<string, string>();
-  const names = new Set<string>();
-  for (const entry of [...config.agents, ...config.shared]) {
-    const vault = entry.vaultId.toLowerCase();
-    const other = seen.get(vault);
-    if (other) throw new MemoryError("config", `"${entry.name}" and "${other}" use the same vault. Give each its own.`);
-    if (names.has(entry.name)) throw new MemoryError("config", `The name "${entry.name}" is used twice.`);
-    seen.set(vault, entry.name);
-    names.add(entry.name);
+function checked(value: unknown, what: string): AdapterConfig {
+  const parsed = Config.safeParse(value);
+  if (!parsed.success) {
+    const issue = parsed.error.issues[0];
+    throw new MemoryError("config", `${what} is not valid: ${issue?.path.join(".")}: ${issue?.message}`);
   }
+  const problem = mistakeIn(parsed.data);
+  if (problem) throw new MemoryError("config", problem);
+  return parsed.data;
+}
+
+/** A name that points nowhere would send a memory to the wrong place or lose it. */
+function mistakeIn(config: AdapterConfig): string | null {
+  const vaults = new Set(config.vaults.map((vault) => vault.name));
+  const twice = (names: string[]) => names.find((name, index) => names.indexOf(name) !== index);
+  const vault = twice(config.vaults.map((entry) => entry.name));
+  if (vault) return `The vault name "${vault}" is used twice.`;
+  const id = twice(config.vaults.map((entry) => entry.vaultId.toLowerCase()));
+  if (id) return `The Knowz vault ${id} is in the list twice.`;
+  const agent = twice(config.agents.map((entry) => entry.name));
+  if (agent) return `The agent name "${agent}" is used twice.`;
+  if (config.newAgents !== null && !vaults.has(config.newAgents)) return `New agents use the vault "${config.newAgents}", which is not in the list.`;
+  for (const { name, main, also } of config.agents) {
+    const used = [main, ...also.map((entry) => entry.vault)];
+    const missing = used.find((entry) => !vaults.has(entry));
+    if (missing) return `The agent "${name}" uses the vault "${missing}", which is not in the list.`;
+    const double = twice(used);
+    if (double) return `The agent "${name}" has the vault "${double}" twice.`;
+  }
+  return null;
 }
 
 export function newAgentKey(): { key: string; keyHash: string } {
@@ -122,9 +164,9 @@ export function newAgentKey(): { key: string; keyHash: string } {
   return { key, keyHash: hashKey(key) };
 }
 
-export function newAgent(name: string, vaultId: string, everyAgent = false): { agent: AgentConfig; key: string } {
+export function newAgent(name: string, main: string, openbotId: string | null = null): { agent: AgentConfig; key: string } {
   const { key, keyHash } = newAgentKey();
-  return { agent: { id: randomUUID(), name, keyHash, vaultId, everyAgent }, key };
+  return { agent: { id: randomUUID(), name, openbotId, keyHash, main, also: [] }, key };
 }
 
 export function hashKey(key: string): string {
@@ -138,6 +180,24 @@ export function agentForKey(config: AdapterConfig, key: string): AgentConfig | n
     if (timingSafeEqual(given, Buffer.from(agent.keyHash, "hex"))) found = agent;
   }
   return found;
+}
+
+/** The text in lowercase letters, digits and hyphens. */
+export function slugOf(text: string, longest: number): string {
+  const plain = text.normalize("NFKD").replace(/\p{M}+/gu, "").toLowerCase().replace(/[^a-z0-9]+/gu, "-");
+  return plain.replace(/^-+/u, "").slice(0, longest).replace(/-+$/u, "");
+}
+
+/** The name, with a number after it when the name is in use. */
+export function freeName(name: string, used: Iterable<string>, separator = "-"): string {
+  const taken = new Set(used);
+  let free = name;
+  for (let count = 2; taken.has(free); count += 1) free = `${name}${separator}${count}`;
+  return free;
+}
+
+export function freeVaultName(config: AdapterConfig, text: string): string {
+  return freeName(slugOf(text, 40) || "vault", config.vaults.map((vault) => vault.name));
 }
 
 export function readPins(): Record<string, string> {

@@ -90,7 +90,7 @@ test("OpenBot agents remember in Knowz", { skip: ready ? false : "docs/testing.m
   });
 
   await t.test("another agent gets it after it was shared", async () => {
-    await ask(alpha, "Share the memory about my sister's allergy with the shared memory named team.");
+    await ask(alpha, "Move the memory about my sister's allergy to the vault named team.");
     assert.match((await ask(beta, "Which food is my sister allergic to? Search your memory.")).answer, /cashew/iu);
   });
 

@@ -2,9 +2,9 @@
 
 | Command | What it uses | Time |
 | --- | --- | --- |
-| `npm run check` | The real adapter and command line, with a stand-in for the Knowz server that can fail in chosen ways | 10 s |
+| `npm run check` | The real adapter and command line, with a stand-in for the Knowz server that can fail in chosen ways | 20 s |
 | `npm run test:live` | A real Knowz server | 15 s |
-| `npm run test:openbot` | OpenBot 0.94.0 in a container, a real model and a real Knowz server | 2 min |
+| `npm run test:openbot` | OpenBot 0.94.0 in a container, a real model and a real Knowz server | 4 min |
 
 The last two save made-up facts in new vaults. Use a test account, never your own. They delete no vaults.
 
@@ -13,6 +13,8 @@ export KNOWZ_TEST_API_URL=http://127.0.0.1:5050
 export KNOWZ_TEST_API_KEY=...
 npm run test:live
 ```
+
+With `KNOWZ_TEST_API_KEY_2`, the key of a second account, one more test lets an agent use both accounts.
 
 `test:openbot` also needs Docker and a model with an OpenAI-compatible address. The address is used inside the container, so a model on this computer has the host name `host.docker.internal`.
 

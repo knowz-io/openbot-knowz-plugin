@@ -6,6 +6,7 @@ import { type AdapterConfig, agentForKey } from "./config.ts";
 import { toMemoryError } from "./errors.ts";
 import type { MemoryService } from "./memory.ts";
 import { accessOf } from "./scopes.ts";
+import { SettingsPage } from "./settings.ts";
 import { addManagementTools, addMemoryTools, type AgentSession, SERVER_NAME, VERSION } from "./tools.ts";
 
 const MAX_BODY_BYTES = 256 * 1024;
@@ -18,13 +19,15 @@ export interface AdapterServerOptions {
 }
 
 /**
- * Two MCP endpoints on one loopback port:
+ * Two MCP endpoints and a page on one loopback port:
  * `/mcp` (and `/mcp/<bank>`) has retain and recall, the pair that OpenBot calls for its own memory tools.
- * `/tools` has what OpenBot does not route: correct, forget, list, share and status.
+ * `/tools` (and `/tools/<OpenBot agent>`) has what OpenBot does not route: choose a vault, correct, forget, list and status.
+ * `/settings` is the page where the user edits vaults, rules and agents.
  */
 export function createAdapterServer(options: AdapterServerOptions): Server {
+  const settings = new SettingsPage(options);
   const server = createServer((request, response) => {
-    handle(options, request, response).catch((error: unknown) => {
+    handle(options, settings, request, response).catch((error: unknown) => {
       options.log(`request failed: ${toMemoryError(error).kind}`);
       if (!response.headersSent) sendError(response, 500, "The Knowz memory adapter had an internal error.");
       else response.destroy();
@@ -44,26 +47,42 @@ export function listen(server: Server, port: number): Promise<number> {
   });
 }
 
-async function handle(options: AdapterServerOptions, request: IncomingMessage, response: ServerResponse): Promise<void> {
+async function handle(
+  options: AdapterServerOptions,
+  settings: SettingsPage,
+  request: IncomingMessage,
+  response: ServerResponse,
+): Promise<void> {
   let config: AdapterConfig;
   try {
     config = options.readConfig();
   } catch (error) {
     return sendError(response, 503, toMemoryError(error).message);
   }
-  // A web page can send requests to this computer. It cannot choose the Host name, and it always sends an Origin.
-  if (!hostAllowed(request.headers.host, config) || request.headers.origin !== undefined) {
-    return sendError(response, 403, "This address accepts local programs only.");
-  }
   const path = new URL(request.url ?? "/", "http://localhost").pathname.replace(/\/+$/u, "");
+  const { host, origin } = request.headers;
+  const forSettings = /^\/settings(?:\/|$)/u.test(path);
+  // A web page can send requests to this computer. It cannot choose the Host name, and it always sends its Origin.
+  // Only the settings page of this address may do that, and never under a name that came from the settings.
+  const allowed = forSettings
+    ? isLoopback(host) && (origin === undefined || origin === `http://${host}`)
+    : (isLoopback(host) || config.allowedHosts.some((name) => name.toLowerCase() === nameOf(host))) && origin === undefined;
+  if (!allowed) return sendError(response, 403, "This address accepts local programs only.");
+  if (forSettings) {
+    const body = request.method === "GET" ? undefined : await readBody(request);
+    return settings.handle(request, response, path, body);
+  }
   if (path === "/health") return sendJson(response, 200, { name: SERVER_NAME, version: VERSION });
 
-  const route = /^\/(?:(tools)|mcp(?:\/([^/]+))?)$/u.exec(path);
+  const route = /^\/(?:(tools)(?:\/([A-Za-z0-9_-]+))?|mcp(?:\/([^/]+))?)$/u.exec(path);
   if (!route) return sendError(response, 404, "Use /mcp for memory or /tools for the management tools.");
   const key = /^Bearer\s+(\S+)$/iu.exec(request.headers.authorization ?? "")?.[1];
   const agent = key ? agentForKey(config, key) : null;
   if (!agent) {
-    return sendError(response, 401, "The Knowz memory key is missing or not valid. Make one with: knowz-openbot agent add");
+    return sendError(response, 401, "The Knowz memory key is missing or not valid. The user can repair this with: knowz-openbot connect");
+  }
+  if (route[2] !== undefined && route[2] !== agent.openbotId) {
+    return sendError(response, 403, "This key belongs to a different OpenBot agent. The user can repair this with: knowz-openbot connect");
   }
   if (request.method !== "POST") {
     response.setHeader("Allow", "POST");
@@ -76,7 +95,7 @@ async function handle(options: AdapterServerOptions, request: IncomingMessage, r
     config,
     access: accessOf(config, agent),
     memory: options.memory,
-    pathBank: route[2] === undefined ? undefined : decodeBank(route[2]),
+    pathBank: route[3] === undefined ? undefined : decodeBank(route[3]),
     log: options.log,
   };
   const mcp = new McpServer({ name: SERVER_NAME, title: "Knowz", version: VERSION, websiteUrl: "https://knowz.io" });
@@ -92,9 +111,12 @@ async function handle(options: AdapterServerOptions, request: IncomingMessage, r
   await transport.handleRequest(request, response, body);
 }
 
-function hostAllowed(host: string | undefined, config: AdapterConfig): boolean {
-  const name = (host ?? "").toLowerCase().replace(/:\d+$/u, "");
-  return LOOPBACK_NAMES.includes(name) || config.allowedHosts.some((allowed) => allowed.toLowerCase() === name);
+function nameOf(host: string | undefined): string {
+  return (host ?? "").toLowerCase().replace(/:\d+$/u, "");
+}
+
+function isLoopback(host: string | undefined): boolean {
+  return LOOPBACK_NAMES.includes(nameOf(host));
 }
 
 function decodeBank(segment: string): string {

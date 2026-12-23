@@ -15,7 +15,7 @@ import { CLI, freePort, writeSignIn } from "../sign-in.ts";
 const { OPENBOT_TEST_MODEL_URL: modelUrl, OPENBOT_TEST_MODEL: modelName } = process.env;
 const ready = process.platform === "darwin" && existsSync("/Applications/OpenBot.app") && modelUrl && modelName;
 
-test("connect gives all agents of the Mac app one memory", { skip: ready ? false : "docs/testing.md lists the settings", timeout: 600_000 }, async (t) => {
+test("agents of the Mac app remember in the vaults that they are bound to", { skip: ready ? false : "docs/testing.md lists the settings", timeout: 600_000 }, async (t) => {
   const knowz = new FakeKnowz();
   const apiUrl = await knowz.start();
   const home = mkdtempSync(join(tmpdir(), "knowz-openbot-app-"));
@@ -71,9 +71,8 @@ test("connect gives all agents of the Mac app one memory", { skip: ready ? false
   };
   await ask(agents[0], "Say yes.");
 
-  assert.equal((await run("setup", "--profile", "bot", "--port", port)).code, 0);
+  assert.equal((await run("start", "--manual", "--account", "bot", "--port", port)).code, 0);
   assert.match((await run("connect")).out, /Nothing answers/u);
-  assert.equal(knowz.vaults.size, 0);
   const adapter = command("serve");
   stops.push(() => adapter.kill());
   adapter.stdout.on("data", (chunk) => (log += chunk));
@@ -83,20 +82,43 @@ test("connect gives all agents of the Mac app one memory", { skip: ready ? false
   await openbot.quit();
   const connected = await run("connect");
   assert.equal(connected.code, 0, connected.out);
-  assert.match(connected.out, /now remember in the Knowz vault \S+: (?:Alpha, Beta|Beta, Alpha)\./u);
+  assert.match(connected.out, /Main vault "openbot-memory": (?:Alpha, Beta|Beta, Alpha)\n/u);
   assert.doesNotMatch(connected.out, /kob_/u);
 
+  // Alpha also gets a customer vault. Beta does not.
+  const rule = "Everything about the customer Acme: contracts, contacts and dates";
+  assert.equal((await run("vault", "add", "acme", "--create", "Acme", "--save", rule)).code, 0);
+  assert.equal((await run("agent", "set", "Alpha", "--also", "acme")).code, 0);
+  const inVault = (name: string) => knowz.textsIn([...knowz.vaults.values()].find((vault) => vault.name === name)!.id).join("\n");
+
   openbot = await OpenBotApp.start();
+  const servers: { url: string }[] = await openbot.call("agent.listMcpServers", "local");
+  assert.equal(servers.filter((server) => server.url.includes("/tools/")).length, 2);
+
   await ask(agents[0], "Remember this: my sister Marisol is allergic to cashews.");
-  const answer = await ask(agents[1], "Which food is my sister Marisol allergic to? Search your memory.");
-  t.diagnostic(`Beta: ${answer}\n${log}`);
-  assert.match(answer, /cashew/iu);
-  assert.match(log, /all-agents retain ok/u);
-  assert.equal(knowz.items.size, 1);
+  await ask(agents[0], "Remember this: our customer Acme signs the contract on Friday.");
+  t.diagnostic(log);
+  assert.match(inVault("OpenBot memory"), /cashew/iu);
+  assert.match(inVault("Acme"), /Friday/u);
+  assert.doesNotMatch(inVault("OpenBot memory"), /Friday/u);
+
+  const [own, shared, foreign] = [
+    await ask(agents[0], "When does Acme sign the contract? Search your memory."),
+    await ask(agents[1], "Which food is my sister Marisol allergic to? Search your memory."),
+    await ask(agents[1], "When does our customer Acme sign the contract? Search your memory, and say so if it is not there."),
+  ];
+  t.diagnostic(`Alpha: ${own}\nBeta: ${shared}\nBeta: ${foreign}\n${log}`);
+  assert.match(own, /Friday/u);
+  assert.match(shared, /cashew/iu);
+  assert.doesNotMatch(foreign, /Friday/u);
+  assert.match(log, /Beta (?:recall|search) ok/u);
   for (const agent of agents) assert.deepEqual(await openbot.call("agent.listMemories", agent.id, "local"), []);
-  const list = await ask(agents[1], "Use the tool knowz_memory_list and tell me how many memories it lists.");
-  t.diagnostic(`Beta: ${list}`);
-  assert.match(log, /all-agents list ok/u);
+
+  // A change of the binding works in the next chat, without a restart of OpenBot.
+  assert.equal((await run("agent", "set", "Beta", "--read", "acme")).code, 0);
+  const later = await ask(agents[1], "When does our customer Acme sign the contract? Search your memory.");
+  t.diagnostic(`Beta: ${later}`);
+  assert.match(later, /Friday/u);
   await openbot.quit();
 
   assert.match((await run("disconnect")).out, /OpenBot memory is back for: (?:Alpha, Beta|Beta, Alpha)\./u);

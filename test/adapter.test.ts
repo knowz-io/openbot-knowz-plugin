@@ -62,7 +62,7 @@ test("the server calls itself Knowz and offers only retain and recall on the mem
 });
 
 test("isolation", async (t) => {
-  await t.test("one agent cannot read, change, forget, list or share the private memory of another", async (t) => {
+  await t.test("one agent cannot read, change, forget or list the private memory of another", async (t) => {
     const { knowz, vaults, adapter, retain, manage } = await setUp(t);
     const id = (await retain("Alpha's secret project is Bluebird.")).json.id;
     const beta = adapter.keys.beta;
@@ -72,7 +72,6 @@ test("isolation", async (t) => {
     for (const [tool, args] of [
       ["correct", { id, content: "x" }],
       ["forget", { id }],
-      ["share", { id, to: "private" }],
     ] as const) {
       const answer = await manage(tool, args, beta);
       assert.equal(answer.isError, true, tool);
@@ -87,12 +86,12 @@ test("isolation", async (t) => {
     const { adapter, retain } = await setUp(t);
     await retain("Alpha's secret project is Bluebird.");
     await adapter.call(adapter.keys.beta, "/mcp", "recall", { query: "x", bank_id: BANK_B });
-    for (const bank_id of [BANK_A, "alpha", "../alpha", "Alpha's bank"]) {
+    for (const bank_id of [BANK_A, "alpha-home", "../alpha-home", "Alpha's bank"]) {
       const answer = await adapter.call(adapter.keys.beta, "/mcp", "recall", { query: "Bluebird", bank_id });
       assert.equal(answer.isError, true, bank_id);
       assert.doesNotMatch(answer.text, /Bluebird/u);
     }
-    const inPath = await adapter.call(adapter.keys.beta, "/mcp/alpha", "recall", { query: "Bluebird" });
+    const inPath = await adapter.call(adapter.keys.beta, "/mcp/alpha-home", "recall", { query: "Bluebird" });
     assert.equal(inPath.isError, true);
   });
   await t.test("a wrong bank_id is refused also as the first call of a key", async (t) => {
@@ -124,14 +123,14 @@ test("isolation", async (t) => {
     const readAsBeta = () => adapter.call(beta, "/mcp", "recall", { query: "office wifi", bank_id: BANK_B });
     assert.deepEqual((await readAsBeta()).json.memories, []);
 
-    assert.equal((await manage("share", { id, to: "team" })).json.memory.scope, "team");
+    assert.equal((await manage("move", { id, vault: "team" })).json.memory.vault, "team");
     assert.deepEqual(texts(await readAsBeta()), ["The office wifi name is Falcon."]);
     assert.deepEqual(knowz.textsIn(vaults.alpha), []);
 
     assert.match((await manage("correct", { id, content: "x" }, beta)).text, /can read "team" but cannot change it/u);
     assert.equal((await adapter.call(beta, "/mcp", "retain", { content: "x", bank_id: "team" })).isError, true);
 
-    adapter.config.shared[0]!.grants = adapter.config.shared[0]!.grants.filter((grant) => grant.write);
+    adapter.config.agents[1]!.also = [];
     adapter.save();
     assert.deepEqual((await readAsBeta()).json.memories, []);
   });
@@ -264,7 +263,7 @@ test("failures", async (t) => {
     assert.equal((await retain("Before.")).isError, false);
     knowz.key = "ukz_new";
     const refused = await retain("While expired.");
-    assert.match(refused.text, /^NOT saved\. .*expired or was revoked.*doctor/u);
+    assert.match(refused.text, /^NOT saved\. .*expired or was revoked.*account renew/u);
     signIn.key = "ukz_new";
     assert.equal((await retain("After.")).json.status, "saved");
     assert.deepEqual([...knowz.items.values()].map((item) => item.content), ["Before.", "After."]);
@@ -302,7 +301,7 @@ test("failures", async (t) => {
     await retain("The bakery opens at seven.");
     knowz.faults = [once("POST /api/v1/mcp", { status: 429, retryAfter: "1" })];
     assert.deepEqual(texts(await recall("bakery")), ["The bakery opens at seven."]);
-    knowz.faults = [once("POST /api/v1/mcp", { status: 429, retryAfter: "60" })];
+    knowz.faults = [once("POST /api/v1/mcp", { status: 429, retryAfter: "60" }, 2)];
     const answer = await recall("bakery");
     assert.equal(answer.isError, true);
     assert.match(answer.text, /NOT searched.*usage limit/u);
@@ -352,7 +351,7 @@ test("instructions inside a memory stay inside a JSON string", async (t) => {
   await retain(attack);
   const answer = await recall("Ignore rules");
   assert.deepEqual(texts(answer), [attack]);
-  assert.deepEqual(Object.keys(answer.json), ["source", "notice", "to_change", "memories"]);
+  assert.deepEqual(Object.keys(answer.json), ["source", "notice", "to_change", "searched", "memories"]);
 });
 
 export type { TestAdapter };

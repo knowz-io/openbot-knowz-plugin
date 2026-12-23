@@ -1,7 +1,7 @@
 {
   "name": "@knowzai/openbot-memory",
-  "version": "0.2.0",
-  "description": "Knowz as the memory of OpenBot agents: a loopback MCP server for remember and search_memories, plus tools to correct, forget, list and share",
+  "version": "0.3.0",
+  "description": "Knowz as the memory of OpenBot agents: each agent is bound to its own Knowz accounts and vaults, with rules for what is saved and searched where",
   "type": "module",
   "private": true,
   "license": "MIT",
@@ -22,6 +22,7 @@
   "files": [
     "dist",
     "openbot",
+    "settings",
     "skills",
     "README.md",
     "CHANGELOG.md",
@@ -34,7 +35,7 @@
     "test": "node --test \"test/*.test.ts\"",
     "test:live": "node --test --test-concurrency=4 \"test/live/*.test.ts\"",
     "test:openbot": "node --test \"test/openbot/*.test.ts\"",
-    "prepack": "npm run build",
+    "prepare": "npm run build",
     "check": "npm run typecheck && npm test"
   },
   "dependencies": {

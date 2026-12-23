@@ -1,0 +1,230 @@
+import { execFileSync, spawnSync } from "node:child_process";
+import { mkdtempSync, readdirSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join, sep } from "node:path";
+import { createInterface, type Interface } from "node:readline/promises";
+import { fileURLToPath } from "node:url";
+import { accountNamed, addAccount, listAccounts } from "./accounts.ts";
+import { configExists, loadConfig, newConfig, saveConfig } from "./config.ts";
+import { adapterState, runDoctor } from "./doctor.ts";
+import { MemoryError } from "./errors.ts";
+import { addressOf, addVault, apiFor, connect, type Print } from "./manage.ts";
+import { OpenBotBusy, requireOpenBot } from "./openbot-app.ts";
+import { installService } from "./service.ts";
+import { profilesOf } from "./settings.ts";
+import { installSkills } from "./skills.ts";
+
+export interface StartOptions {
+  account?: string;
+  /** The Knowz vault that all agents use. */
+  vault?: string;
+  /** A new vault for each agent. */
+  private: boolean;
+  port?: string;
+  allowHosts?: string[];
+  /** Only write the settings. For OpenBot in a container or on another system. */
+  manual: boolean;
+  yes: boolean;
+}
+
+const SHARED_TITLE = "OpenBot memory";
+
+/** One command from nothing to agents that remember in Knowz. A second run repairs and updates, and keeps the settings. */
+export async function start(options: StartOptions, print: Print): Promise<boolean> {
+  const manual = options.manual || process.platform !== "darwin";
+  if (!manual) requireOpenBot();
+  if (options.vault && options.private) throw new MemoryError("invalid", "Use --vault or --private, not both.");
+  const questions = process.stdin.isTTY && process.stdout.isTTY && !options.yes ? new Questions() : null;
+  try {
+    const known = configExists();
+    const config = known ? loadConfig() : newConfig("none");
+    if (options.port) config.port = Number(options.port);
+    if (options.allowHosts) config.allowedHosts = options.allowHosts;
+    if (!known || options.account) config.profile = await chooseAccount(options.account, known ? profilesOf(config) : [], questions, print);
+
+    const plan: string[] = [];
+    let makeVault: (() => Promise<void>) | null = null;
+    if (!known || options.vault || options.private) {
+      const vaultId = options.private ? null : (options.vault ?? (await chooseVault(config.profile, questions)));
+      if (vaultId === null) {
+        config.newAgents = null;
+        plan.push("Each agent gets its own new Knowz vault");
+      } else {
+        const listed = config.vaults.find((vault) => vault.vaultId.toLowerCase() === vaultId.toLowerCase());
+        const title = listed?.name ?? (vaultId === "" ? `new vault "${SHARED_TITLE}"` : `vault "${(await apiFor(config.profile).getVault(vaultId)).name}"`);
+        plan.push(`Agents without a vault use one Knowz memory together: ${title}`);
+        makeVault = async () => {
+          const wanted = { profile: config.profile, vaultId, title: SHARED_TITLE, description: "Memory that OpenBot agents use together." };
+          config.newAgents = (listed ?? (await addVault(config, wanted, print))).name;
+        };
+      }
+    } else {
+      plan.push(`The settings stay as they are: ${config.agents.length} agent(s), ${config.vaults.length} vault(s)`);
+    }
+    if (!manual) {
+      plan.push("The memory program of Knowz runs in the background and starts when you log in");
+      plan.push("OpenBot restarts once. Chats, and memories that OpenBot has now, stay in OpenBot");
+    }
+    print("\nThis happens now:");
+    for (const line of plan) print(`  - ${line}`);
+    if (questions && !(await questions.yes("\nContinue?"))) throw new MemoryError("invalid", "Stopped. No setting was changed.");
+
+    await makeVault?.();
+    saveConfig(config);
+    if (manual) {
+      print(`\nSaved. Keep this running: knowz-openbot serve\nThen add each agent: knowz-openbot agent add <name>`);
+      return true;
+    }
+    installSkills();
+    installService();
+    await untilReady(config.port);
+    print("\nConnecting your agents. OpenBot closes and opens again.");
+    const connected = await connectWhenQuiet(questions, print);
+    print("");
+    const healthy = await runDoctor({ readOnly: false, print });
+    print("\nTo choose accounts, vaults and rules for each agent, run: knowz-openbot settings");
+    return connected && healthy;
+  } finally {
+    questions?.close();
+  }
+}
+
+async function chooseAccount(wanted: string | undefined, inUse: string[], questions: Questions | null, print: Print): Promise<string> {
+  const { accounts, broken } = await listAccounts(inUse);
+  if (wanted) return accountNamed(accounts, wanted).profile;
+  for (const { profile, reason } of broken) print(`Not usable now: the sign-in "${profile}". ${reason}`);
+  if (!questions) {
+    const list = accounts.map((account) => `  --account ${account.profile}   ${account.label}`).join("\n");
+    throw new MemoryError(
+      "signin",
+      accounts.length > 0
+        ? `Choose the Knowz account with one of these options:\n${list}\nTo sign in to another one, run: knowz-openbot account add`
+        : "This computer has no Knowz sign-in. Run this in a terminal, and approve it in the browser: knowz-openbot account add",
+    );
+  }
+  const add = "Sign in to another Knowz account in the browser";
+  const choice =
+    accounts.length === 0
+      ? 0
+      : await questions.choose("Which Knowz account should your agents use? You can add more for single agents later.", [...accounts.map(({ label }) => label), add]);
+  const account = accounts[choice];
+  if (account) return account.profile;
+  print(accounts.length === 0 ? "\nSign in to Knowz. The browser opens now." : "\nThe browser opens now.");
+  return questions.pause(() => addAccount());
+}
+
+/** The ID of a vault, "" for a new one that all agents use, or null for one vault for each agent. */
+async function chooseVault(profile: string, questions: Questions | null): Promise<string | null> {
+  if (!questions) return "";
+  const kinds = [
+    "One memory for all agents. What one agent learns, the others know too",
+    "A private memory for each agent",
+    "A Knowz vault that I already have, for all agents",
+  ];
+  const kind = await questions.choose("How should your agents remember? You can change this for each agent later.", kinds);
+  if (kind === 1) return null;
+  const vaults = await apiFor(profile).listVaults();
+  if (kind === 0) {
+    const old = vaults.find((vault) => vault.name.toLowerCase() === SHARED_TITLE.toLowerCase());
+    if (!old) return "";
+    if (await questions.yes(`\nYou already have a Knowz vault "${old.name}". Use it again, with its memories?`)) return old.id;
+    process.stdout.write("Then choose one of the other two.\n");
+    return chooseVault(profile, questions);
+  }
+  const writable = vaults.filter((vault) => vault.canRead && vault.canWrite);
+  return writable[await questions.choose("Which vault?", writable.map((vault) => vault.name))]!.id;
+}
+
+async function connectWhenQuiet(questions: Questions | null, print: Print): Promise<boolean> {
+  for (;;) {
+    try {
+      return await connect(print);
+    } catch (error) {
+      if (!(error instanceof OpenBotBusy) || !questions) throw error;
+      if (!(await questions.yes("OpenBot was busy in the last minute, and a restart stops agents that work. Try again now?"))) throw error;
+    }
+  }
+}
+
+async function untilReady(port: number): Promise<void> {
+  for (let attempt = 0; ; attempt += 1) {
+    try {
+      await adapterState({ ...loadConfig(), port });
+      return;
+    } catch (error) {
+      if (attempt === 40) throw error;
+      await new Promise((resolve) => setTimeout(resolve, 250));
+    }
+  }
+}
+
+/**
+ * `npx` runs this from a cache that npm can clear at any time, and the background program needs a place that stays.
+ * So the first step installs the package and goes on from there. Null when this copy is already in such a place.
+ */
+export function continueInstalled(args: string[], print: Print): number | null {
+  const here = fileURLToPath(new URL("..", import.meta.url));
+  if (!here.includes(`${sep}_npx${sep}`)) return null;
+  print("Installing the command knowz-openbot with npm.");
+  const directory = mkdtempSync(join(tmpdir(), "knowz-openbot-"));
+  try {
+    const quiet = { stdio: "pipe" } as const;
+    execFileSync("npm", ["pack", here, "--ignore-scripts", "--pack-destination", directory], quiet);
+    execFileSync("npm", ["install", "--global", "--no-fund", "--no-audit", join(directory, readdirSync(directory)[0]!)], quiet);
+  } catch (error) {
+    const said = String((error as { stderr?: Buffer }).stderr ?? "").split("\n").find((line) => /EACCES|npm error/u.test(line));
+    throw new MemoryError("config", `npm could not install the command. ${said ?? ""}`.trim(), { cause: error });
+  } finally {
+    rmSync(directory, { recursive: true, force: true });
+  }
+  const prefix = execFileSync("npm", ["prefix", "--global"]).toString().trim();
+  return spawnSync(join(prefix, "bin", "knowz-openbot"), args, { stdio: "inherit" }).status ?? 1;
+}
+
+class Questions {
+  #lines: Interface = this.#open();
+
+  async choose(question: string, choices: string[]): Promise<number> {
+    process.stdout.write(`\n${question}\n${choices.map((choice, index) => `  ${index + 1}. ${choice}`).join("\n")}\n`);
+    for (;;) {
+      const number = Number((await this.#ask(`Number [1]: `)) || "1");
+      if (Number.isInteger(number) && number >= 1 && number <= choices.length) return number - 1;
+      process.stdout.write(`Type a number from 1 to ${choices.length}.\n`);
+    }
+  }
+
+  async yes(question: string): Promise<boolean> {
+    return !/^n/iu.test(await this.#ask(`${question} [Y/n] `));
+  }
+
+  /** Lets another program use the terminal. */
+  async pause<T>(run: () => Promise<T>): Promise<T> {
+    this.#lines.close();
+    try {
+      return await run();
+    } finally {
+      this.#lines = this.#open();
+    }
+  }
+
+  close(): void {
+    this.#lines.close();
+  }
+
+  #open(): Interface {
+    const lines = createInterface({ input: process.stdin, output: process.stdout });
+    return lines.on("SIGINT", () => lines.close());
+  }
+
+  async #ask(question: string): Promise<string> {
+    const lines = this.#lines;
+    return new Promise((resolve, reject) => {
+      const end = () => reject(new MemoryError("invalid", "Stopped."));
+      lines.once("close", end);
+      lines.question(question).then((answer) => {
+        lines.removeListener("close", end);
+        resolve(answer.trim());
+      }, reject);
+    });
+  }
+}
