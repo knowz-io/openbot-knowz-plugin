@@ -212,6 +212,12 @@ async function vaultFor(
 ): Promise<string> {
   if (Boolean(values.vault) === values["create-vault"]) throw usage("Use --create-vault, or --vault <id> of an empty vault.");
   const api = new KnowzApi({ signIn: () => readSignIn(config.profile) });
+  if (values["create-vault"]) {
+    const old = (await api.listVaults()).find((vault) => vault.name.toLowerCase() === title.toLowerCase());
+    if (old) {
+      throw usage(`Knowz already has a vault "${old.name}". To use it with its memories, replace --create-vault with: --vault ${old.id}`);
+    }
+  }
   const vault = values.vault ? await api.getVault(values.vault) : await api.createVault(title, description);
   if (!vault.canRead || !vault.canWrite) throw new MemoryError("forbidden", `The sign-in cannot write to the vault "${vault.name}".`);
   return vault.id;

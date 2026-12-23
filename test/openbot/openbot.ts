@@ -7,9 +7,9 @@ import { join } from "node:path";
 
 const IMAGE = "ghcr.io/openbot-hub/openbot:0.94.0";
 const SECCOMP = "https://raw.githubusercontent.com/openbot-hub/openbot/v0.94.0/docker/seccomp.json";
-/** OpenBot's own start script, plus a debug port that only this computer can reach. */
+/** OpenBot's own start script, with its window instead of the server mode, and a debug port for this computer. */
 const START = `set -e
-sed 's#^exec /opt/OpenBot/app/openbot #(socat TCP-LISTEN:9223,fork,reuseaddr TCP:127.0.0.1:9222 \\&)\\n&--remote-debugging-port=9222 #' \
+sed -e '/OPENBOT_SERVER/d' -e 's#^exec /opt/OpenBot/app/openbot #(socat TCP-LISTEN:9223,fork,reuseaddr TCP:127.0.0.1:9222 \\&)\\n&--remote-debugging-port=9222 #' \
   /opt/OpenBot/app/resources/hosting/openbot-container > /tmp/start
 grep -q remote-debugging-port /tmp/start
 exec bash /tmp/start`;

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
 import { createCipheriv, randomBytes, scryptSync } from "node:crypto";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
 import { hostname, tmpdir } from "node:os";
 import { join } from "node:path";
@@ -108,6 +108,13 @@ test("setup, serve, doctor and uninstall work from nothing", async (t) => {
   assert.equal(existsSync(join(home, ".knowz/openbot-memory")), false);
   assert.equal(existsSync(join(home, ".knowz/credentials.enc")), true);
   assert.equal(knowz.vaults.size, 2);
+
+  // After a new install, the old memories are one option away.
+  await run("setup", "--profile", "bot");
+  const again = await run("agent", "add", "helper", "--create-vault");
+  assert.equal(again.code, 1);
+  assert.match(again.out, new RegExp(`already has a vault .*--vault ${vaultId}`, "u"));
+  assert.equal((await run("agent", "add", "helper", "--vault", vaultId, "--print-key")).code, 0);
 });
 
 test("the management tools also work as a local command, and only through the running adapter", async (t) => {
@@ -195,4 +202,7 @@ test("the login service file is a valid property list", { skip: process.platform
   const value = JSON.parse(parsed.stdout.toString());
   assert.equal(value.EnvironmentVariables.KNOWZ_CONFIG_DIR, "/tmp/a & <b>");
   assert.equal(value.ProgramArguments.at(-1), "serve");
+  // A versioned folder, such as the one of Homebrew, is gone after the next Node.js update.
+  const onPath = spawnSync("/usr/bin/which", ["node"]).stdout.toString().trim();
+  if (realpathSync(onPath) === process.execPath) assert.equal(value.ProgramArguments[0], onPath);
 });

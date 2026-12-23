@@ -102,6 +102,9 @@ export class FakeKnowz {
     const id = /^\/api\/v1\/knowledge\/([0-9a-f-]{36})$/u.exec(path)?.[1];
 
     if (path === "/api/v1/vaults" && method === "GET") return ok([...this.vaults.values()]);
+    if (path === "/api/v1/vaults" && method === "POST" && [...this.vaults.values()].some((vault) => vault.name === body.name)) {
+      return fail(400);
+    }
     if (path === "/api/v1/vaults" && method === "POST") return ok(this.vaults.get(this.addVault(body.name)));
     if (path.startsWith("/api/v1/vaults/")) {
       const vault = this.vaults.get(path.split("/").at(-1) ?? "");

@@ -1,7 +1,7 @@
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, rmSync } from "node:fs";
+import { existsSync, mkdirSync, realpathSync, rmSync } from "node:fs";
 import { homedir } from "node:os";
-import { join } from "node:path";
+import { delimiter, isAbsolute, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { adapterDirectory } from "./config.ts";
 import { MemoryError } from "./errors.ts";
@@ -14,7 +14,7 @@ const plistPath = () => join(homedir(), "Library", "LaunchAgents", `${label()}.p
 const target = () => `gui/${process.getuid?.() ?? 0}/${label()}`;
 
 export function servicePlist(): string {
-  const program = [process.execPath, fileURLToPath(new URL("./cli.js", import.meta.url)), "serve"];
+  const program = [stableNodePath(), fileURLToPath(new URL("./cli.js", import.meta.url)), "serve"];
   const environment = Object.entries({
     KNOWZ_CONFIG_DIR: process.env.KNOWZ_CONFIG_DIR,
     KNOWZ_OPENBOT_DIR: process.env.KNOWZ_OPENBOT_DIR,
@@ -43,6 +43,12 @@ ${environment.join("\n")}
 </dict>
 </plist>
 `;
+}
+
+/** The path of this Node.js in PATH, because the real path can have a version in it that an update removes. */
+function stableNodePath(): string {
+  const found = (process.env.PATH ?? "").split(delimiter).map((directory) => join(directory, "node"));
+  return found.find((path) => isAbsolute(path) && existsSync(path) && realpathSync(path) === process.execPath) ?? process.execPath;
 }
 
 export function installService(): void {
