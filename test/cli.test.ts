@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
-import { createCipheriv, randomBytes, scryptSync } from "node:crypto";
+import { createCipheriv, randomBytes, randomUUID, scryptSync } from "node:crypto";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
 import { hostname, tmpdir } from "node:os";
@@ -149,6 +149,30 @@ test("the management tools also work as a local command, and only through the ru
   const listed = (await client.callTool({ name: "knowz_memory_list", arguments: {} })).content as { text: string }[];
   assert.match(listed[0]!.text, /plant needs water/u);
   await assert.rejects(connect("kob_wrong"), /not valid/u);
+});
+
+test("uninstall and skill install leave files of others alone", async (t) => {
+  const { home, env, run } = await setUp(t);
+  Object.assign(env, { KNOWZ_OPENBOT_DIR: home });
+  const skill = join(home, ".agents/skills/knowz-memory/SKILL.md");
+  mkdirSync(join(skill, ".."), { recursive: true });
+  writeFileSync(skill, "A skill from somebody else.");
+  writeFileSync(join(home, "letter.txt"), "Mine.");
+  await run("setup", "--profile", "bot");
+  assert.match((await run("skill", "install")).out, /is a different skill/u);
+  await run("uninstall");
+  assert.equal(readFileSync(skill, "utf8"), "A skill from somebody else.");
+  assert.equal(existsSync(join(home, "letter.txt")), true);
+  assert.equal(existsSync(join(home, "config.json")), false);
+});
+
+test("a vault that already has notes gives a warning", async (t) => {
+  const { knowz, run } = await setUp(t);
+  await run("setup", "--profile", "bot");
+  const vault = knowz.addVault("mine");
+  const note = { id: randomUUID(), title: "Note", content: "Note", vaultId: vault, filePath: null, updatedAt: "" };
+  knowz.items.set(note.id, note);
+  assert.match((await run("agent", "add", "one", "--vault", vault, "--print-key")).out, /already has 1 note.*read, change and delete/u);
 });
 
 test("the doctor names the broken part", async (t) => {

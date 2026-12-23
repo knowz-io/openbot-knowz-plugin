@@ -229,7 +229,7 @@ test("failures", async (t) => {
     await knowz.stop();
     const saved = await retain("Lost?");
     assert.equal(saved.isError, true);
-    assert.match(saved.text, /^NOT saved\. Knowz cannot be reached\./u);
+    assert.match(saved.text, /^NOT saved\. Do not write it to a file instead\. Knowz cannot be reached\./u);
     const found = await recall("Lost");
     assert.equal(found.isError, true);
     assert.match(found.text, /Do not say that nothing is saved/u);

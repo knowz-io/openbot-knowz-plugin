@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, realpathSync, rmSync } from "node:fs";
 import { homedir } from "node:os";
 import { delimiter, isAbsolute, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { adapterDirectory } from "./config.ts";
+import { adapterDirectory, logPath } from "./config.ts";
 import { MemoryError } from "./errors.ts";
 import { writePrivateFile } from "./files.ts";
 
@@ -20,7 +20,7 @@ export function servicePlist(): string {
     KNOWZ_OPENBOT_DIR: process.env.KNOWZ_OPENBOT_DIR,
     KNOWZ_FORCE_FILE_KEYSTORE: process.env.KNOWZ_FORCE_FILE_KEYSTORE,
   }).flatMap(([key, value]) => (value ? [`    <key>${key}</key><string>${xml(value)}</string>`] : []));
-  const log = xml(join(adapterDirectory(), "adapter.log"));
+  const log = xml(logPath());
   return `<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">

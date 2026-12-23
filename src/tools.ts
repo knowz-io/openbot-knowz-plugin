@@ -43,7 +43,7 @@ export function addMemoryTools(server: McpServer, session: AgentSession): void {
       annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true },
     },
     ({ content, bank_id }) =>
-      answer(session, "retain", "NOT saved.", async () => {
+      answer(session, "retain", "NOT saved. Do not write it to a file instead.", async () => {
         const saved = await memory.save(config, access, content, bank_id ?? pathBank);
         return {
           source: "Knowz",

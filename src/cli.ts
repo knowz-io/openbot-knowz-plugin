@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 import { execFileSync } from "node:child_process";
-import { cpSync, existsSync, rmSync } from "node:fs";
+import { cpSync, existsSync, readFileSync, rmSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -8,13 +8,13 @@ import { parseArgs } from "node:util";
 import { runToolsBridge } from "./bridge.ts";
 import {
   type AdapterConfig,
-  adapterDirectory,
   configExists,
   configReader,
   loadConfig,
   newAgent,
   newAgentKey,
   newConfig,
+  removeAdapterFiles,
   saveConfig,
 } from "./config.ts";
 import { readSignIn } from "./credentials.ts";
@@ -161,6 +161,7 @@ async function main(argv: string[]): Promise<void> {
     case "tools":
       return runToolsBridge(loadConfig().port, process.env.KNOWZ_OPENBOT_KEY);
     case "skill install":
+      if (existsSync(skillPath()) && !isOurSkill()) throw usage(`${skillPath()} is a different skill. Move it, then try again.`);
       cpSync(fileURLToPath(new URL("../skills/knowz-memory", import.meta.url)), skillPath(), { recursive: true });
       return print(`Installed ${skillPath()}. Agents see it in a new chat.`);
     case "skill uninstall":
@@ -172,7 +173,7 @@ async function main(argv: string[]): Promise<void> {
       uninstallService();
       removeSkill();
       const vaults = configExists() ? loadConfig() : null;
-      rmSync(adapterDirectory(), { recursive: true, force: true });
+      removeAdapterFiles();
       print("Removed the service, the skill, the settings and all agent keys. The Knowz sign-in was not changed.");
       for (const entry of [...(vaults?.agents ?? []), ...(vaults?.shared ?? [])]) {
         print(`The memories of "${entry.name}" stay in the Knowz vault ${entry.vaultId}.`);
@@ -219,6 +220,10 @@ async function vaultFor(
     }
   }
   const vault = values.vault ? await api.getVault(values.vault) : await api.createVault(title, description);
+  const { total } = await api.listItems(vault.id, 1, 1);
+  if (total > 0) {
+    print(`Note: the vault "${vault.name}" already has ${total} note(s). Its agents can read, change and delete all of them.`);
+  }
   if (!vault.canRead || !vault.canWrite) throw new MemoryError("forbidden", `The sign-in cannot write to the vault "${vault.name}".`);
   return vault.id;
 }
@@ -262,10 +267,15 @@ function skillPath(): string {
   return join(homedir(), ".agents", "skills", "knowz-memory");
 }
 
+function isOurSkill(): boolean {
+  const file = join(skillPath(), "SKILL.md");
+  return existsSync(file) && readFileSync(file, "utf8").includes("knowz_memory_correct");
+}
+
 function removeSkill(): boolean {
-  const installed = existsSync(skillPath());
-  rmSync(skillPath(), { recursive: true, force: true });
-  return installed;
+  if (!isOurSkill()) return false;
+  rmSync(skillPath(), { recursive: true });
+  return true;
 }
 
 function required(value: string | undefined, form: string): string {

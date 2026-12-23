@@ -1,5 +1,5 @@
 import { createHash, randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
-import { existsSync, readFileSync, statSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, rmdirSync, rmSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { z } from "zod";
 import { knowzCliDirectory } from "./credentials.ts";
@@ -47,6 +47,14 @@ export function adapterDirectory(): string {
 
 const configPath = () => join(adapterDirectory(), "config.json");
 const pinsPath = () => join(adapterDirectory(), "banks.json");
+
+export const logPath = () => join(adapterDirectory(), "adapter.log");
+
+/** Removes only the files of the adapter, because the user can choose a folder that has other files. */
+export function removeAdapterFiles(): void {
+  for (const path of [configPath(), pinsPath(), logPath()]) rmSync(path, { force: true });
+  if (existsSync(adapterDirectory()) && readdirSync(adapterDirectory()).length === 0) rmdirSync(adapterDirectory());
+}
 
 export function configExists(): boolean {
   return existsSync(configPath());
