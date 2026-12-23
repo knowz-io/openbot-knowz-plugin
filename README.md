@@ -15,10 +15,10 @@ Tested with OpenBot 0.94.0. OpenBot shows this memory under the name "Hindsight"
 You need a Mac, Node.js 22.18 or later, OpenBot 0.94.0 or later, and a Knowz account.
 
 ```bash
-npx --yes github:knowz-io/openbot-knowz-plugin start
+npx --yes --allow-git=all github:knowz-io/openbot-knowz-plugin start
 ```
 
-It asks which Knowz account to use, and whether your agents share one memory or each have a private one. If you have no Knowz sign-in on this computer, it opens the browser for one. Then it installs itself, connects your agents and checks everything.
+npm 12 needs `--allow-git=all`, because this package comes from GitHub and not from the npm registry. The command asks which Knowz account to use, and whether your agents share one memory or each have a private one. If you have no Knowz sign-in on this computer, it opens the browser for one. Then it installs itself, connects your agents and checks everything.
 
 - **It restarts OpenBot once**, because OpenBot has no command for this setting. It does not do that while an agent works.
 - Memories that OpenBot saved before stay in OpenBot. They are not copied.
@@ -26,7 +26,7 @@ It asks which Knowz account to use, and whether your agents share one memory or 
 
 **Or let an AI agent do it.** Paste this into Claude Code or another agent with a terminal:
 
-> Run `npx --yes github:knowz-io/openbot-knowz-plugin guide`, and follow it to set up Knowz as the memory of my OpenBot agents. Ask me which account and which vaults to use.
+> Run `npx --yes --allow-git=all github:knowz-io/openbot-knowz-plugin guide`, and follow it to set up Knowz as the memory of my OpenBot agents. Ask me which account and which vaults to use.
 
 Try it: tell one agent "Remember that I drink oat milk", and then ask "What should I order for coffee?" in a new chat.
 
