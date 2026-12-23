@@ -93,6 +93,7 @@ Ask the first agent to "share the memory about our release day with team". The s
 
 - One memory holds up to 4,000 characters. OpenBot cuts longer text before it sends it.
 - Without a connection to Knowz, saving and searching fail with a message. There is no offline queue.
+- Knowz takes 300 requests a minute for one sign-in. One search needs up to 13 for each vault that it covers. Above the limit, a save or search fails with a message.
 - Knowz marks a forgotten memory as deleted, and no search or list returns it. Knowz does not erase it at that moment.
 - Anybody who can open a vault in Knowz can read its memories. The new vaults belong to the account that you signed in with.
 - Knowz tidies some characters when it saves: long dashes, curly quotes and repeated spaces.
@@ -112,6 +113,21 @@ Ask the first agent to "share the memory about our release day with team". The s
 
 The log is `~/.knowz/openbot-memory/adapter.log`. It has agent names, operations, results and times, and no memory text.
 
+macOS can ask once whether `node` may use the `knowz-cli` item of your keychain. Choose **Always Allow**. It can ask again after a Node.js update.
+
+## Update
+
+```bash
+cd openbot-knowz-plugin
+git pull
+npm ci
+npm install -g "./$(npm pack --silent | tail -1)"
+knowz-openbot service install
+knowz-openbot skill install
+```
+
+Agents, keys and memories stay as they are.
+
 ## Go back to OpenBot memory
 
 In the settings of the agent, set **Memory** to **OpenBot**. This takes effect at once, and the older OpenBot memories are there again. What was saved in Knowz stays in Knowz.
@@ -126,7 +142,7 @@ In the settings of the agent, set **Memory** to **OpenBot**. This takes effect a
    npm uninstall -g @knowzai/openbot-memory
    ```
 
-3. To delete the memories too, delete those vaults in Knowz.
+3. To delete the memories too, delete those vaults in Knowz. To use them again after a new install, add the agent with `--vault <id>` instead of `--create-vault`.
 
 ## Files
 

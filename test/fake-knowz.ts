@@ -21,7 +21,7 @@ export interface Fault {
   /** Which requests to change, as "METHOD /path-start". */
   match: string;
   times: number;
-  act: { status: number; body?: unknown } | "drop-before" | "drop-after" | "hang" | "redirect" | "not-json";
+  act: { status: number; body?: unknown; retryAfter?: string } | "drop-before" | "drop-after" | "hang" | "redirect" | "not-json";
 }
 
 export class FakeKnowz {
@@ -34,8 +34,13 @@ export class FakeKnowz {
   vectorSearch = true;
   /** True imitates a sign-in that is limited to some vaults: the plain search route refuses it. */
   vaultLimitedKey = false;
+  /** True imitates a server that keeps only the start of a text. */
+  cutsText = false;
   /** Search still returns these although the item is changed or gone, like an index that is behind. */
   readonly staleIndex = new Map<string, string>();
+  /** Searches that came while two others ran. */
+  refused = 0;
+  #searches = 0;
   readonly #server: Server;
 
   constructor() {
@@ -47,15 +52,28 @@ export class FakeKnowz {
         const method = request.method ?? "GET";
         const key = request.headers["x-api-key"] as string | undefined;
         this.requests.push({ method, path: url.pathname, key });
-        const send = (status: number, body: unknown) => {
-          response.writeHead(status, { "Content-Type": "application/json" });
+        const send = (status: number, body: unknown, retryAfter?: string) => {
+          response.writeHead(status, { "Content-Type": "application/json", ...(retryAfter ? { "Retry-After": retryAfter } : {}) });
           response.end(typeof body === "string" ? body : JSON.stringify(body));
         };
         const run = () => this.#answer(method, url, key, chunks.length ? JSON.parse(Buffer.concat(chunks).toString()) : null);
         const fault = this.faults.find((entry) => entry.times > 0 && `${method} ${url.pathname}`.startsWith(entry.match));
         if (!fault) {
-          const { status, body } = run();
-          return send(status, body);
+          const reply = () => {
+            const { status, body } = run();
+            send(status, body);
+          };
+          // These take a moment, as in a real server, so calls at the same moment really overlap.
+          if (method === "POST" && url.pathname === "/api/v1/knowledge") return setTimeout(reply, 20);
+          if (url.pathname !== "/api/v1/mcp/tools/call") return reply();
+          // A real server refuses a third search at the same moment for one account.
+          if (this.#searches >= 2) this.refused += 1;
+          if (this.#searches >= 2) return send(429, { success: false, errors: ["busy"] }, "2");
+          this.#searches += 1;
+          return setTimeout(() => {
+            this.#searches -= 1;
+            reply();
+          }, 20);
         }
         fault.times -= 1;
         if (fault.act === "drop-before") return request.socket.destroy();
@@ -69,7 +87,7 @@ export class FakeKnowz {
           return response.end();
         }
         if (fault.act === "not-json") return send(200, "<html>gateway</html>");
-        return send(fault.act.status, fault.act.body ?? { success: false, errors: ["secret internal detail"] });
+        return send(fault.act.status, fault.act.body ?? { success: false, errors: ["secret internal detail"] }, fault.act.retryAfter);
       });
     });
   }
@@ -153,7 +171,7 @@ export class FakeKnowz {
 
   #stored(body: any): Omit<StoredItem, "id"> {
     // The real server also changes long dashes and repeated spaces.
-    const content = String(body.content).replace(/\s*[\u2013\u2014]\s*/gu, " - ").replace(/ {3,}/gu, "  ").trim();
+    const content = String(body.content).replace(/\s*[\u2013\u2014]\s*/gu, " - ").replace(/ {3,}/gu, "  ").trim().slice(0, this.cutsText ? 10 : undefined);
     return { title: body.title, content, vaultId: body.vaultId, filePath: body.filePath ?? null, updatedAt: new Date().toISOString() };
   }
 

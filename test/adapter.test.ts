@@ -95,6 +95,19 @@ test("isolation", async (t) => {
     const inPath = await adapter.call(adapter.keys.beta, "/mcp/alpha", "recall", { query: "Bluebird" });
     assert.equal(inPath.isError, true);
   });
+  await t.test("a wrong bank_id is refused also as the first call of a key", async (t) => {
+    const { adapter } = await setUp(t);
+    const answer = await adapter.call(adapter.keys.beta, "/mcp", "retain", { content: "Lost?", bank_id: "tema" });
+    assert.match(answer.text, /^NOT saved\..*no access to a memory bank with the name "tema"/u);
+    assert.equal((await adapter.call(adapter.keys.beta, "/mcp", "retain", { content: "Found.", bank_id: BANK_B })).isError, false);
+  });
+  await t.test("a search never returns a memory that is now in another vault", async (t) => {
+    const { knowz, vaults, adapter, retain } = await setUp(t);
+    const { id } = (await retain("Alpha's secret project is Bluebird.")).json;
+    knowz.staleIndex.set(id, vaults.beta);
+    const answer = await adapter.call(adapter.keys.beta, "/mcp", "recall", { query: "project", bank_id: BANK_B });
+    assert.deepEqual(answer.json.memories, []);
+  });
 
   await t.test("one key in two OpenBot agents is refused, so their memories do not mix", async (t) => {
     const { knowz, vaults, retain, recall } = await setUp(t);
@@ -231,6 +244,13 @@ test("failures", async (t) => {
     assert.deepEqual(knowz.textsIn(vaults.alpha), ["Saved once."]);
   });
 
+  await t.test("a save that Knowz changed is a failed save", async (t) => {
+    const { knowz, retain } = await setUp(t);
+    knowz.cutsText = true;
+    const answer = await retain("The gate code is on the blue card.");
+    assert.equal(answer.isError, true);
+    assert.match(answer.text, /did not return the memory as it was sent/u);
+  });
   await t.test("a server that hangs gives a timeout, not a success", async (t) => {
     const { knowz, retain } = await setUp(t, { timeoutMs: 150 });
     knowz.faults = [once("POST /api/v1/knowledge", "hang", 2)];
@@ -269,6 +289,24 @@ test("failures", async (t) => {
     });
   }
 
+  await t.test("many searches at the same moment stay inside the limit of Knowz", async (t) => {
+    const { knowz, adapter, retain, recall } = await setUp(t);
+    await retain("The bakery opens at seven.");
+    const beta = () => adapter.call(adapter.keys.beta, "/mcp", "recall", { query: "bakery", bank_id: BANK_B });
+    const answers = await Promise.all(Array.from({ length: 6 }, () => [recall("bakery"), beta()]).flat());
+    assert.deepEqual(answers.filter((answer) => answer.isError), []);
+    assert.equal(knowz.refused, 0);
+  });
+  await t.test("a search waits when Knowz is busy with another program, and fails when that takes long", async (t) => {
+    const { knowz, retain, recall } = await setUp(t);
+    await retain("The bakery opens at seven.");
+    knowz.faults = [once("POST /api/v1/mcp", { status: 429, retryAfter: "1" })];
+    assert.deepEqual(texts(await recall("bakery")), ["The bakery opens at seven."]);
+    knowz.faults = [once("POST /api/v1/mcp", { status: 429, retryAfter: "60" })];
+    const answer = await recall("bakery");
+    assert.equal(answer.isError, true);
+    assert.match(answer.text, /NOT searched.*usage limit/u);
+  });
   await t.test("a search that could not use meaning says that results can be missing", async (t) => {
     const { knowz, retain, recall } = await setUp(t);
     assert.equal((await recall("anything")).json.warning, undefined);

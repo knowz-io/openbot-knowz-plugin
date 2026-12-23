@@ -35,6 +35,9 @@ export interface KnowzApiOptions {
 
 const DEFAULT_TIMEOUT_MS = 20_000;
 const MAX_RESPONSE_BYTES = 8 * 1024 * 1024;
+/** An agent waits for the answer, so a longer wait is reported as a limit. */
+const MAX_BUSY_WAIT_MS = 3_000;
+const MAX_BUSY_WAITS = 3;
 
 interface RequestOptions {
   body?: unknown;
@@ -46,6 +49,8 @@ interface RequestOptions {
 interface Reply {
   status: number;
   json: Record<string, unknown> | null;
+  /** NaN when Knowz did not say how long to wait. */
+  retryAfterMs: number;
 }
 
 /** The part of the Knowz REST API that memory needs. It follows no redirect, so the key goes to one host only. */
@@ -53,6 +58,7 @@ export class KnowzApi {
   readonly #options: KnowzApiOptions;
   #signIn: KnowzSignIn | null = null;
   #semanticRoute: "search" | "query" = "search";
+  #lastSearch: Promise<unknown> = Promise.resolve();
 
   constructor(options: KnowzApiOptions) {
     this.#options = options;
@@ -147,7 +153,14 @@ export class KnowzApi {
    * vaults cannot use it, so the client then changes to the question route, which also writes an
    * answer that nobody reads and is slower.
    */
-  async semanticSearch(vaultId: string, query: string, limit: number): Promise<SemanticHits> {
+  semanticSearch(vaultId: string, query: string, limit: number): Promise<SemanticHits> {
+    // Knowz runs two searches at a time for one account. One at a time leaves room for other programs.
+    const next = this.#lastSearch.then(() => this.#searchByMeaning(vaultId, query, limit));
+    this.#lastSearch = next.catch(() => undefined);
+    return next;
+  }
+
+  async #searchByMeaning(vaultId: string, query: string, limit: number): Promise<SemanticHits> {
     if (this.#semanticRoute === "search") {
       const reply = await this.#send("POST", "/api/v1/mcp/tools/call", {
         body: { name: "search_knowledge", arguments: { query, vaultId, includeChildVaults: false, limit } },
@@ -174,7 +187,7 @@ export class KnowzApi {
     return dataOf(await this.#send(method, path, options));
   }
 
-  /** Makes one more attempt after a lost connection, a timeout or a gateway error. */
+  /** Makes one more attempt after a lost connection, a timeout or a gateway error, and waits when Knowz is busy. */
   async #send(method: string, path: string, options: RequestOptions = {}): Promise<Reply> {
     let reply = await this.#attempt(method, path, options).catch((error: unknown) => {
       const passing = error instanceof MemoryError && (error.kind === "network" || error.kind === "timeout");
@@ -183,6 +196,11 @@ export class KnowzApi {
     });
     if (reply === null || (!options.once && [502, 503, 504].includes(reply.status))) {
       await pause(300);
+      reply = await this.#attempt(method, path, options);
+    }
+    // Knowz did nothing with a request that it refused as too many, so a repeat is safe.
+    for (let wait = 0; wait < MAX_BUSY_WAITS && reply.status === 429 && reply.retryAfterMs <= MAX_BUSY_WAIT_MS; wait += 1) {
+      await pause(reply.retryAfterMs);
       reply = await this.#attempt(method, path, options);
     }
     if (reply.status !== 401) return reply;
@@ -207,7 +225,8 @@ export class KnowzApi {
       });
       const raw = await response.text();
       if (raw.length > MAX_RESPONSE_BYTES) throw new MemoryError("server", "Knowz sent an answer that is too large.");
-      return { status: response.status, json: asRecord(parseJson(raw)) };
+      const retryAfterMs = Number(response.headers.get("Retry-After") ?? Number.NaN) * 1_000;
+      return { status: response.status, json: asRecord(parseJson(raw)), retryAfterMs };
     } catch (error) {
       if (error instanceof MemoryError) throw error;
       if (error instanceof Error && error.name === "TimeoutError") {
@@ -240,7 +259,7 @@ function vectorHits(reply: Reply): SemanticHits {
   const { status, json } = reply;
   // This route answers in the MCP result shape, not in the usual Knowz envelope.
   if (status < 200 || status >= 300 || !json || json.isError === true) {
-    dataOf({ status: status < 300 ? 500 : status, json });
+    dataOf({ ...reply, status: status < 300 ? 500 : status });
   }
   const payload = asRecord(parseJson(text(asRecord(asList(json?.content)[0])?.text)));
   if (!payload || !Array.isArray(payload.items)) {

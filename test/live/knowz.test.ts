@@ -96,6 +96,13 @@ test("equal saves at the same moment make one memory, and different ones are all
   assert.equal((await api.listItems(vaultId, 1, 1)).total, 11);
 });
 
+test("two agents that search at the same moment all get an answer", options, async (t) => {
+  const { alpha, beta } = await setUp(t);
+  await alpha.retain("The bakery on Mill Street opens at seven.");
+  const answers = await Promise.all(Array.from({ length: 4 }, () => [alpha.recall("bakery"), beta.recall("bakery")]).flat());
+  assert.deepEqual(answers.filter((answer) => answer.isError).map((answer) => answer.text), []);
+});
+
 test("a revoked key gives a failed save", options, async (t) => {
   const { vaultId } = await setUp(t);
   const signIn: KnowzSignIn = { apiUrl: checkedApiUrl(apiUrl!), key: `${key!.slice(0, -4)}0000` };

@@ -4,7 +4,7 @@
 | --- | --- | --- |
 | `npm run check` | The real adapter and command line, with a stand-in for the Knowz server that can fail in chosen ways | 10 s |
 | `npm run test:live` | A real Knowz server | 15 s |
-| `npm run test:openbot` | OpenBot 0.94.0 in a container, a real model and a real Knowz server | 3 min |
+| `npm run test:openbot` | OpenBot 0.94.0 in a container, a real model and a real Knowz server | 2 min |
 
 The last two save made-up facts in new vaults. Use a test account, never your own. They delete no vaults.
 

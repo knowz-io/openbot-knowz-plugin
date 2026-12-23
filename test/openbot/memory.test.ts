@@ -1,8 +1,10 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
+import { createServer } from "node:http";
 import { test } from "node:test";
-import { checkedApiUrl, type KnowzSignIn } from "../../src/credentials.ts";
+import { checkedApiUrl } from "../../src/credentials.ts";
 import { KnowzApi } from "../../src/knowz-api.ts";
+import { listen } from "../../src/server.ts";
 import { startAdapter } from "../helpers.ts";
 import { OpenBot } from "./openbot.ts";
 
@@ -15,8 +17,29 @@ const env = process.env;
 const { KNOWZ_TEST_API_URL: apiUrl, KNOWZ_TEST_API_KEY: apiKey, OPENBOT_TEST_MODEL_URL: modelUrl, OPENBOT_TEST_MODEL: modelName } = env;
 const ready = apiUrl && apiKey && modelUrl && modelName;
 
+/** A local way to the Knowz server. Closing it is a real network failure for the adapter. */
+async function openRoute(target: string) {
+  const server = createServer(async (request, response) => {
+    const chunks: Buffer[] = [];
+    for await (const chunk of request) chunks.push(chunk);
+    const headers = { "Content-Type": "application/json", "X-Api-Key": String(request.headers["x-api-key"]) };
+    const body = chunks.length > 0 ? Buffer.concat(chunks) : undefined;
+    const answer = await fetch(new URL(request.url!, target), { method: request.method, headers, body });
+    response.writeHead(answer.status, { "Content-Type": "application/json" });
+    response.end(await answer.text());
+  });
+  const port = await listen(server, 0);
+  const close = async () => {
+    server.closeAllConnections();
+    await new Promise((resolve) => server.close(resolve));
+  };
+  return { url: `http://127.0.0.1:${port}`, close, open: () => listen(server, port) };
+}
+
 test("OpenBot agents remember in Knowz", { skip: ready ? false : "docs/testing.md lists the settings", timeout: 900_000 }, async (t) => {
-  let signIn: KnowzSignIn = { apiUrl: checkedApiUrl(apiUrl!), key: apiKey! };
+  const route = await openRoute(apiUrl!);
+  t.after(route.close);
+  const signIn = { apiUrl: checkedApiUrl(route.url), key: apiKey! };
   const api = new KnowzApi({ signIn: () => signIn });
   const run = randomUUID().slice(0, 8);
   const vault = async (name: string) => (await api.createVault(`openbot-e2e-${run}-${name}`, "Automatic test")).id;
@@ -86,10 +109,9 @@ test("OpenBot agents remember in Knowz", { skip: ready ? false : "docs/testing.m
   });
 
   await t.test("a save that Knowz did not take is not saved anywhere else", async () => {
-    const working = signIn;
-    signIn = { ...working, apiUrl: "http://127.0.0.1:9" };
+    await route.close();
     const failed = await ask(alpha, "Remember this: my bicycle lock is the green one.");
-    signIn = working;
+    await route.open();
     assert.match(failed.calls, /alpha retain failed:network/u);
     assert.doesNotMatch(failed.calls, /retain ok/u);
     assert.doesNotMatch((await adapter.call(adapter.keys.alpha, "/mcp", "recall", { query: "bicycle lock" })).text, /green/u);
