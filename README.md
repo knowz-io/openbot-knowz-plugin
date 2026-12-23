@@ -93,7 +93,7 @@ Ask the first agent to "share the memory about our release day with team". The s
 
 - One memory holds up to 4,000 characters. OpenBot cuts longer text before it sends it.
 - Without a connection to Knowz, saving and searching fail with a message. There is no offline queue. The agent is told not to write the fact to a file instead, but an agent with file access can still do that.
-- Knowz takes 300 requests a minute for one sign-in. One search needs up to 13 for each vault that it covers. Above the limit, a save or search fails with a message.
+- Knowz takes 300 requests a minute for one sign-in, and one search needs up to 13 for each vault that it covers. Knowz also takes 60, 120 or 300 searches by meaning a minute for the whole account, depending on the plan, and one search needs one for each vault. Above a limit, a save or search fails with a message.
 - Knowz marks a forgotten memory as deleted, and no search or list returns it. Knowz does not erase it at that moment.
 - Anybody who can open a vault in Knowz can read its memories. The new vaults belong to the account that you signed in with.
 - Knowz tidies some characters when it saves: long dashes, curly quotes and repeated spaces.
