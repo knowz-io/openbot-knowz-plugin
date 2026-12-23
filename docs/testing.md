@@ -22,4 +22,4 @@ export OPENBOT_TEST_MODEL=...
 npm run test:openbot
 ```
 
-It does not touch an OpenBot that is installed on this computer. It downloads the OpenBot image and the security profile of its container from the OpenBot project, starts a new container, and removes it at the end. The agents in it call their own `remember` and `search_memories`. The test reads the number of rows in OpenBot's memory tables, with the database opened read-only.
+One of its tests starts the OpenBot app of this Mac, in a new profile that it removes at the end. It has no access to your agents, and it needs a model address with `127.0.0.1`. Run it alone with `node --test test/openbot/connect.test.ts`. The other test does not touch an OpenBot that is installed on this computer. It downloads the OpenBot image and the security profile of its container from the OpenBot project, starts a new container, and removes it at the end. The agents in it call their own `remember` and `search_memories`. The test reads the number of rows in OpenBot's memory tables, with the database opened read-only.

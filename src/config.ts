@@ -24,6 +24,8 @@ const Config = z.strictObject({
       name: Name,
       keyHash: z.string().regex(/^[0-9a-f]{64}$/u),
       vaultId: z.uuid(),
+      /** One memory for every OpenBot agent: all of them use this key and see the same memories. */
+      everyAgent: z.boolean().default(false),
     }),
   ),
   shared: z.array(
@@ -120,9 +122,9 @@ export function newAgentKey(): { key: string; keyHash: string } {
   return { key, keyHash: hashKey(key) };
 }
 
-export function newAgent(name: string, vaultId: string): { agent: AgentConfig; key: string } {
+export function newAgent(name: string, vaultId: string, everyAgent = false): { agent: AgentConfig; key: string } {
   const { key, keyHash } = newAgentKey();
-  return { agent: { id: randomUUID(), name, keyHash, vaultId }, key };
+  return { agent: { id: randomUUID(), name, keyHash, vaultId, everyAgent }, key };
 }
 
 export function hashKey(key: string): string {
