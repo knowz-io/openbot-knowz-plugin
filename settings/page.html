@@ -248,12 +248,15 @@ function bar(problem = "") {
 
 function openAdding() {
   const dialog = $("adding");
-  const account = make("select", {}, ...draft.accounts.map(({ profile, label }) => make("option", { value: profile, textContent: label, selected: profile === draft.profile })));
+  const account = make("select", {},
+    ...draft.accounts.map(({ profile, label }) => make("option", { value: profile, textContent: label, selected: profile === draft.profile })),
+    ...draft.others.map((profile) => make("option", { value: profile, textContent: `The sign-in "${profile}" on this computer` })));
   const choice = make("select");
   const title = make("input", { type: "text", maxLength: 120, placeholder: "Acme" });
   const titleLabel = make("label", {}, "Name of the new Knowz vault", title);
   const rule = make("textarea", { maxLength: 300, placeholder: "Decisions, contacts and deadlines of the customer Acme" });
   const problem = make("p", { className: "problem", role: "alert" });
+  const waiting = make("p", { className: "quiet", role: "status", hidden: true }, "Opening this sign-in. macOS can ask if \"node\" may read it. Enter your login password there, and choose Always Allow.");
   const add = make("button", { type: "submit", className: "main", textContent: "Add vault" });
   const vaults = () => accountOf(account.value)?.vaults ?? [];
   const fill = () => {
@@ -273,13 +276,36 @@ function openAdding() {
     titleLabel.hidden = choice.value !== "";
     rule.value = (vaults().find((vault) => vault.id === choice.value)?.description ?? "").replace(/\s+/g, " ").trim().slice(0, 300);
   };
-  account.onchange = fill;
+  /** The key of another sign-in is read only now, because the user chose it. */
+  account.onchange = async () => {
+    const wanted = account.value;
+    problem.textContent = "";
+    if (!accountOf(wanted)) {
+      waiting.hidden = false;
+      choice.disabled = add.disabled = true;
+      try {
+        const opened = await call("POST", "account", { profile: wanted });
+        for (const state of [saved, draft]) {
+          state.accounts.push(structuredClone(opened));
+          state.others = state.others.filter((name) => name !== wanted);
+        }
+        [...account.options].find((option) => option.value === wanted).textContent = opened.label;
+      } catch (error) {
+        if (account.value === wanted) problem.textContent = error.message;
+      }
+    }
+    if (account.value !== wanted) return;
+    waiting.hidden = true;
+    choice.disabled = add.disabled = !accountOf(wanted);
+    fill();
+  };
   choice.onchange = pick;
   const cancel = make("button", { type: "button", textContent: "Cancel" });
   cancel.onclick = () => dialog.close();
   const form = make("form", { method: "dialog" },
     make("h2", { id: "adding-title" }, "Add a vault"),
     make("label", {}, "Knowz account", account),
+    waiting,
     make("label", {}, "Knowz vault", choice),
     titleLabel,
     make("label", {}, "What belongs here", rule),

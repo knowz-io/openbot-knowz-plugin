@@ -49,7 +49,7 @@ export async function runDoctor(options: DoctorOptions): Promise<boolean> {
     profilesOf(config).map((profile) =>
       check(`sign-in ${profile}`, async () => {
         const { workspace, email } = await memory.api(profile).account();
-        return { value: true, detail: `${readSignIn(profile).apiUrl} accepts it for ${email || workspace}` };
+        return { value: true, detail: `${(await readSignIn(profile)).apiUrl} accepts it for ${email || workspace}` };
       }),
     ),
   );

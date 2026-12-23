@@ -2,7 +2,8 @@ import { createHash, randomBytes } from "node:crypto";
 import { readFileSync, rmSync } from "node:fs";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { z } from "zod";
-import { listAccounts } from "./accounts.ts";
+import { listAccounts, openAccount } from "./accounts.ts";
+import { isSignedIn } from "./credentials.ts";
 import { type AdapterConfig, ConfigParts, loadConfig, saveConfig, ticketPath } from "./config.ts";
 import { MemoryError, toMemoryError } from "./errors.ts";
 import { writePrivateFile } from "./files.ts";
@@ -21,6 +22,7 @@ const Change = z.strictObject({
   agents: z.array(z.strictObject({ id: z.uuid(), main: ConfigParts.vaultName, also: ConfigParts.also })),
   newAgents: ConfigParts.newAgents,
 });
+const OneAccount = z.strictObject({ profile: ConfigParts.profile });
 const NewVault = z.strictObject({ profile: ConfigParts.profile, title: z.string().trim().min(1).max(120), description: z.string().max(500) });
 
 /**
@@ -62,6 +64,12 @@ export class SettingsPage {
           const { profile, title, description } = parsed(NewVault, body);
           return send(response, 200, await this.#memory.api(profile).createVault(title, description));
         }
+        case "POST /api/account": {
+          const { profile } = parsed(OneAccount, body);
+          if (!isSignedIn(profile)) throw new MemoryError("signin", `This computer has no Knowz sign-in "${profile}".`);
+          const { label } = await openAccount(profile);
+          return send(response, 200, { profile, label, vaults: await this.#memory.api(profile).listVaults() });
+        }
         default:
           return send(response, 404, { error: "Not found." });
       }
@@ -90,7 +98,7 @@ export class SettingsPage {
 
   async #state(): Promise<object> {
     const config = loadConfig();
-    const { accounts, broken } = await listAccounts(profilesOf(config));
+    const { accounts, broken, others } = await listAccounts(profilesOf(config));
     const withVaults = await Promise.all(
       accounts.map(async ({ profile, label }) => {
         try {
@@ -100,7 +108,7 @@ export class SettingsPage {
         }
       }),
     );
-    return { ...editable(config), accounts: withVaults, broken };
+    return { ...editable(config), accounts: withVaults, broken, others };
   }
 
   async #change({ revision, agents, ...rest }: z.infer<typeof Change>): Promise<object> {

@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 import { execFileSync } from "node:child_process";
 import { parseArgs } from "node:util";
-import { accountNamed, addAccount, listAccounts } from "./accounts.ts";
+import { accountNamed, type Accounts, addAccount, listAccounts, openAccount } from "./accounts.ts";
 import { runToolsBridge } from "./bridge.ts";
 import {
   type AdapterConfig,
@@ -15,6 +15,7 @@ import {
   saveConfig,
   VaultName,
 } from "./config.ts";
+import { expectPerson, keychainWaits } from "./credentials.ts";
 import { adapterState, runDoctor } from "./doctor.ts";
 import { MemoryError, toMemoryError } from "./errors.ts";
 import { addressOf, addVault, agentNamed, apiFor, connect, disconnect, privateVault, renewAccount, vaultNamed } from "./manage.ts";
@@ -104,6 +105,7 @@ async function main(argv: string[]): Promise<void> {
   const grouped = GROUPS.includes(command);
   const name = grouped ? rest[1] : rest[0];
 
+  if (command !== "serve") expectPerson((line) => process.stderr.write(`${line}\n`));
   switch (grouped ? `${command} ${rest[0]}` : command) {
     case "start": {
       const code = continueInstalled(argv.includes("start") ? argv : ["start", ...argv], print);
@@ -122,13 +124,14 @@ async function main(argv: string[]): Promise<void> {
     case "show":
       return show(loadConfig(), values.json);
     case "accounts": {
-      const { accounts, broken } = await listAccounts(configExists() ? profilesOf(loadConfig()) : []);
+      const known = await listAccounts(configExists() ? profilesOf(loadConfig()) : []);
+      const { accounts, broken, others } = known;
       if (values.json) {
-        return print(JSON.stringify({ accounts: accounts.map(({ profile, workspace, email }) => ({ account: profile, workspace, email })), broken }, null, 2));
+        return print(JSON.stringify({ accounts: accounts.map(({ profile, workspace, email }) => ({ account: profile, workspace, email })), broken, not_opened: others }, null, 2));
       }
       for (const { profile, label } of accounts) print(`${profile}  ${label}`);
-      printBroken(broken);
-      if (accounts.length + broken.length === 0) print("No Knowz sign-in. Run: knowz-openbot account add");
+      printRest(known);
+      if (accounts.length + broken.length + others.length === 0) print("No Knowz sign-in. Run: knowz-openbot account add");
       return;
     }
     case "account add": {
@@ -141,15 +144,15 @@ async function main(argv: string[]): Promise<void> {
       return print(`Signed in again. The vaults use the account "${profile}" now, and no restart is needed.`);
     }
     case "vaults": {
-      const { accounts, broken } = await listAccounts(configExists() ? profilesOf(loadConfig()) : []);
-      const wanted = values.account ? [accountNamed(accounts, values.account)] : accounts;
+      const known = await listAccounts(configExists() ? profilesOf(loadConfig()) : []);
+      const wanted = values.account ? [await openAccount(accountNamed(known, values.account))] : known.accounts;
       const lists = await Promise.all(wanted.map(async ({ profile, label }) => ({ profile, label, vaults: await apiFor(profile).listVaults() })));
       if (values.json) return print(JSON.stringify(lists.map(({ profile, vaults }) => ({ account: profile, vaults })), null, 2));
       for (const { profile, label, vaults } of lists) {
         print(`${label}, --account ${profile}`);
         for (const vault of vaults) print(`  ${vault.id}  ${vault.name}${vault.canWrite ? "" : " (read only)"}${vault.description ? `: ${oneLine(vault.description)}` : ""}`);
       }
-      if (!values.account) printBroken(broken);
+      if (!values.account) printRest(known);
       return;
     }
     case "vault add": {
@@ -157,8 +160,7 @@ async function main(argv: string[]): Promise<void> {
       const wanted = checkedName(VaultName, name, "vault add <name>");
       if (config.vaults.some((vault) => vault.name === wanted)) throw usage(`The vault name "${wanted}" is in use.`);
       if (!values.vault === !values.create) throw usage("Use --vault <id>, or --create <title> for a new Knowz vault.");
-      const { accounts } = await listAccounts(profilesOf(config));
-      const profile = values.account ? accountNamed(accounts, values.account).profile : config.profile;
+      const profile = values.account ? accountNamed(await listAccounts(profilesOf(config)), values.account) : config.profile;
       const { vault, create, save, search, children } = values;
       const added = await addVault(config, { name: wanted, profile, vaultId: vault, title: create, description: save, save, search, children }, print);
       saveConfig(config);
@@ -272,8 +274,9 @@ async function main(argv: string[]): Promise<void> {
   }
 }
 
-function printBroken(broken: { profile: string; reason: string }[]): void {
+function printRest({ broken, others }: Accounts): void {
   for (const { profile, reason } of broken) print(`${profile}  NOT USABLE: ${reason}`);
+  if (others.length > 0) print(`Other sign-ins on this computer, not opened: ${others.join(", ")}. To use one, name it with --account.`);
 }
 
 function show(config: AdapterConfig, json: boolean): void {
@@ -359,9 +362,15 @@ function usage(message: string): MemoryError {
   return new MemoryError("invalid", message);
 }
 
-main(process.argv.slice(2)).catch((error: unknown) => {
+/** Node.js does not end while macOS still shows its question, so a command that gave up ends here. */
+const end = (): void => {
+  if (process.exitCode && keychainWaits()) process.exit();
+};
+
+main(process.argv.slice(2)).then(end, (error: unknown) => {
   const known = error instanceof MemoryError || (error instanceof Error && "code" in error && String(error.code).startsWith("ERR_PARSE_ARGS"));
   process.stderr.write(`${known ? (error as Error).message : toMemoryError(error).message}\n`);
   if (!known && process.env.KNOWZ_OPENBOT_DEBUG === "1") process.stderr.write(`${(error as Error).stack}\n`);
   process.exitCode = 1;
+  end();
 });

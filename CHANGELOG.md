@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.3.1
+
+- `start` and the settings page read only the Knowz sign-ins that you choose. In 0.3.0 they read all of them, and macOS asked about each one.
+- When macOS asks for permission to read a sign-in, a command says so, and the memory program goes on with the other accounts. Before, everything waited without a message.
+
 ## 0.3.0
 
 - **One command to install:** `start` asks for the account and the kind of memory, and does the rest. A second run updates and repairs. An AI agent can do it with `guide`.

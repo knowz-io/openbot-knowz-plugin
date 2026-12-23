@@ -107,7 +107,7 @@ OpenBot has no setting for the memory of new agents. Run `knowz-openbot connect`
 
 The log is `~/.knowz/openbot-memory/adapter.log`. It has agent names, operations, results and times, and no memory text.
 
-macOS can ask once whether `node` may use the `knowz-cli` item of your keychain. Choose **Always Allow**. It can ask again after a Node.js update.
+macOS can ask whether `node` may use the `knowz-cli` item of your keychain. Enter your login password there, and choose **Always Allow**. It asks once for each account that you choose here, and again after some Node.js updates. Until you answer, saving and searching in that account fail with a message.
 
 ## Update, go back, uninstall
 
