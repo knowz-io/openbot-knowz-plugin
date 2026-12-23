@@ -1,0 +1,31 @@
+{
+  "name": "@knowzai/openbot-memory",
+  "version": "0.1.0",
+  "description": "Knowz as the memory of OpenBot agents: a loopback MCP server for remember and search_memories, plus tools to correct, forget, list and share",
+  "type": "module",
+  "private": true,
+  "license": "MIT",
+  "author": { "name": "Knowz AI", "url": "https://knowz.io" },
+  "repository": { "type": "git", "url": "git+https://github.com/knowz-io/openbot-knowz-plugin.git" },
+  "engines": { "node": ">=22.18" },
+  "bin": { "knowz-openbot": "dist/cli.js" },
+  "files": ["dist", "openbot", "skills", "README.md", "CHANGELOG.md", "LICENSE", "SECURITY.md"],
+  "scripts": {
+    "build": "rm -rf dist && tsc -p tsconfig.build.json && chmod +x dist/cli.js",
+    "typecheck": "tsc -p tsconfig.json",
+    "test": "node --test \"test/*.test.ts\"",
+    "test:live": "node --test --test-concurrency=4 \"test/live/*.test.ts\"",
+    "test:openbot": "node --test \"test/openbot/*.test.ts\"",
+    "prepack": "npm run build",
+    "check": "npm run typecheck && npm test"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "1.32.3",
+    "@napi-rs/keyring": "2.1.3",
+    "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "@types/node": "^22.18.0",
+    "typescript": "7.1.2"
+  }
+}

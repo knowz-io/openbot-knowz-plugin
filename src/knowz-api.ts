@@ -1,0 +1,317 @@
+import { randomUUID } from "node:crypto";
+import type { KnowzSignIn } from "./credentials.ts";
+import { MemoryError } from "./errors.ts";
+
+export interface Vault {
+  id: string;
+  name: string;
+  canRead: boolean;
+  canWrite: boolean;
+}
+
+export interface Item {
+  id: string;
+  title: string;
+  content: string;
+  vaultId: string;
+  updatedAt: string;
+}
+
+export interface SemanticHits {
+  ids: string[];
+  /** False when Knowz answered without its vector index, so near matches can be missing. */
+  complete: boolean;
+}
+
+export interface ItemPage {
+  items: { id: string; title: string; updatedAt: string }[];
+  total: number;
+}
+
+export interface KnowzApiOptions {
+  signIn: () => KnowzSignIn;
+  timeoutMs?: number;
+}
+
+const DEFAULT_TIMEOUT_MS = 20_000;
+const MAX_RESPONSE_BYTES = 8 * 1024 * 1024;
+/** An agent waits for the answer, so a longer wait is reported as a limit. */
+const MAX_BUSY_WAIT_MS = 3_000;
+const MAX_BUSY_WAITS = 3;
+
+interface RequestOptions {
+  body?: unknown;
+  timeoutMs?: number;
+  /** For a call that would make a second object when it runs twice. */
+  once?: boolean;
+}
+
+interface Reply {
+  status: number;
+  json: Record<string, unknown> | null;
+  /** NaN when Knowz did not say how long to wait. */
+  retryAfterMs: number;
+}
+
+/** The part of the Knowz REST API that memory needs. It follows no redirect, so the key goes to one host only. */
+export class KnowzApi {
+  readonly #options: KnowzApiOptions;
+  #signIn: KnowzSignIn | null = null;
+  #semanticRoute: "search" | "query" = "search";
+  #lastSearch: Promise<unknown> = Promise.resolve();
+
+  constructor(options: KnowzApiOptions) {
+    this.#options = options;
+  }
+
+  async listVaults(): Promise<Vault[]> {
+    const data = await this.#data("GET", "/api/v1/vaults");
+    const list = Array.isArray(data) ? data : asList(asRecord(data)?.items);
+    return list.map(toVault);
+  }
+
+  async getVault(id: string): Promise<Vault> {
+    return toVault(await this.#data("GET", `/api/v1/vaults/${encodeURIComponent(id)}`));
+  }
+
+  async createVault(name: string, description: string): Promise<Vault> {
+    return toVault(await this.#data("POST", "/api/v1/vaults", { body: { name, description }, once: true }));
+  }
+
+  /**
+   * The unique path makes a second attempt safe: when the first answer was lost, Knowz returns
+   * the item that the first attempt made.
+   */
+  async createItem(vaultId: string, title: string, content: string): Promise<string> {
+    const operation = randomUUID();
+    const body = {
+      title,
+      content,
+      vaultId,
+      type: "Note",
+      enrichment: false,
+      filePath: `openbot-memory/${operation}`,
+      contentHash: operation,
+    };
+    const data = asRecord(await this.#data("POST", "/api/v1/knowledge", { body }));
+    return requiredId(data?.id);
+  }
+
+  async getItem(id: string): Promise<Item | null> {
+    const reply = await this.#send("GET", itemPath(id));
+    if (reply.status === 404) return null;
+    const data = asRecord(dataOf(reply));
+    return {
+      id: requiredId(data?.id),
+      title: text(data?.title),
+      content: text(data?.content),
+      vaultId: text(data?.vaultId),
+      updatedAt: text(data?.updatedAt),
+    };
+  }
+
+  async updateItem(
+    id: string,
+    change: { title?: string; content?: string; vaultId?: string; changeReason: string },
+  ): Promise<void> {
+    dataOf(await this.#send("PUT", itemPath(id), { body: { ...change, enrichment: false } }));
+  }
+
+  /** An item that is already gone counts as deleted. */
+  async deleteItem(id: string): Promise<void> {
+    const reply = await this.#send("DELETE", itemPath(id));
+    if (reply.status !== 404) dataOf(reply);
+  }
+
+  async listItems(vaultId: string, page: number, pageSize: number): Promise<ItemPage> {
+    const query = new URLSearchParams({
+      vaultId,
+      includeDescendants: "false",
+      pageNumber: String(page),
+      pageSize: String(pageSize),
+    });
+    const data = asRecord(await this.#data("GET", `/api/v1/knowledge?${query}`));
+    return {
+      items: asList(data?.items).map((entry) => {
+        const item = asRecord(entry);
+        return { id: requiredId(item?.id), title: text(item?.title), updatedAt: text(item?.updatedAt) };
+      }),
+      total: Number(data?.totalCount ?? 0),
+    };
+  }
+
+  /** Word search. It sees an item at once, before Knowz has indexed it for search by meaning. */
+  async wordSearch(vaultId: string, words: string, limit: number): Promise<string[]> {
+    const query = new URLSearchParams({ query: words, vaultId, includeChildren: "false", limit: String(limit) });
+    const data = await this.#data("GET", `/api/v1/knowledge/search?${query}`);
+    const list = Array.isArray(data) ? data : asList(asRecord(data)?.items);
+    return list.map((entry) => requiredId(asRecord(entry)?.id));
+  }
+
+  /**
+   * Search by meaning. The first route is a plain vector search. A sign-in that is limited to some
+   * vaults cannot use it, so the client then changes to the question route, which also writes an
+   * answer that nobody reads and is slower.
+   */
+  semanticSearch(vaultId: string, query: string, limit: number): Promise<SemanticHits> {
+    // Knowz runs two searches at a time for one account. One at a time leaves room for other programs.
+    const next = this.#lastSearch.then(() => this.#searchByMeaning(vaultId, query, limit));
+    this.#lastSearch = next.catch(() => undefined);
+    return next;
+  }
+
+  async #searchByMeaning(vaultId: string, query: string, limit: number): Promise<SemanticHits> {
+    if (this.#semanticRoute === "search") {
+      const reply = await this.#send("POST", "/api/v1/mcp/tools/call", {
+        body: { name: "search_knowledge", arguments: { query, vaultId, includeChildVaults: false, limit } },
+      });
+      if (reply.status !== 401 && reply.status !== 403) return vectorHits(reply);
+      const viaQuestion = await this.#questionSearch(vaultId, query, limit);
+      this.#semanticRoute = "query";
+      return viaQuestion;
+    }
+    return this.#questionSearch(vaultId, query, limit);
+  }
+
+  async #questionSearch(vaultId: string, query: string, limit: number): Promise<SemanticHits> {
+    const data = asRecord(
+      await this.#data("POST", "/api/v1/knowledge/query", {
+        body: { query, vaultId, includeDescendants: false, maxResults: limit },
+        timeoutMs: 60_000,
+      }),
+    );
+    return { ids: asList(data?.sources).map((source) => requiredId(asRecord(source)?.id)), complete: true };
+  }
+
+  async #data(method: string, path: string, options: RequestOptions = {}): Promise<unknown> {
+    return dataOf(await this.#send(method, path, options));
+  }
+
+  /** Makes one more attempt after a lost connection, a timeout or a gateway error, and waits when Knowz is busy. */
+  async #send(method: string, path: string, options: RequestOptions = {}): Promise<Reply> {
+    let reply = await this.#attempt(method, path, options).catch((error: unknown) => {
+      const passing = error instanceof MemoryError && (error.kind === "network" || error.kind === "timeout");
+      if (!passing || options.once) throw error;
+      return null;
+    });
+    if (reply === null || (!options.once && [502, 503, 504].includes(reply.status))) {
+      await pause(300);
+      reply = await this.#attempt(method, path, options);
+    }
+    // Knowz did nothing with a request that it refused as too many, so a repeat is safe.
+    for (let wait = 0; wait < MAX_BUSY_WAITS && reply.status === 429 && reply.retryAfterMs <= MAX_BUSY_WAIT_MS; wait += 1) {
+      await pause(reply.retryAfterMs);
+      reply = await this.#attempt(method, path, options);
+    }
+    if (reply.status !== 401) return reply;
+    // The user can sign in again while the adapter runs. Use the new key without a restart.
+    const before = this.#signIn;
+    this.#signIn = this.#options.signIn();
+    return before?.key === this.#signIn.key ? reply : this.#attempt(method, path, options);
+  }
+
+  async #attempt(method: string, path: string, options: RequestOptions): Promise<Reply> {
+    this.#signIn ??= this.#options.signIn();
+    const timeoutMs = options.timeoutMs ?? this.#options.timeoutMs ?? DEFAULT_TIMEOUT_MS;
+    const headers: Record<string, string> = { "X-Api-Key": this.#signIn.key, Accept: "application/json" };
+    if (options.body !== undefined) headers["Content-Type"] = "application/json";
+    try {
+      const response = await fetch(this.#signIn.apiUrl + path, {
+        method,
+        headers,
+        body: options.body === undefined ? undefined : JSON.stringify(options.body),
+        redirect: "manual",
+        signal: AbortSignal.timeout(timeoutMs),
+      });
+      const raw = await response.text();
+      if (raw.length > MAX_RESPONSE_BYTES) throw new MemoryError("server", "Knowz sent an answer that is too large.");
+      const retryAfterMs = Number(response.headers.get("Retry-After") ?? Number.NaN) * 1_000;
+      return { status: response.status, json: asRecord(parseJson(raw)), retryAfterMs };
+    } catch (error) {
+      if (error instanceof MemoryError) throw error;
+      if (error instanceof Error && error.name === "TimeoutError") {
+        throw new MemoryError("timeout", "Knowz did not answer in time.", { cause: error });
+      }
+      throw new MemoryError("network", "Knowz cannot be reached.", { cause: error });
+    }
+  }
+}
+
+function dataOf(reply: Reply): unknown {
+  const { status, json } = reply;
+  if (status >= 200 && status < 300 && json && json.success !== false) return json.data;
+  switch (status) {
+    case 401:
+      throw new MemoryError("signin", "Knowz did not accept the sign-in. It is expired or was revoked.");
+    case 403:
+      throw new MemoryError("forbidden", "The Knowz sign-in has no access to this vault.");
+    case 404:
+      throw new MemoryError("not-found", "Knowz has no such vault or memory.");
+    case 402:
+    case 429:
+      throw new MemoryError("limit", "Knowz refused the request because a usage limit is reached.");
+    default:
+      throw new MemoryError("server", `Knowz could not do the request (HTTP ${status}).`);
+  }
+}
+
+function vectorHits(reply: Reply): SemanticHits {
+  const { status, json } = reply;
+  // This route answers in the MCP result shape, not in the usual Knowz envelope.
+  if (status < 200 || status >= 300 || !json || json.isError === true) {
+    dataOf({ ...reply, status: status < 300 ? 500 : status });
+  }
+  const payload = asRecord(parseJson(text(asRecord(asList(json?.content)[0])?.text)));
+  if (!payload || !Array.isArray(payload.items)) {
+    throw new MemoryError("server", "Knowz sent a search answer that the adapter cannot read.");
+  }
+  return {
+    ids: payload.items.map((item) => requiredId(asRecord(item)?.id)),
+    complete: payload.degraded !== true,
+  };
+}
+
+function toVault(value: unknown): Vault {
+  const vault = asRecord(value);
+  return {
+    id: requiredId(vault?.id),
+    name: text(vault?.name),
+    canRead: vault?.canRead !== false,
+    canWrite: vault?.canWrite !== false,
+  };
+}
+
+function itemPath(id: string): string {
+  return `/api/v1/knowledge/${encodeURIComponent(id)}`;
+}
+
+function requiredId(value: unknown): string {
+  if (typeof value === "string" && value) return value;
+  throw new MemoryError("server", "Knowz sent an answer without an ID.");
+}
+
+function text(value: unknown): string {
+  return typeof value === "string" ? value : "";
+}
+
+function asRecord(value: unknown): Record<string, unknown> | null {
+  return typeof value === "object" && value !== null && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : null;
+}
+
+function asList(value: unknown): unknown[] {
+  return Array.isArray(value) ? value : [];
+}
+
+function parseJson(raw: string): unknown {
+  try {
+    return JSON.parse(raw);
+  } catch {
+    return null;
+  }
+}
+
+function pause(milliseconds: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, milliseconds));
+}
