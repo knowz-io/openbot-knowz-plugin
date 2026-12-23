@@ -257,7 +257,8 @@ test("the guide for an AI agent names only commands that exist", async (t) => {
   const used = [...guide.matchAll(/knowz-openbot ((?:account|vault|agent|service|skill) [a-z]+|[a-z-]+)/gu)].map((match) => match[1]!);
   assert.ok(used.length > 8);
   for (const command of new Set(used)) assert.ok(help.includes(command.split(" ")[0]!), command);
-  for (const option of new Set(guide.match(/--[a-z][a-z-]*/gu))) assert.ok(help.includes(option) || option === "--json", option);
+  const npm = ["--yes", "--allow-git"];
+  for (const option of new Set(guide.match(/--[a-z][a-z-]*/gu))) assert.ok(help.includes(option) || npm.includes(option), option);
 });
 
 test("the doctor names the broken part", async (t) => {
