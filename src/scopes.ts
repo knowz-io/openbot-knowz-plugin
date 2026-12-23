@@ -56,7 +56,7 @@ function pinBank(config: AdapterConfig, agent: AgentConfig, bank: string): void 
   else if (pinned !== bank) {
     throw new MemoryError(
       "forbidden",
-      `This key belongs to a different OpenBot agent. Make a key for this agent with: knowz-openbot agent add <name>`,
+      `This key is in use by a different OpenBot agent. The user can give this agent its own key with: knowz-openbot agent add <name>. If this agent replaced the other one, use: knowz-openbot agent key ${agent.name}`,
     );
   }
 }

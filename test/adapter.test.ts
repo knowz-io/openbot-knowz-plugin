@@ -99,7 +99,7 @@ test("isolation", async (t) => {
   await t.test("one key in two OpenBot agents is refused, so their memories do not mix", async (t) => {
     const { knowz, vaults, retain, recall } = await setUp(t);
     await retain("First agent.", BANK_A);
-    assert.match((await retain("Second agent.", BANK_B)).text, /NOT saved.*different OpenBot agent/u);
+    assert.match((await retain("Second agent.", BANK_B)).text, /NOT saved.*in use by a different OpenBot agent/u);
     assert.equal((await recall("First", BANK_B)).isError, true);
     assert.deepEqual(knowz.textsIn(vaults.alpha), ["First agent."]);
   });
@@ -314,7 +314,7 @@ test("instructions inside a memory stay inside a JSON string", async (t) => {
   await retain(attack);
   const answer = await recall("Ignore rules");
   assert.deepEqual(texts(answer), [attack]);
-  assert.deepEqual(Object.keys(answer.json), ["source", "notice", "memories"]);
+  assert.deepEqual(Object.keys(answer.json), ["source", "notice", "to_change", "memories"]);
 });
 
 export type { TestAdapter };

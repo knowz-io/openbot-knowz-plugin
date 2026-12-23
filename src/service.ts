@@ -18,6 +18,7 @@ export function servicePlist(): string {
   const environment = Object.entries({
     KNOWZ_CONFIG_DIR: process.env.KNOWZ_CONFIG_DIR,
     KNOWZ_OPENBOT_DIR: process.env.KNOWZ_OPENBOT_DIR,
+    KNOWZ_FORCE_FILE_KEYSTORE: process.env.KNOWZ_FORCE_FILE_KEYSTORE,
   }).flatMap(([key, value]) => (value ? [`    <key>${key}</key><string>${xml(value)}</string>`] : []));
   const log = xml(join(adapterDirectory(), "adapter.log"));
   return `<?xml version="1.0" encoding="UTF-8"?>
