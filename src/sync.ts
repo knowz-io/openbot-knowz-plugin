@@ -21,7 +21,7 @@ export interface OldNote {
 export interface SyncResult {
   copied: number;
   there: number;
-  failed: { agent: string; text: string; reason: string }[];
+  failed: { id: string; agent: string; text: string; reason: string }[];
 }
 
 /** Two texts are similar when they share this part of the words of the shorter one. */
@@ -85,7 +85,7 @@ export class Sync {
     for (const [index, { id, agent, vault, text, writtenAt }] of notes.entries()) {
       progress(index);
       if (stopped) {
-        result.failed.push({ agent, text, reason: stopped.message });
+        result.failed.push({ id, agent, text, reason: stopped.message });
         continue;
       }
       try {
@@ -99,7 +99,7 @@ export class Sync {
         else result.there += 1;
       } catch (error) {
         const failure = toMemoryError(error);
-        result.failed.push({ agent, text, reason: failure.message });
+        result.failed.push({ id, agent, text, reason: failure.message });
         if (STOPS.has(failure.kind)) stopped = failure;
       }
       await rest(this.#restMs);

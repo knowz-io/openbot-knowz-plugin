@@ -19,8 +19,11 @@ import {
 import { expectPerson, keychainWaits } from "./credentials.ts";
 import { adapterState, runDoctor } from "./doctor.ts";
 import { MemoryError, toMemoryError } from "./errors.ts";
-import { addressOf, addVault, agentNamed, apiFor, connect, disconnect, privateVault, readOldMemories, renewAccount, vaultNamed } from "./manage.ts";
+import { addressOf, addVault, agentNamed, apiFor, connect, disconnect, firstAccess, readOldMemories, renewAccount, vaultNamed } from "./manage.ts";
 import { MemoryService } from "./memory.ts";
+import { addNewVaults } from "./new-vaults.ts";
+import { openBotInstalled } from "./openbot-app.ts";
+import { OpenBotWork } from "./openbot-work.ts";
 import { createAdapterServer, listen } from "./server.ts";
 import { installService, uninstallService } from "./service.ts";
 import { checkVaults, newSettingsLink, profilesOf } from "./settings.ts";
@@ -71,6 +74,8 @@ const print = (line: string): void => {
   process.stdout.write(`${line}\n`);
 };
 
+/** How long a new vault in Knowz waits until the agents that may use later vaults have it. */
+const NEW_VAULTS_MS = 5 * 60_000;
 const GROUPS = ["account", "vault", "agent", "service", "skill"];
 
 async function main(argv: string[]): Promise<void> {
@@ -191,9 +196,9 @@ async function main(argv: string[]): Promise<void> {
       const vault = vaultNamed(config, required(name, "vault remove <name>"));
       const users = config.agents.filter((agent) => agent.main === vault.name).map((agent) => agent.name);
       if (users.length > 0) throw usage(`"${vault.name}" is the main vault of: ${users.join(", ")}. First give them another one with: knowz-openbot agent set <agent> --main <vault>`);
-      if (config.newAgents === vault.name) throw usage(`New agents get "${vault.name}". First run: knowz-openbot new-agents <vault> | private`);
+      if (config.newAgents.main === vault.name) throw usage(`New agents get "${vault.name}". First run: knowz-openbot new-agents <vault> | private`);
       config.vaults = config.vaults.filter((entry) => entry !== vault);
-      for (const agent of config.agents) agent.also = agent.also.filter((entry) => entry.vault !== vault.name);
+      for (const access of [...config.agents, config.newAgents]) access.also = access.also.filter((entry) => entry.vault !== vault.name);
       saveConfig(config);
       return print(`Removed "${vault.name}" from the list. The Knowz vault ${vault.vaultId} and its memories stay.`);
     }
@@ -216,8 +221,8 @@ async function main(argv: string[]): Promise<void> {
       const config = loadConfig();
       const wanted = checkedName(AgentName, name, "agent add <name>");
       if (config.agents.some((agent) => agent.name === wanted)) throw usage(`The agent name "${wanted}" is in use.`);
-      const main = values.main ?? config.newAgents ?? (await privateVault(config, wanted, print));
-      const { agent, key } = newAgent(wanted, vaultNamed(config, main).name);
+      const main = values.main && vaultNamed(config, values.main).name;
+      const { agent, key } = main ? newAgent(wanted, main) : await firstAccess(config, wanted, null, print);
       config.agents.push(agent);
       saveConfig(config);
       showAgent(agent);
@@ -242,9 +247,10 @@ async function main(argv: string[]): Promise<void> {
     case "new-agents": {
       const config = loadConfig();
       const wanted = required(name, "new-agents <vault> | private");
-      config.newAgents = wanted === "private" ? null : vaultNamed(config, wanted).name;
+      const main = wanted === "private" ? null : vaultNamed(config, wanted).name;
+      config.newAgents = { ...config.newAgents, main, also: config.newAgents.also.filter((entry) => entry.vault !== main) };
       saveConfig(config);
-      return print(config.newAgents === null ? "Each new agent gets its own new vault." : `New agents get "${config.newAgents}" as their main vault.`);
+      return print(main === null ? "Each new agent gets its own new vault." : `New agents get "${main}" as their main vault.`);
     }
     case "connect":
       if (!(await connect(print))) process.exitCode = 1;
@@ -294,8 +300,8 @@ function printRest({ broken, others }: Accounts): void {
 function show(config: AdapterConfig, json: boolean): void {
   if (json) {
     const { vaults, newAgents } = config;
-    const agents = config.agents.map(({ name, main, also }) => ({ name, main, also }));
-    return print(JSON.stringify({ new_vaults_in_account: config.profile, vaults: vaults.map(({ profile, ...vault }) => ({ ...vault, account: profile })), agents, new_agents: newAgents ?? "private" }, null, 2));
+    const agents = config.agents.map(({ name, main, also, later }) => ({ name, main, also, later }));
+    return print(JSON.stringify({ new_vaults_in_account: config.profile, vaults: vaults.map(({ profile, ...vault }) => ({ ...vault, account: profile })), agents, new_agents: { ...newAgents, main: newAgents.main ?? "private" } }, null, 2));
   }
   print("Vaults");
   for (const { name, profile, vaultId, children, protected: closed, save, search } of config.vaults) {
@@ -305,11 +311,12 @@ function show(config: AdapterConfig, json: boolean): void {
   }
   print("Agents");
   for (const agent of config.agents) showAgent(agent);
-  print(`New agents: ${config.newAgents ?? "a new vault for each"}`);
+  showAgent({ ...config.newAgents, name: "New agents", main: config.newAgents.main ?? "a new vault for each" });
 }
 
-function showAgent({ name, main, also }: AdapterConfig["agents"][number]): void {
+function showAgent({ name, main, also, later }: Omit<AdapterConfig["agents"][number], "id" | "keyHash" | "openbotId">): void {
   const others = also.map(({ vault, write }) => `${vault}${write ? "" : " (read only)"}`);
+  others.push(...later.map(({ profile, write }) => `vaults made later in ${profile}${write ? "" : " (read only)"}`));
   print(`  ${name}: saves to ${main}${others.length > 0 ? `, also uses ${others.join(", ")}` : ""}`);
 }
 
@@ -356,11 +363,9 @@ function printNotes(notes: OldNote[], similar: boolean): void {
 function renameVault(config: AdapterConfig, from: string, to: string): void {
   const renamed = (name: string) => (name === from ? to : name);
   for (const vault of config.vaults) vault.name = renamed(vault.name);
-  for (const agent of config.agents) {
-    agent.main = renamed(agent.main);
-    for (const entry of agent.also) entry.vault = renamed(entry.vault);
-  }
-  config.newAgents &&= renamed(config.newAgents);
+  for (const agent of config.agents) agent.main = renamed(agent.main);
+  if (config.newAgents.main !== null) config.newAgents.main = renamed(config.newAgents.main);
+  for (const { also } of [...config.agents, config.newAgents]) for (const entry of also) entry.vault = renamed(entry.vault);
 }
 
 async function serve(): Promise<void> {
@@ -368,13 +373,22 @@ async function serve(): Promise<void> {
   const config = readConfig();
   const memory = new MemoryService(apiFor);
   const log = (line: string) => print(`${new Date().toISOString()} ${line}`);
-  const server = createAdapterServer({ readConfig, memory, log });
+  const mac = process.platform === "darwin" ? { openLink: (link: string) => void execFileSync("open", [link]) } : {};
+  const work = openBotInstalled() ? { work: new OpenBotWork({ connect, readOldMemories }, memory) } : {};
+  const server = createAdapterServer({ readConfig, memory, log, ...mac, ...work });
   const port = await listen(server, config.port).catch((error: NodeJS.ErrnoException) => {
     if (error.code !== "EADDRINUSE") throw error;
     throw new MemoryError("config", `Port ${config.port} is in use. Stop the other program, or run start with --port.`);
   });
   log(`knowz-openbot ${VERSION} listens on http://127.0.0.1:${port}/mcp`);
+  const look = () => addNewVaults(memory).then(
+    (added) => added.length > 0 && log(`new vaults: ${added.join(", ")}`),
+    (error: unknown) => log(`new vaults failed:${toMemoryError(error).kind}`),
+  );
+  void look();
+  const looking = setInterval(look, NEW_VAULTS_MS);
   const stop = () => {
+    clearInterval(looking);
     server.close();
     server.closeIdleConnections();
     setTimeout(() => server.closeAllConnections(), 5_000).unref();

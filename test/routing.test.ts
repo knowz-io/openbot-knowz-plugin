@@ -153,6 +153,36 @@ test("a vault can include the vaults below it, and only when its setting says so
   assert.deepEqual(company.textsIn(project), ["The rollout starts in Bergen."]);
 });
 
+test("a vault with a line of its own follows that line, and one without follows the nearest line above it", async (t) => {
+  const { company, adapter, agent, ids, memory, tool } = await setUp(t);
+  const below = (name: string, parentVaultId: string) => company.addVault(name, { parentVaultId });
+  const [pay, plans] = [below("Pay", ids.acme), below("Plans", ids.acme)];
+  const [bonus, draft] = [below("Bonus", pay), below("Draft", plans)];
+  const put = (vaultId: string, content: string) => {
+    const item = { id: crypto.randomUUID(), title: content, content, vaultId, filePath: null, updatedAt: "" };
+    company.items.set(item.id, item);
+    return item.id;
+  };
+  const notes = { pay: put(pay, "Lamp pay."), bonus: put(bonus, "Lamp bonus."), plans: put(plans, "Lamp plans."), draft: put(draft, "Lamp draft.") };
+  adapter.config.vaults.find((vault) => vault.name === "acme")!.children = true;
+  adapter.config.vaults.push(testVault("pay", pay, { children: true }), testVault("plans", plans, { children: true }));
+  agent.also.push({ vault: "plans", write: false });
+  adapter.save();
+
+  // The agent has no access to "pay", so also not to "Bonus" below it. A search through "acme" does not show them.
+  const found = await memory("recall", { query: "lamp" });
+  assert.deepEqual(texts(found).sort(), ["Lamp draft.", "Lamp plans."]);
+  assert.ok(found.json.memories.every((entry: { vault: string }) => entry.vault === "plans"));
+  assert.deepEqual(texts(await tool("list", { vault: "acme" })).sort(), ["Lamp draft.", "Lamp plans."]);
+  for (const id of [notes.pay, notes.bonus]) assert.match((await tool("read", { id })).text, /no memory with this ID/u);
+  // "Plans" is read only, and so is what is below it, although the agent can write to "acme".
+  for (const id of [notes.plans, notes.draft]) assert.match((await tool("correct", { id, content: "x" })).text, /can read "plans" but cannot change it/u);
+
+  adapter.config.vaults = adapter.config.vaults.filter((vault) => vault.name !== "pay");
+  adapter.save();
+  assert.equal((await tool("correct", { id: notes.bonus, content: "Lamp bonus of May." })).isError, false);
+});
+
 test("the key of a connected agent works for that agent only", async (t) => {
   const { adapter, key, memory } = await setUp(t);
   assert.match((await memory("retain", { content: "x", bank_id: "memory-agent-8" })).text, /NOT saved.*belongs to a different OpenBot agent/u);
@@ -183,14 +213,17 @@ test("no agent can change a protected vault, also not through a vault above it",
 
   // The agent does not have the protected vault. It can write to the one above it, which includes the ones below.
   adapter.config.vaults.find((vault) => vault.name === "acme")!.children = true;
-  adapter.config.vaults.push(testVault("rulings", rulings, { protected: true }), testVault("project", open));
+  adapter.config.vaults.push(testVault("rulings", rulings, { protected: true, children: true }), testVault("project", open));
+  agent.also.push({ vault: "project", write: true });
   adapter.save();
   for (const bound of [false, true]) {
     if (bound) agent.also.push({ vault: "rulings", write: false });
     adapter.save();
     for (const id of [rule, below]) {
       for (const [name, args] of [["correct", { id, content: "No." }], ["forget", { id }], ["move", { id, vault: "work" }]] as const) {
-        assert.match((await tool(name, args)).text, /NOT confirmed.*protected.*read it but not change it/u, `${name} ${bound}`);
+        // Without a line for the protected vault, the agent does not even see its notes.
+        const refusal = bound ? /NOT confirmed.*protected.*read it but not change it/u : /NOT confirmed.*no memory with this ID/u;
+        assert.match((await tool(name, args)).text, refusal, `${name} ${bound}`);
       }
     }
     assert.equal((await tool("save", { content: "x", vault: "rulings" })).isError, true);
@@ -202,7 +235,7 @@ test("no agent can change a protected vault, also not through a vault above it",
   assert.ok(texts(await tool("search", { query: "releases", vaults: ["rulings"] })).includes("Releases need a yes."));
   const tools = await listTools();
   assert.match(tools.find((entry) => entry.name === "knowz_memory_search")!.description!, /- rulings \(read only\)/u);
-  assert.deepEqual((tools.find((entry) => entry.name === "knowz_memory_save")!.inputSchema.properties as any).vault.enum, ["work", "acme"]);
+  assert.deepEqual((tools.find((entry) => entry.name === "knowz_memory_save")!.inputSchema.properties as any).vault.enum, ["work", "acme", "project"]);
   // A vault with a line of its own follows that line.
   assert.equal((await tool("correct", { id: project, content: "Releases are green." })).isError, false);
 });
@@ -211,15 +244,15 @@ test("the settings refuse an agent that would write to a protected vault", async
   const { adapter, agent } = await setUp(t);
   const vault = (name: string) => adapter.config.vaults.find((entry) => entry.name === name)!;
   vault("acme").protected = true;
-  assert.throws(() => adapter.save(), /"acme" is protected, so the agent "Corporate" can only read it/u);
+  assert.throws(() => adapter.save(), /"acme" is protected, so it is read only for the agent "Corporate"/u);
   assert.deepEqual(protectVault(adapter.config, vault("acme")), ["Corporate"]);
   adapter.save();
   assert.equal(agent.also[0]!.write, false);
   vault("work").protected = true;
-  assert.throws(() => adapter.save(), /"Corporate" saves to "work", so it cannot be protected/u);
+  assert.throws(() => adapter.save(), /"work" is the main vault of the agent "Corporate", so it cannot be protected/u);
   vault("work").protected = false;
-  adapter.config.newAgents = "acme";
-  assert.throws(() => adapter.save(), /New agents save to "acme"/u);
+  adapter.config.newAgents.main = "acme";
+  assert.throws(() => adapter.save(), /"acme" is the main vault of new agents/u);
 });
 
 /** A note as people write them: long, and with a title of its own. */

@@ -107,7 +107,8 @@ test("the management tools also work as a local command, and only through the ru
   const client = await connect(key);
   assert.deepEqual(
     (await client.listTools()).tools.map((tool) => tool.name).sort(),
-    ["knowz_memory_correct", "knowz_memory_forget", "knowz_memory_list", "knowz_memory_read", "knowz_memory_status"],
+    // Only on a Mac can the program open the settings page for the user.
+    ["knowz_memory_correct", "knowz_memory_forget", "knowz_memory_list", "knowz_memory_read", ...(process.platform === "darwin" ? ["knowz_memory_settings"] : []), "knowz_memory_status"],
   );
   const listed = (await client.callTool({ name: "knowz_memory_list", arguments: {} })).content as { text: string }[];
   assert.match(listed[0]!.text, /plant needs water/u);
@@ -141,7 +142,7 @@ test("start without a terminal says what is missing, and makes nothing", async (
   // All agents share one vault when nothing else is said.
   assert.match((await run("start", "--manual", "--account", "BOT")).out, /Knowz account: Test workspace \(bot@example\.com\)/u);
   assert.equal(config().profile, "bot");
-  assert.equal(config().newAgents, "openbot-memory");
+  assert.equal(config().newAgents.main, "openbot-memory");
   assert.equal(knowz.vaults.size, 1);
   assert.match((await run("start", "--manual")).out, /settings stay as they are/u);
   assert.match((await run("vaults", "--account", "bot@example.com")).out, /OpenBot memory/u);
@@ -167,7 +168,7 @@ test("commands bind agents to vaults and write the rules", async (t) => {
   await run("vault", "set", "family", "--rename", "home");
   await run("vault", "set", "acme", "--no-children");
   const shown = JSON.parse((await run("show", "--json")).out);
-  assert.deepEqual(shown.agents, [{ name: "Shopper", main: "home", also: [{ vault: "acme", write: true }] }]);
+  assert.deepEqual(shown.agents, [{ name: "Shopper", main: "home", also: [{ vault: "acme", write: true }], later: [] }]);
   assert.deepEqual(
     shown.vaults.map((vault: Record<string, unknown>) => [vault.name, vault.account, vault.save, vault.search, vault.children]),
     [
@@ -197,7 +198,7 @@ test("commands bind agents to vaults and write the rules", async (t) => {
   assert.match((await run("show")).out, /acme \(protected\)[\s\S]*Shopper: saves to home, also uses acme \(read only\)/u);
   for (const [args, message] of [
     [["agent", "set", "shopper", "--also", "acme"], /"acme" is protected/u],
-    [["agent", "set", "shopper", "--main", "acme"], /saves to "acme", so it cannot be protected/u],
+    [["agent", "set", "shopper", "--main", "acme"], /"acme" is the main vault of the agent "Shopper", so it cannot be protected/u],
     [["vault", "set", "home", "--protect"], /saves to "home", so it cannot be protected/u],
     [["new-agents", "acme"], /New agents save to "acme"/u],
   ] as const) {

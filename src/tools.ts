@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import { z } from "zod";
+import type { Activity } from "./activity.ts";
 import type { AdapterConfig } from "./config.ts";
 import { type MemoryError, toMemoryError } from "./errors.ts";
 import { LIST_PAGE_SIZE, MAX_MEMORY_CHARS, type Memory, type MemoryService, type RecallResult, type SaveResult, WHOLE_NOTE_CHARS } from "./memory.ts";
@@ -31,6 +32,9 @@ export interface AgentSession {
   /** The bank in the address, for a client that leaves out bank_id. */
   pathBank: string | undefined;
   log: (line: string) => void;
+  activity: Activity;
+  /** Opens the settings page on the screen of the user. Null where this program cannot do it. */
+  showSettings: (() => void) | null;
 }
 
 const Content = z.string().max(MAX_MEMORY_CHARS);
@@ -148,8 +152,25 @@ export function addManagementTools(server: McpServer, session: AgentSession): vo
         agent: access.agent.name,
         main_vault: access.agent.main,
         vaults: await memory.status(access),
-        to_change: "The user can change your vaults and rules with: knowz-openbot settings",
+        to_change: `Only the user can change your vaults and rules. ${session.showSettings ? "knowz_memory_settings opens the page for that." : "The command is: knowz-openbot settings"}`,
       })),
+  );
+  const { showSettings } = session;
+  if (!showSettings) return;
+  server.registerTool(
+    "knowz_memory_settings",
+    {
+      title: "Open the memory settings",
+      description:
+        "Open the Knowz memory settings in the browser of the user. There the user chooses the vaults and rules of each agent, and brings in what OpenBot remembered before. Use it only when the user asks to see or change this.",
+      inputSchema: {},
+      annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true },
+    },
+    () =>
+      answer(session, "settings", "The settings were NOT opened.", async () => {
+        showSettings();
+        return { status: "opened", say: "Tell the user that the page is open in the browser on the computer where OpenBot runs. You cannot see or change it." };
+      }),
   );
 }
 
@@ -273,15 +294,17 @@ async function answer(
   run: () => Promise<Record<string, unknown>>,
 ): Promise<CallToolResult> {
   const started = performance.now();
-  const note = (outcome: string) =>
-    session.log(`${session.access.agent.name} ${operation} ${outcome} ${Math.round(performance.now() - started)}ms`);
+  const note = (failure: MemoryError | null) => {
+    session.log(`${session.access.agent.name} ${operation} ${failure ? `failed:${failure.kind}` : "ok"} ${Math.round(performance.now() - started)}ms`);
+    session.activity.add(session.access.agent.id, operation, failure);
+  };
   try {
     const result = await run();
-    note("ok");
+    note(null);
     return { content: [{ type: "text", text: JSON.stringify(result) }] };
   } catch (error) {
     const failure = toMemoryError(error);
-    note(`failed:${failure.kind}`);
+    note(failure);
     return { isError: true, content: [{ type: "text", text: failureText(failure, onFailure) }] };
   }
 }

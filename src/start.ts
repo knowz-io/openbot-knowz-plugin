@@ -50,7 +50,7 @@ export async function start(options: StartOptions, print: Print): Promise<boolea
     if (!known || options.vault || options.private) {
       const vaultId = options.private ? null : (options.vault ?? (await chooseVault(config.profile, questions)));
       if (vaultId === null) {
-        config.newAgents = null;
+        config.newAgents.main = null;
         plan.push("Each agent gets its own new Knowz vault");
       } else {
         const listed = config.vaults.find((vault) => vault.vaultId.toLowerCase() === vaultId.toLowerCase());
@@ -58,7 +58,7 @@ export async function start(options: StartOptions, print: Print): Promise<boolea
         plan.push(`Agents without a vault use one Knowz memory together: ${title}`);
         makeVault = async () => {
           const wanted = { profile: config.profile, vaultId, title: SHARED_TITLE, description: "Memory that OpenBot agents use together." };
-          config.newAgents = (listed ?? (await addVault(config, wanted, print))).name;
+          config.newAgents.main = (listed ?? (await addVault(config, wanted, print))).name;
         };
       }
     } else {

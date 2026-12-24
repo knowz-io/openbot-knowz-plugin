@@ -137,7 +137,7 @@ export class FakeKnowz {
     if (key !== this.key) return fail(401);
     const id = /^\/api\/v1\/knowledge\/([0-9a-f-]{36})$/u.exec(path)?.[1];
 
-    if (path === "/api/v1/vaults" && method === "GET") return ok([...this.vaults.values()]);
+    if (path === "/api/v1/vaults" && method === "GET") return ok([...this.vaults.values()].map((vault) => ({ ...vault, knowledgeCount: this.textsIn(vault.id).length })));
     if (path === "/api/v1/vaults" && method === "POST" && [...this.vaults.values()].some((vault) => vault.name === body.name)) {
       return fail(400);
     }

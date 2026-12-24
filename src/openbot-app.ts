@@ -104,9 +104,11 @@ export class OpenBotApp {
   }
 }
 
+export const openBotInstalled = (): boolean => process.platform === "darwin" && existsSync(program());
+
 export function requireOpenBot(): void {
   if (process.platform !== "darwin") throw problem("This command is for OpenBot on macOS. The README says how to connect an agent by hand.");
-  if (!existsSync(program())) throw problem(`OpenBot is not installed at ${app()}.`);
+  if (!openBotInstalled()) throw problem(`OpenBot is not installed at ${app()}.`);
 }
 
 /**

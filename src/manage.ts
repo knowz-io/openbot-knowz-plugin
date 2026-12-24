@@ -109,6 +109,14 @@ export async function privateVault(config: AdapterConfig, agent: string, print: 
   }
 }
 
+/** An agent with the access that the user chose for new agents. */
+export async function firstAccess(config: AdapterConfig, name: string, openbotId: string | null, print: Print): Promise<ReturnType<typeof newAgent>> {
+  const { main, also, later } = structuredClone(config.newAgents);
+  const made = newAgent(name, main ?? (await privateVault(config, name, print)), openbotId);
+  Object.assign(made.agent, { also: also.filter((entry) => entry.vault !== made.agent.main), later });
+  return made;
+}
+
 /** Gives an OpenBot agent a new key. An agent that is known keeps its vaults. */
 async function admit(agent: OpenBotAgent, print: Print): Promise<Admission> {
   const config = loadConfig();
@@ -120,7 +128,7 @@ async function admit(agent: OpenBotAgent, print: Print): Promise<Admission> {
   const name = freeName(agent.name.trim() || "Agent", config.agents.filter((entry) => entry !== known).map((entry) => entry.name), " ");
   const { key, keyHash } = newAgentKey();
   if (known) Object.assign(known, { name, keyHash, openbotId: agent.id });
-  else config.agents.push({ ...newAgent(name, config.newAgents ?? (await privateVault(config, name, print)), agent.id).agent, keyHash });
+  else config.agents.push({ ...(await firstAccess(config, name, agent.id, print)).agent, keyHash });
   saveConfig(config);
   return { key, vault: (known ?? config.agents.at(-1)!).main, undo: () => saveConfig({ ...loadConfig(), agents: before }) };
 }

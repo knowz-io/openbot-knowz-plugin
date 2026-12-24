@@ -9,6 +9,8 @@ export interface Vault {
   parentId: string | null;
   canRead: boolean;
   canWrite: boolean;
+  /** How many notes it has, without the vaults below it. */
+  notes: number;
 }
 
 export interface Account {
@@ -336,6 +338,7 @@ function toVault(value: unknown): Vault {
     parentId: text(vault?.parentVaultId) || null,
     canRead: vault?.canRead !== false,
     canWrite: vault?.canWrite !== false,
+    notes: typeof vault?.knowledgeCount === "number" ? vault.knowledgeCount : 0,
   };
 }
 

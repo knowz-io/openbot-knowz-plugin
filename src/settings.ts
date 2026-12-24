@@ -4,11 +4,14 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import { z } from "zod";
 import { listAccounts, openAccount } from "./accounts.ts";
 import { isSignedIn } from "./credentials.ts";
-import { type AdapterConfig, ConfigParts, loadConfig, saveConfig, ticketPath } from "./config.ts";
+import type { Activity } from "./activity.ts";
+import { type AdapterConfig, AnyNewAgents, ConfigParts, loadConfig, saveConfig, ticketPath } from "./config.ts";
 import { MemoryError, toMemoryError } from "./errors.ts";
 import { writePrivateFile } from "./files.ts";
 import type { KnowzApi } from "./knowz-api.ts";
 import type { MemoryService } from "./memory.ts";
+import { addNewVaults } from "./new-vaults.ts";
+import type { OpenBotWork } from "./openbot-work.ts";
 
 const TICKET_MS = 2 * 60_000;
 const SESSION_MS = 8 * 60 * 60_000;
@@ -19,11 +22,12 @@ const Change = z.strictObject({
   revision: z.string(),
   profile: ConfigParts.profile,
   vaults: ConfigParts.vaults,
-  agents: z.array(z.strictObject({ id: z.uuid(), main: ConfigParts.vaultName, also: ConfigParts.also })),
-  newAgents: ConfigParts.newAgents,
+  agents: z.array(z.strictObject({ id: z.uuid(), main: ConfigParts.vaultName, also: ConfigParts.also, later: ConfigParts.later })),
+  newAgents: AnyNewAgents,
 });
 const OneAccount = z.strictObject({ profile: ConfigParts.profile });
 const NewVault = z.strictObject({ profile: ConfigParts.profile, title: z.string().trim().min(1).max(120), description: z.string().max(500) });
+const Copy = z.strictObject({ notes: z.array(z.strictObject({ id: z.string(), vault: ConfigParts.vaultName })).max(5_000) });
 
 /**
  * The link of the settings page has a ticket that works once, for two minutes. The page changes it for a
@@ -35,14 +39,23 @@ export function newSettingsLink(port: number): string {
   return `http://127.0.0.1:${port}/settings#${ticket}`;
 }
 
+export interface SettingsOptions {
+  memory: MemoryService;
+  log: (line: string) => void;
+  activity: Activity;
+  version: string;
+  /** Null where this program cannot restart OpenBot. */
+  work: OpenBotWork | null;
+}
+
 export class SettingsPage {
+  readonly #options: SettingsOptions;
   readonly #memory: MemoryService;
-  readonly #log: (line: string) => void;
   readonly #sessions = new Map<string, number>();
 
-  constructor({ memory, log }: { memory: MemoryService; log: (line: string) => void }) {
-    this.#memory = memory;
-    this.#log = log;
+  constructor(options: SettingsOptions) {
+    this.#options = options;
+    this.#memory = options.memory;
   }
 
   async handle(request: IncomingMessage, response: ServerResponse, path: string, body: unknown): Promise<void> {
@@ -70,12 +83,23 @@ export class SettingsPage {
           const { label } = await openAccount(profile);
           return send(response, 200, { profile, label, vaults: await this.#memory.api(profile).listVaults() });
         }
+        case "GET /api/work":
+          return send(response, 200, this.#work().state());
+        case "POST /api/connect":
+          this.#work().connect();
+          return send(response, 200, this.#work().state());
+        case "POST /api/old-memories":
+          this.#work().look();
+          return send(response, 200, this.#work().state());
+        case "POST /api/old-memories/copy":
+          this.#work().copy(parsed(Copy, body).notes);
+          return send(response, 200, this.#work().state());
         default:
           return send(response, 404, { error: "Not found." });
       }
     } catch (error) {
       const failure = toMemoryError(error);
-      this.#log(`settings failed:${failure.kind}`);
+      this.#options.log(`settings failed:${failure.kind}`);
       return send(response, failure === error ? 400 : 500, { error: failure.message });
     }
   }
@@ -96,7 +120,14 @@ export class SettingsPage {
     return session;
   }
 
+  #work(): OpenBotWork {
+    if (this.#options.work) return this.#options.work;
+    throw new MemoryError("config", "This works only on a Mac with the OpenBot app.");
+  }
+
   async #state(): Promise<object> {
+    // The page then also shows the vaults that agents just got. It opens without this too.
+    await addNewVaults(this.#memory).catch((error: unknown) => this.#options.log(`new vaults failed:${toMemoryError(error).kind}`));
     const config = loadConfig();
     const { accounts, broken, others } = await listAccounts(profilesOf(config));
     const withVaults = await Promise.all(
@@ -108,7 +139,9 @@ export class SettingsPage {
         }
       }),
     );
-    return { ...editable(config), accounts: withVaults, broken, others };
+    const { activity, version, work } = this.#options;
+    const agents = config.agents.map(({ id, openbotId }) => ({ id, connected: openbotId !== null, use: activity.of(id) }));
+    return { ...editable(config), accounts: withVaults, broken, others, program: { version, since: activity.since }, status: agents, ...(work ? work.state() : { work: null, notes: null }), restarts: work !== null };
   }
 
   async #change({ revision, agents, ...rest }: z.infer<typeof Change>): Promise<object> {
@@ -126,7 +159,9 @@ export class SettingsPage {
     // The checks took a moment, and nothing may be lost that came in between.
     if (revision !== revisionOf(loadConfig())) throw new MemoryError("invalid", "The settings were changed in another place. Load this page again.");
     saveConfig(after);
-    this.#log("settings changed");
+    this.#options.log("settings changed");
+    // Access to later vaults counts from now on, so this notes the vaults that are there.
+    await addNewVaults(this.#memory);
     return editable(loadConfig());
   }
 }
@@ -138,7 +173,7 @@ export function profilesOf(config: AdapterConfig): string[] {
 /** Asks Knowz about a new account, and about each vault that is new or that an agent can write to for the first time. */
 export async function checkVaults(before: AdapterConfig, after: AdapterConfig, apiFor: (profile: string) => KnowzApi): Promise<void> {
   const written = (config: AdapterConfig) =>
-    new Set(config.agents.flatMap((agent) => [agent.main, ...agent.also.filter((entry) => entry.write).map((entry) => entry.vault)]));
+    new Set([...config.agents, config.newAgents].flatMap((agent) => [agent.main, ...agent.also.filter((entry) => entry.write).map((entry) => entry.vault)]));
   const key = (vault: AdapterConfig["vaults"][number], config: AdapterConfig) =>
     `${vault.profile} ${vault.vaultId.toLowerCase()} ${written(config).has(vault.name)}`;
   const known = new Set(before.vaults.map((vault) => key(vault, before)));
@@ -155,7 +190,7 @@ export async function checkVaults(before: AdapterConfig, after: AdapterConfig, a
 }
 
 function editable(config: AdapterConfig): object {
-  const agents = config.agents.map(({ id, name, main, also }) => ({ id, name, main, also }));
+  const agents = config.agents.map(({ id, name, main, also, later }) => ({ id, name, main, also, later }));
   return { revision: revisionOf(config), profile: config.profile, vaults: config.vaults, agents, newAgents: config.newAgents };
 }
 
