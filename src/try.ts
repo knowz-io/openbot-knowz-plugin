@@ -192,7 +192,8 @@ class Try {
     const { config, access } = this.#agent();
     const left: string[] = [];
     for (const id of this.#made) await this.#memory.forget(access, id).catch(() => left.push(id));
-    if (this.#made.size > left.length) this.#print(`Deleted the ${this.#made.size - left.length} memories of this try.`);
+    const gone = this.#made.size - left.length;
+    if (gone > 0) this.#print(gone === 1 ? "Deleted the memory of this try." : `Deleted the ${gone} memories of this try.`);
     if (left.length > 0) this.#print(`${left.length} memories of this try could not be deleted. Delete them in Knowz, in: ${config.vaults.map((vault) => vault.name).join(", ")}.`);
     if (this.#places.includes("api")) {
       this.#print("The sign-in is gone from this computer. In Knowz it stays in the list of your sign-ins until you revoke it there.");
