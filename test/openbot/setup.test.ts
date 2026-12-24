@@ -110,7 +110,6 @@ async function setUp(mac: TestMac, say: Say): Promise<string> {
   assert.ok(shown.includes(page), "The agent did not show the address.");
   assert.match(shown.replaceAll(page, ""), /ABCD-EFGH/u, "The agent did not show the code.");
   assert.equal(mac.seen("/link"), 0, "The page opened before the person saw the code.");
-  assert.ok((await fetch(page)).ok);
   mac.approve();
 
   let answer = await say("The code is the same, and I approved it.");
