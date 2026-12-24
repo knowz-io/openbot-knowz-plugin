@@ -36,7 +36,7 @@
     "test": "node --test \"test/*.test.ts\"",
     "test:live": "node --test --test-concurrency=4 \"test/live/*.test.ts\"",
     "routes": "ROUTE_RESULTS=1 node --test \"test/matrix-*.test.ts\"; node scripts/route-results.ts",
-    "test:openbot": "node --test \"test/openbot/*.test.ts\"",
+    "test:openbot": "node --test --test-concurrency=1 \"test/openbot/*.test.ts\"",
     "prepare": "npm run build",
     "check": "npm run typecheck && npm test"
   },

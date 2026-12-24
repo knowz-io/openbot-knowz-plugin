@@ -5,7 +5,7 @@
 | `npm run check` | The real adapter and command line, with a stand-in for the Knowz server that can fail in chosen ways | 20 s |
 | `npm run routes` | One list of tests for every way to a store, with stand-ins for the Knowz servers and real files on this computer. It writes [route-results.md](route-results.md) | 1 min |
 | `npm run test:live` | A real Knowz server | 1 min |
-| `npm run test:openbot` | OpenBot 0.94.0 in a container and the OpenBot app of this Mac (0.95.0), a real model, and a real Knowz server for the container | 15 min |
+| `npm run test:openbot` | OpenBot 0.94.0 in a container and the OpenBot app of this Mac (0.95.0), a real model, and a real Knowz server for the container | 20 min |
 
 The last two save made-up facts in new vaults. Use a test account, never your own. They delete no vaults.
 
