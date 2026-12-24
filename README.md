@@ -72,6 +72,8 @@ knowz-openbot vault set rulings --protect
 
 Agents can then read the vault, and no agent can save, change, move or delete anything in it. Agents that could write to it become read only. The protection also covers the vaults below it, except those that have their own entry here. It also holds when an agent has a vault above the protected one. Use it for rules, contracts and other notes that only people should change.
 
+Protection covers the memory tools. An agent that has a terminal can also run the `knowz` command with your sign-in, and Knowz then sees you. The plugin tells agents not to do that, but it cannot stop them. For a hard limit, sign in on this computer with a Knowz account that can only read the vault.
+
 ### Notes that people wrote
 
 A vault can also have long notes that did not come from OpenBot. A search shows the part of a long note that fits the question, and the agent can read the rest. It changes a note of more than 1,500 characters one part at a time, so the rest stays as it was. Such a note keeps its title and its processing in Knowz. Knowz keeps the older versions.

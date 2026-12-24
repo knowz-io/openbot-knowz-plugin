@@ -24,6 +24,6 @@ Report a problem in private to security@knowz.io. Do not open a public issue for
 
 ## What it cannot do
 
-- **It does not protect against programs that run as you.** An OpenBot agent with shell access can use your keychain, your files, your Knowz sign-ins and the `knowz-openbot` command, as you can. The separation between agents holds for the memory tools.
+- **It does not protect against programs that run as you.** An OpenBot agent with shell access can use your keychain, your files, your Knowz sign-ins and the `knowz-openbot` command, as you can. The separation between agents and the protection of a vault hold for the memory tools. In a test, an agent that was refused a change to a protected vault tried the `knowz` command next. The refusal now says not to do that, but only an account without the right to change the vault makes it certain.
 - **A Knowz sign-in can reach more than the vaults in the settings.** The adapter limits itself to those. For a harder limit, use a separate Knowz account for agents.
 - OpenBot keeps the agent keys in its own settings.

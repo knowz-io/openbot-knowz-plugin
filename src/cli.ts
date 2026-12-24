@@ -368,9 +368,12 @@ function usage(message: string): MemoryError {
   return new MemoryError("invalid", message);
 }
 
-/** Node.js does not end while macOS still shows its question, so a command that gave up ends here. */
+/**
+ * Node.js does not end while macOS still shows its question, and `process.exit` waits for it too.
+ * So a command that gave up ends itself with a signal. Its message is already written.
+ */
 const end = (): void => {
-  if (process.exitCode && keychainWaits()) process.exit();
+  if (process.exitCode && keychainWaits()) process.kill(process.pid, "SIGKILL");
 };
 
 main(process.argv.slice(2)).then(end, (error: unknown) => {

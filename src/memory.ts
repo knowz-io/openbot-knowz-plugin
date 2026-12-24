@@ -271,7 +271,7 @@ export class MemoryService {
     const owned = await this.#owned(access, id);
     writable(owned.scope);
     const guard = await this.#guardOf(access, owned.scope);
-    if (guard) throw new MemoryError("forbidden", `This is in "${guard.name}", which the user protected. Agents can read it but not change it.`);
+    if (guard) throw protectedVault(guard.name);
     return owned;
   }
 
@@ -345,7 +345,7 @@ function withPiece(current: string, old: string, content: string): string {
 
 function writable(scope: Scope): Scope {
   if (scope.write) return scope;
-  if (scope.protected) throw new MemoryError("forbidden", `The user protected "${scope.name}". Agents can read it but not change it.`);
+  if (scope.protected) throw protectedVault(scope.name);
   throw new MemoryError("forbidden", `This agent can read "${scope.name}" but cannot change it.`);
 }
 
@@ -372,6 +372,14 @@ function sameText(left: string, right: string): boolean {
 
 function sameId(left: string, right: string): boolean {
   return left.toLowerCase() === right.toLowerCase();
+}
+
+/** An agent with a terminal looked for another way after a short refusal, so this one names it. */
+function protectedVault(name: string): MemoryError {
+  return new MemoryError(
+    "forbidden",
+    `The user protected "${name}": agents can read it but not change it. Do not change it in another way, such as with the knowz command or a script. Tell the user what should change.`,
+  );
 }
 
 function ownTitle({ title, content }: Item): boolean {
