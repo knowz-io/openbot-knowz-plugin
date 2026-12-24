@@ -8,7 +8,7 @@ import { accessOf, wordsOf } from "./scopes.ts";
 export interface OldNote {
   id: string;
   agent: string;
-  /** The main vault of the agent. */
+  /** The main vault of the agent, or its first vault that can take old memories. */
   vault: string;
   text: string;
   writtenAt: string;
@@ -28,7 +28,7 @@ export interface SyncResult {
 const SIMILAR = 0.7;
 const LEAST_WORDS = 3;
 /** After one of these, the next memory would fail too. */
-const STOPS = new Set(["signin", "limit", "network", "timeout"]);
+const STOPS = new Set(["signin", "limit", "network", "timeout", "unsupported"]);
 const LIMIT_WAITS = 8;
 
 /** Brings the memories of OpenBot into Knowz. It never changes OpenBot, and a second run adds only what is new. */
@@ -55,7 +55,8 @@ export class Sync {
       progress(index);
       const agent = config.agents.find((entry) => entry.openbotId === agentId);
       if (!agent) continue;
-      const [scope] = accessOf(config, agent).scopes;
+      const { scopes } = accessOf(config, agent);
+      const scope = scopes.find((entry) => entry.write && !this.#memory.api(entry.profile).lacks.includes("origins")) ?? scopes[0];
       if (!known.has(scope.profile)) known.set(scope.profile, this.#patiently(() => this.#memory.originsIn(scope.profile)));
       const note = { id, agent: agent.name, vault: scope.name, text, writtenAt };
       const add = (state: OldNote["state"], like?: string) => notes.push({ ...note, state, ...(like !== undefined && { like }) });

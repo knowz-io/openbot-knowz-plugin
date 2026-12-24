@@ -22,6 +22,23 @@ export interface KnowzSignIn {
   key: string;
 }
 
+/** The way to the memories of an account: the Knowz API, the MCP server of Knowz, or a file on this computer. */
+export type Route = "api" | "mcp" | "local";
+
+/** A model server on this computer that turns text into numbers, for a search by meaning. */
+export interface Embeddings {
+  url: string;
+  model: string;
+}
+
+/** What the accounts file has for one account. It never has a secret. An entry without a route is one of the Knowz API. */
+export interface ProfileEntry {
+  route?: Route;
+  apiUrl?: string;
+  mcpUrl?: string;
+  embeddings?: Embeddings;
+}
+
 /** macOS can ask the user before it gives a key, and nobody may be there. So a read ends after a while. */
 let patienceMs = 20_000;
 let tell: ((line: string) => void) | null = null;
@@ -33,26 +50,56 @@ export function expectPerson(print: (line: string) => void): void {
 }
 
 export async function readSignIn(profile: string): Promise<KnowzSignIn> {
+  const { apiUrl } = entryOf(profile);
+  return { key: await readSecret(profile), apiUrl: checkedApiUrl(String(apiUrl)) };
+}
+
+/** The key of an account, or what its route keeps in place of one. */
+export async function readSecret(profile: string): Promise<string> {
   const directory = directoryOf(profile);
-  if (!directory) throw new MemoryError("signin", `This computer has no Knowz profile "${profile}". ${REPAIR}`);
-  const key = usesEncryptedFile(directory) ? readEncryptedFile(directory, profile) : await readFirst(servicesOf(directory), profile);
-  if (!key) throw new MemoryError("signin", `No Knowz sign-in is saved for the profile "${profile}". ${REPAIR}`);
-  return { apiUrl: checkedApiUrl(String(profilesIn(directory)[profile]?.apiUrl)), key };
+  if (!directory) throw noProfile(profile);
+  const secret = usesEncryptedFile(directory) ? readEncryptedFile(directory, profile) : await readFirst(servicesOf(directory), profile);
+  if (!secret) throw new MemoryError("signin", `No Knowz sign-in is saved for the profile "${profile}". ${REPAIR}`);
+  return secret;
+}
+
+export function entryOf(profile: string): ProfileEntry {
+  const directory = directoryOf(profile);
+  const entry = directory && profilesIn(directory)[profile];
+  if (!entry) throw noProfile(profile);
+  return entry;
+}
+
+/** An account that is not there counts as one of the Knowz API, and its first use says that it is missing. */
+export function routeOf(profile: string): Route {
+  // Only this program knows routes, so a word that the Knowz CLI may have there means nothing.
+  const route = directoryOf(profile) === ownAccountsDirectory() ? entryOf(profile).route : undefined;
+  return route ?? "api";
 }
 
 /** The Knowz server of a sign-in. This reads no key. */
-export function apiUrlOf(profile: string): string | undefined {
-  const directory = directoryOf(profile);
-  const apiUrl = directory && profilesIn(directory)[profile]?.apiUrl;
-  return typeof apiUrl === "string" ? checkedApiUrl(apiUrl) : undefined;
+export function serverOf(profile: string): string | undefined {
+  if (!directoryOf(profile)) return undefined;
+  const { apiUrl, mcpUrl } = entryOf(profile);
+  return mcpUrl ?? apiUrl;
 }
 
-/** Keeps a new sign-in of this program. */
-export async function saveSignIn(profile: string, { apiUrl, key }: KnowzSignIn): Promise<void> {
+const noProfile = (profile: string) => new MemoryError("signin", `This computer has no Knowz profile "${profile}". ${REPAIR}`);
+
+/** Keeps a new sign-in of this program for the Knowz API. */
+export const saveSignIn = (profile: string, { apiUrl, key }: KnowzSignIn): Promise<void> => saveAccount(profile, { apiUrl }, key);
+
+/** Keeps an account of this program, new or changed. An account without a secret has none in the keychain either. */
+export async function saveAccount(profile: string, entry: ProfileEntry, secret?: string): Promise<void> {
+  if (secret !== undefined) await saveSecret(profile, secret);
+  writeProfiles({ ...profilesIn(ownAccountsDirectory()), [profile]: entry });
+}
+
+export async function saveSecret(profile: string, secret: string): Promise<void> {
   const directory = ownAccountsDirectory();
   if (!usesEncryptedFile(directory)) {
     try {
-      await new (keyring().AsyncEntry)(OWN_SERVICE, itemName(OWN_SERVICE, profile)).setPassword(key);
+      await new (keyring().AsyncEntry)(OWN_SERVICE, itemName(OWN_SERVICE, profile)).setPassword(secret);
     } catch (error) {
       if (process.platform === "darwin") {
         throw new MemoryError("signin", "The keychain did not take the Knowz sign-in. Unlock it, then try again.", { cause: error });
@@ -60,15 +107,15 @@ export async function saveSignIn(profile: string, { apiUrl, key }: KnowzSignIn):
       writePrivateFile(join(directory, "credential-backend"), ENCRYPTED_FILE);
     }
   }
-  if (usesEncryptedFile(directory)) writeEncryptedFile(directory, { ...openEncryptedFile(directory), [profile]: key });
-  writeProfiles({ ...profilesIn(directory), [profile]: { apiUrl } });
+  if (usesEncryptedFile(directory)) writeEncryptedFile(directory, { ...openEncryptedFile(directory), [profile]: secret });
 }
 
-/** Removes a sign-in of this program from the computer. The key works until somebody revokes it in Knowz. */
+/** Removes an account of this program from the computer. A key works until somebody revokes it in Knowz, and a file with memories stays. */
 export function forgetSignIn(profile: string): void {
   const directory = ownAccountsDirectory();
   const { [profile]: found, ...rest } = profilesIn(directory);
   if (!found) throw new MemoryError("invalid", `"${profile}" is not a sign-in that knowz-openbot made.`);
+  if (found.route === "local") return writeProfiles(rest);
   if (usesEncryptedFile(directory)) {
     const { [profile]: _key, ...keys } = openEncryptedFile(directory);
     writeEncryptedFile(directory, keys);
@@ -103,6 +150,7 @@ export function profiles(): Profile[] {
 export function isSignedIn(profile: string): boolean {
   const directory = directoryOf(profile);
   if (!directory) return false;
+  if (routeOf(profile) === "local") return true;
   if (usesEncryptedFile(directory)) return readEncryptedFile(directory, profile) !== null;
   return servicesOf(directory).some((service) =>
     process.platform === "darwin"
@@ -127,10 +175,10 @@ function itemName(service: string, profile: string): string {
   return `${profile} ${createHash("sha256").update(directory).digest("hex").slice(0, 8)}`;
 }
 
-function profilesIn(directory: string): Record<string, { apiUrl?: unknown } | undefined> {
+function profilesIn(directory: string): Record<string, ProfileEntry | undefined> {
   const path = join(directory, "config.json");
   if (!existsSync(path)) return {};
-  return (parseJson(readFileSync(path, "utf8")) as { profiles?: Record<string, { apiUrl?: unknown }> } | null)?.profiles ?? {};
+  return (parseJson(readFileSync(path, "utf8")) as { profiles?: Record<string, ProfileEntry> } | null)?.profiles ?? {};
 }
 
 /** Plain http would send the key in clear text, so only a server on this computer may use it. */

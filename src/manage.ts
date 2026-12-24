@@ -13,17 +13,15 @@ import {
   type VaultConfig,
 } from "./config.ts";
 import { type Admission, connectAgents, disconnectAgents, type OldMemory, oldMemories, type OpenBotAgent } from "./connect.ts";
-import { readSignIn } from "./credentials.ts";
 import { adapterState } from "./doctor.ts";
 import { MemoryError } from "./errors.ts";
-import { KnowzApi } from "./knowz-api.ts";
 import { OpenBotApp, openOpenBot, quitOpenBot, requireOpenBot } from "./openbot-app.ts";
+import { type MemoryStore, storeFor } from "./store.ts";
 
 /** What the commands and the guided setup share. */
 
 export type Print = (line: string) => void;
 
-export const apiFor = (profile: string): KnowzApi => new KnowzApi({ signIn: () => readSignIn(profile) });
 export const addressOf = (config: AdapterConfig): string => `http://127.0.0.1:${config.port}`;
 
 export interface NewVault {
@@ -42,7 +40,7 @@ export interface NewVault {
 
 /** Puts a Knowz vault in the list of `config`, which the caller saves. */
 export async function addVault(config: AdapterConfig, wanted: NewVault, print: Print): Promise<VaultConfig> {
-  const api = apiFor(wanted.profile);
+  const api = storeFor(wanted.profile);
   let vault = wanted.vaultId ? await api.getVault(wanted.vaultId) : null;
   if (!vault) {
     const title = wanted.title ?? "";
@@ -76,24 +74,24 @@ export async function renewAccount(old: string | undefined, signIn: (old: string
   const before = loadConfig();
   const next = (name: string) => (name === wanted ? profile : name);
   const after = { ...before, profile: next(before.profile), vaults: before.vaults.map((vault) => ({ ...vault, profile: next(vault.profile) })) };
-  await checkVaults(before, after, apiFor);
+  await checkVaults(before, after, storeFor);
   saveConfig(after);
   return profile;
 }
 
 /** Asks Knowz about a new account, and about each vault that is new or that an agent can write to for the first time. */
-export async function checkVaults(before: AdapterConfig, after: AdapterConfig, apiFor: (profile: string) => KnowzApi): Promise<void> {
+export async function checkVaults(before: AdapterConfig, after: AdapterConfig, storeFor: (profile: string) => MemoryStore): Promise<void> {
   const written = (config: AdapterConfig) =>
     new Set([...config.agents, config.newAgents].flatMap((agent) => [agent.main, ...agent.also.filter((entry) => entry.write).map((entry) => entry.vault)]));
   const key = (vault: AdapterConfig["vaults"][number], config: AdapterConfig) =>
     `${vault.profile} ${vault.vaultId.toLowerCase()} ${written(config).has(vault.name)}`;
   const known = new Set(before.vaults.map((vault) => key(vault, before)));
-  if (after.profile !== before.profile) await apiFor(after.profile).account();
+  if (after.profile !== before.profile) await storeFor(after.profile).account();
   await Promise.all(
     after.vaults
       .filter((vault) => !known.has(key(vault, after)))
       .map(async (vault) => {
-        const { name, canRead, canWrite } = await apiFor(vault.profile).getVault(vault.vaultId);
+        const { name, canRead, canWrite } = await storeFor(vault.profile).getVault(vault.vaultId);
         const missing = !canRead ? "read" : written(after).has(vault.name) && !canWrite ? "write to" : null;
         if (missing) throw new MemoryError("forbidden", `The Knowz sign-in cannot ${missing} the vault "${name}".`);
       }),
@@ -115,7 +113,7 @@ export function agentNamed(config: AdapterConfig, name: string): AgentConfig {
 /** A vault that no other agent uses. One from an earlier setup is used again, with its memories. */
 export async function privateVault(config: AdapterConfig, agent: string, print: Print): Promise<string> {
   const inUse = new Set(config.agents.flatMap((entry) => [entry.main, ...entry.also.map(({ vault }) => vault)]));
-  const all = await apiFor(config.profile).listVaults();
+  const all = await storeFor(config.profile).listVaults();
   for (let count = 1; ; count += 1) {
     const title = `OpenBot memory: ${agent}${count > 1 ? ` ${count}` : ""}`;
     const old = all.find((vault) => vault.name.toLowerCase() === title.toLowerCase());

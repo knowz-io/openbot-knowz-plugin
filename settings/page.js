@@ -170,6 +170,9 @@ function laterRow({ profile, label }) {
     }));
 }
 
+/** What agents cannot do in the vaults of an account, by the way in which it is connected. */
+const LACKS = { meaning: "Search is by words only", forget: "Agents cannot forget a memory here", origins: "Old memories of OpenBot cannot go here" };
+
 function accountRows(account) {
   const words = view.query.toLowerCase().split(/\s+/).filter(Boolean);
   const used = (id) => rules.lineOf(draft, id) || rules.everyone(draft).some((access) => rules.levelOf(draft, access, id).level !== "none");
@@ -181,7 +184,7 @@ function accountRows(account) {
   if (rows.length === 0 && words.length > 0) return null;
   return make("tbody", {},
     make("tr", { className: "group" },
-      make("th", { scope: "colgroup" }, account.label, make("span", { className: "quiet" }, account.problem ?? count(all.length, "vault"))),
+      make("th", { scope: "colgroup" }, account.label, make("span", { className: "quiet" }, account.problem ?? [count(all.length, "vault"), ...account.lacks.map((ability) => LACKS[ability])].join(". "))),
       ...columns().map((access) => make("td", { className: access.id ? "" : "coming" }))),
     ...rows.map(vaultRow),
     words.length === 0 ? laterRow(account) : null);
@@ -372,7 +375,8 @@ function oldList(notes) {
   const open = notes.filter((note) => note.state !== "there");
   const groups = [...new Set(open.map((note) => note.agent))].map((name) => {
     const agent = saved.agents.find((entry) => entry.name === name);
-    const vaults = agent ? [agent.main, ...agent.also.filter((entry) => entry.write).map((entry) => entry.vault)] : [];
+    const takesOld = (name) => !rules.accountOf(saved, saved.vaults.find((line) => line.name === name)?.profile)?.lacks.includes("origins");
+    const vaults = agent ? [agent.main, ...agent.also.filter((entry) => entry.write).map((entry) => entry.vault)].filter(takesOld) : [];
     const target = make("select", { className: "box", "aria-label": `Vault for the memories of ${name}`, data: { key: `target ${name}` } }, ...vaults.map((vault) => make("option", { value: vault, textContent: vault, selected: vault === view.vaults.get(name) })));
     target.onchange = () => view.vaults.set(name, target.value);
     return make("div", { className: "from" }, make("div", { className: "row" }, make("h3", {}, name), "to the vault", target), make("ul", { className: "memories" }, ...open.filter((note) => note.agent === name).map(oldNote)));
@@ -429,20 +433,20 @@ const renderOld = () => keepPlace(() => $("old")?.replaceWith(oldMemories()));
 /** The sign-in in the browser that runs now, or how the last one failed. */
 let signIn = null;
 
-async function beginSignIn(renew) {
+async function beginSignIn(wanted, renew) {
   const show = (next) => {
     signIn = next;
     keepPlace(() => $("sign-in").replaceWith(signInPanel()));
   };
   try {
     show({ state: "asking" });
-    show(await call("POST", "sign-in", renew === undefined ? {} : { renew }));
-    const { code } = signIn;
+    show(await call("POST", "sign-in", wanted));
+    const { code, page } = signIn;
     while (signIn.state === "waiting") {
-      await new Promise((resolve) => setTimeout(resolve, 2_000));
+      await new Promise((resolve) => setTimeout(resolve, page ? 2_000 : 200));
       const now = await call("GET", "sign-in");
       // Another window began a newer one.
-      if (now.code !== code) return show(null);
+      if (now.code !== code || now.page !== page) return show(null);
       if (now.state !== "waiting") show(now);
     }
     if (signIn.state === "failed") return;
@@ -458,18 +462,26 @@ async function beginSignIn(renew) {
 
 function signInPanel() {
   const panel = (...content) => make("div", { id: "sign-in", role: "status" }, ...content);
-  const begin = button("Sign in to one more account", () => void beginSignIn());
+  const begin = button("Add an account", () => {
+    const choices = Object.entries(draft.routes).map(([route, { name, about }], index) => make("label", { className: "check" },
+      make("input", { type: "radio", name: "route", value: route, checked: index === 0 }), make("div", {}, make("strong", {}, name), quiet(about))));
+    openDialog("Add an account", [make("p", {}, "Where should the memories of this account be? An agent can use vaults of several accounts, and move a memory from one to another."), ...choices], "Go on", async () => {
+      void beginSignIn({ route: document.querySelector("[name=route]:checked").value });
+    });
+  });
   if (!signIn) return panel(begin);
   if (signIn.state === "failed") return panel(make("p", { className: "problem" }, signIn.error), begin);
-  if (signIn.state === "asking") return panel(quiet("Asking Knowz for a sign-in."));
-  return panel(
-    make("p", {}, make("a", { href: signIn.page, target: "_blank", rel: "noopener" }, "Approve the sign-in at Knowz"), " in a new tab. It shows the code ", make("strong", {}, signIn.code), "."),
-    quiet("The Knowz page says \"Knowz CLI\", because Knowz uses the same sign-in for both. You can limit the sign-in to some vaults there. This page goes on by itself."));
+  if (!signIn.page) return panel(quiet("One moment."));
+  const link = make("a", { href: signIn.page, target: "_blank", rel: "noopener" }, "Approve the sign-in at Knowz");
+  return panel(...(signIn.code
+    ? [make("p", {}, link, " in a new tab. It shows the code ", make("strong", {}, signIn.code), "."),
+      quiet("The Knowz page says \"Knowz CLI\", because Knowz uses the same sign-in for both. You can limit the sign-in to some vaults there. This page goes on by itself.")]
+    : [make("p", {}, link, " in a new tab. This page goes on by itself.")]));
 }
 
 /** A new sign-in changes the settings, and the page then loads them again. */
 function renewButton(profile) {
-  const again = button("Sign in again", () => void beginSignIn(profile));
+  const again = button("Sign in again", () => void beginSignIn({ renew: profile }, profile));
   again.disabled = isChanged();
   if (again.disabled) again.title = "Save or discard your changes first.";
   return again;

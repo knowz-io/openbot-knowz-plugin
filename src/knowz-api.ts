@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import type { KnowzSignIn } from "./credentials.ts";
 import { MemoryError } from "./errors.ts";
+import type { MemoryStore } from "./store.ts";
 
 export interface Vault {
   id: string;
@@ -79,7 +80,9 @@ interface Reply {
 }
 
 /** The part of the Knowz REST API that memory needs. It follows no redirect, so the key goes to one host only. */
-export class KnowzApi {
+export class KnowzApi implements MemoryStore {
+  readonly route = "api";
+  readonly lacks = [];
   readonly #options: KnowzApiOptions;
   #signIn: KnowzSignIn | null = null;
   #semanticRoute: "search" | "query" = "search";

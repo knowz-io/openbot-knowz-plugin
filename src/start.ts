@@ -8,10 +8,11 @@ import { accountNamed, addAccount, listAccounts, openAccount, type SavedAccount 
 import { configExists, loadConfig, newConfig, profilesOf, saveConfig } from "./config.ts";
 import { adapterState, runDoctor } from "./doctor.ts";
 import { MemoryError } from "./errors.ts";
-import { addressOf, addVault, apiFor, connect, type Print } from "./manage.ts";
+import { addressOf, addVault, connect, type Print } from "./manage.ts";
 import { OpenBotBusy, requireOpenBot } from "./openbot-app.ts";
 import { installService } from "./service.ts";
 import { installSkills } from "./skills.ts";
+import { storeFor } from "./store.ts";
 
 export interface StartOptions {
   account?: string;
@@ -53,7 +54,7 @@ export async function start(options: StartOptions, print: Print): Promise<boolea
         plan.push("Each agent gets its own new Knowz vault");
       } else {
         const listed = config.vaults.find((vault) => vault.vaultId.toLowerCase() === vaultId.toLowerCase());
-        const title = listed?.name ?? (vaultId === "" ? `new vault "${SHARED_TITLE}"` : `vault "${(await apiFor(config.profile).getVault(vaultId)).name}"`);
+        const title = listed?.name ?? (vaultId === "" ? `new vault "${SHARED_TITLE}"` : `vault "${(await storeFor(config.profile).getVault(vaultId)).name}"`);
         plan.push(`Agents without a vault use one Knowz memory together: ${title}`);
         makeVault = async () => {
           const wanted = { profile: config.profile, vaultId, title: SHARED_TITLE, description: "Memory that OpenBot agents use together." };
@@ -131,7 +132,7 @@ async function chooseVault(profile: string, questions: Questions | null): Promis
   ];
   const kind = await questions.choose("How should your agents remember? You can change this for each agent later.", kinds);
   if (kind === 1) return null;
-  const vaults = await apiFor(profile).listVaults();
+  const vaults = await storeFor(profile).listVaults();
   if (kind === 0) {
     const old = vaults.find((vault) => vault.name.toLowerCase() === SHARED_TITLE.toLowerCase());
     if (!old) return "";

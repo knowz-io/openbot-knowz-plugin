@@ -18,10 +18,10 @@ import {
   shortenLog,
   VaultName,
 } from "./config.ts";
-import { apiUrlOf, expectPerson, forgetSignIn, keychainWaits, profiles } from "./credentials.ts";
+import { type Embeddings, entryOf, expectPerson, forgetSignIn, keychainWaits, profiles, type Route, routeOf, saveAccount, serverOf } from "./credentials.ts";
 import { adapterState, runDoctor } from "./doctor.ts";
 import { MemoryError, toMemoryError } from "./errors.ts";
-import { addressOf, addVault, agentNamed, apiFor, checkVaults, connect, disconnect, firstAccess, readOldMemories, renewAccount, vaultNamed } from "./manage.ts";
+import { addressOf, addVault, agentNamed, checkVaults, connect, disconnect, firstAccess, readOldMemories, renewAccount, vaultNamed } from "./manage.ts";
 import { MemoryService } from "./memory.ts";
 import { addNewVaults } from "./new-vaults.ts";
 import { openBotInstalled } from "./openbot-app.ts";
@@ -32,6 +32,8 @@ import { openInBrowser } from "./sign-in.ts";
 import { newSettingsLink } from "./settings.ts";
 import { installSkills, removeSkills, setupGuide } from "./skills.ts";
 import { continueInstalled, Questions, start } from "./start.ts";
+import { ROUTE_TEXT, ROUTES, storeFor } from "./store.ts";
+import { checkEmbeddings, localFile } from "./store-local.ts";
 import { type OldNote, Sync } from "./sync.ts";
 import { VERSION } from "./tools.ts";
 
@@ -49,7 +51,10 @@ const USAGE = `knowz-openbot ${VERSION}: Knowz as the memory of OpenBot agents
   show                                   Show agents, vaults and rules
   accounts                               Show the Knowz accounts on this computer
   account add [--api-url <address>]      Sign in to one more account, in the browser
+              [--route api|mcp|local]    Knowz by its API, by MCP, or a file on this computer without an account
   account renew [<account>]              Sign in again when a sign-in ended, and keep its vaults
+  account set <account>                  Search a local account by meaning, with a model server on this computer:
+              --embeddings <address> --model <name>    Without them, it searches by words
   account remove <account>               Remove a sign-in that this program made
   vaults [--account <account>]           Show the Knowz vaults that an agent could use
 
@@ -100,6 +105,10 @@ async function main(argv: string[]): Promise<void> {
       "allow-host": { type: "string", multiple: true },
       yes: { type: "boolean", short: "y", default: false },
       "api-url": { type: "string" },
+      "mcp-url": { type: "string" },
+      route: { type: "string" },
+      embeddings: { type: "string" },
+      model: { type: "string" },
       create: { type: "string" },
       save: { type: "string" },
       search: { type: "string" },
@@ -130,7 +139,7 @@ async function main(argv: string[]): Promise<void> {
 
   const route = grouped ? `${command} ${rest[0]}` : command;
   // A word too many is a mistake, and a success message would hide it.
-  const words = route === "agent set" ? rest.length : command === "agent" || command === "vault" || route === "account renew" || route === "account remove" ? 2 : grouped || command === "new-agents" ? 1 : 0;
+  const words = route === "agent set" ? rest.length : command === "agent" || command === "vault" || ["account renew", "account remove", "account set"].includes(route) ? 2 : grouped || command === "new-agents" ? 1 : 0;
   if (rest.length > words) throw usage(`"${rest[words]}" does not belong there. A name with a space needs quotes. See: knowz-openbot --help`);
 
   if (command !== "serve") expectPerson((line) => process.stderr.write(`${line}\n`));
@@ -162,27 +171,51 @@ async function main(argv: string[]): Promise<void> {
       return;
     }
     case "account add": {
-      const profile = await addAccount(print, values["api-url"] ?? (configExists() ? apiUrlOf(loadConfig().profile) : undefined));
-      const [{ label }, vaults] = await Promise.all([openAccount(profile), apiFor(profile).listVaults()]);
+      const route = await chosenRoute(values);
+      const main = configExists() ? loadConfig().profile : undefined;
+      // A second account is most often on the same server.
+      const usual = main !== undefined && routeOf(main) === route ? serverOf(main) : undefined;
+      const embeddings = embeddingsIn(values);
+      if (embeddings) await checkEmbeddings(embeddings);
+      const profile = await addAccount(print, route, { url: values[route === "mcp" ? "mcp-url" : "api-url"] ?? usual, ...(embeddings && { embeddings }) });
+      if (route === "local") {
+        print(`Added the account "${profile}": memories in a file on this computer, ${localFile(profile)}`);
+        return print(`Nobody makes a backup of it. Make a vault in it with: knowz-openbot vault add <name> --account ${profile} --create "<title>" --save "<rule>"`);
+      }
+      const [{ label }, vaults] = await Promise.all([openAccount(profile), storeFor(profile).listVaults()]);
       print(`Added the account "${profile}": ${label}. It can open ${vaults.length === 1 ? "one vault" : `${vaults.length} vaults`}. Use it with --account ${profile}, or on the settings page.`);
       if (vaults.length === 0) print("If the account has vaults, the sign-in was limited to none of them. Then run account add again, and choose the vaults on the Knowz page.");
       return;
     }
     case "account renew": {
-      const profile = await renewAccount(rest[1], (old) => addAccount(print, values["api-url"] ?? apiUrlOf(old)));
+      const profile = await renewAccount(rest[1], (old) => {
+        if (routeOf(old) === "local") throw usage(`"${old}" is a file on this computer. It has no sign-in that can end.`);
+        return addAccount(print, routeOf(old), { url: values["api-url"] ?? values["mcp-url"] ?? serverOf(old) });
+      });
       return print(`Signed in again. The vaults use the account "${profile}" now, and no restart is needed.`);
+    }
+    case "account set": {
+      const wanted = required(rest[1], "account set <account> --embeddings <address> --model <name>");
+      if (!profiles().some((profile) => profile.name === wanted) || routeOf(wanted) !== "local") throw usage(`"${wanted}" is not an account on this computer. A Knowz account searches by meaning by itself.`);
+      const embeddings = embeddingsIn(values);
+      if (embeddings) await checkEmbeddings(embeddings);
+      const { embeddings: _old, ...entry } = entryOf(wanted);
+      await saveAccount(wanted, { ...entry, ...(embeddings && { embeddings }) });
+      return print(embeddings ? `"${wanted}" searches by meaning now, with ${embeddings.model}.` : `"${wanted}" searches by words now.`);
     }
     case "account remove": {
       const wanted = required(rest[1], "account remove <account>");
       const used = configExists() ? profilesOf(loadConfig()) : [];
       if (used.includes(wanted)) throw usage(`The settings use the account "${wanted}". Remove its vaults first, or run: knowz-openbot account renew ${wanted}`);
+      const file = profiles().some(({ name }) => name === wanted) && routeOf(wanted) === "local" ? localFile(wanted) : null;
       forgetSignIn(wanted);
+      if (file) return print(`Removed the account "${wanted}". Its memories stay in ${file}`);
       return print(`Removed the sign-in "${wanted}" from this computer. ${REVOKE}`);
     }
     case "vaults": {
       const known = await listAccounts(configExists() ? profilesOf(loadConfig()) : []);
       const wanted = values.account ? [await openAccount(accountNamed(known, values.account))] : known.accounts;
-      const lists = await Promise.all(wanted.map(async ({ profile, label }) => ({ profile, label, vaults: await apiFor(profile).listVaults() })));
+      const lists = await Promise.all(wanted.map(async ({ profile, label }) => ({ profile, label, vaults: await storeFor(profile).listVaults() })));
       if (values.json) return print(JSON.stringify(lists.map(({ profile, vaults }) => ({ account: profile, vaults })), null, 2));
       for (const { profile, label, vaults } of lists) {
         print(`${label}, --account ${profile}`);
@@ -237,7 +270,7 @@ async function main(argv: string[]): Promise<void> {
         if (wanted.drop.includes(main)) throw usage(`"${main}" is the main vault of "${agent.name}". Choose another one with --main.`);
         Object.assign(agent, changedAccess(agent, wanted, main));
       }
-      await checkVaults(before, config, apiFor);
+      await checkVaults(before, config, storeFor);
       saveConfig(config);
       return agents.forEach(showAgent);
     }
@@ -274,7 +307,7 @@ async function main(argv: string[]): Promise<void> {
       if (name && name !== "private") values.main = name;
       const wanted = await accessOf(config, values);
       config.newAgents = changedAccess(config.newAgents, wanted, name === "private" ? null : (wanted.main ?? config.newAgents.main));
-      await checkVaults(before, config, apiFor);
+      await checkVaults(before, config, storeFor);
       saveConfig(config);
       return showAgent({ ...config.newAgents, name: "New agents", main: config.newAgents.main ?? "a new vault for each" });
     }
@@ -308,14 +341,17 @@ async function main(argv: string[]): Promise<void> {
       uninstallService();
       removeSkills();
       const { vaults, agents } = configExists() ? loadConfig() : { vaults: [], agents: [] };
-      const own = profiles().filter((profile) => profile.own);
+      const files = profiles().filter(({ name }) => routeOf(name) === "local").map(({ name }) => localFile(name));
+      const own = profiles().filter(({ name, own }) => own && routeOf(name) !== "local");
+      const onServer = vaults.filter(({ profile }) => routeOf(profile) !== "local");
       for (const profile of own) forgetSignIn(profile.name);
       removeAdapterFiles();
       print("Removed the service, the skills, the settings and all agent keys. The sign-ins of your other Knowz programs were not changed.");
       if (own.length > 0) print(`Removed the Knowz sign-ins of this program: ${own.map((profile) => profile.name).join(", ")}. ${REVOKE}`);
       const connected = agents.filter((agent) => agent.openbotId !== null).map((agent) => agent.name);
       if (connected.length > 0) print(`OpenBot still sends the memory of these agents here: ${connected.join(", ")}. In OpenBot, choose another memory in the settings of each one.`);
-      for (const { name: vault, vaultId } of vaults) print(`The memories of "${vault}" stay in the Knowz vault ${vaultId}.`);
+      for (const { name: vault, vaultId } of onServer) print(`The memories of "${vault}" stay in the Knowz vault ${vaultId}.`);
+      for (const file of files) print(`The memories on this computer stay in ${file}. Delete the file yourself if you do not want them any more.`);
       return;
     }
     default:
@@ -401,7 +437,7 @@ async function syncMemories({ yes, similar, json }: { yes: boolean; similar: boo
   try {
     if (questions && !(await questions.yes("OpenBot closes and opens again, because only its own window can read its memories. Continue?"))) return;
     const old = await readOldMemories();
-    const sync = new Sync(new MemoryService(apiFor));
+    const sync = new Sync(new MemoryService(storeFor));
     const every = (doing: string, total: number) => (done: number) => void (done > 0 && done % 10 === 0 && say(`${doing} ${done} of ${total}`));
     if (old.length > 0) say(`OpenBot is open again. Looking in Knowz for ${old.length} memories.`);
     const notes = await sync.preview(loadConfig(), old, every("Looked for", old.length));
@@ -434,6 +470,31 @@ function printNotes(notes: OldNote[], similar: boolean): void {
   for (const { agent, text, like } of alike) print(`  ${agent}: ${oneLine(text)}\n    is like: ${oneLine(like ?? "")}`);
 }
 
+/** A person in a terminal is asked. A script or an AI agent that says nothing gets the usual route. */
+async function chosenRoute(values: { route?: string; "api-url"?: string; "mcp-url"?: string; embeddings?: string }): Promise<Route> {
+  const names = Object.keys(ROUTES) as Route[];
+  if (values.route !== undefined) {
+    const route = names.find((name) => name === values.route);
+    if (!route) throw usage(`--route is one of: ${names.join(", ")}`);
+    return route;
+  }
+  if (values["mcp-url"] !== undefined) return "mcp";
+  if (values.embeddings !== undefined) return "local";
+  if (values["api-url"] !== undefined || !process.stdin.isTTY) return "api";
+  const questions = new Questions();
+  try {
+    return names[await questions.choose("Where should the memories of this account be?", names.map((name) => `${ROUTE_TEXT[name].name}. ${ROUTE_TEXT[name].about}`))]!;
+  } finally {
+    questions.close();
+  }
+}
+
+function embeddingsIn({ embeddings: url, model }: { embeddings?: string; model?: string }): Embeddings | undefined {
+  if (url === undefined && model === undefined) return undefined;
+  if (!url || !model) throw usage("--embeddings <address> and --model <name> go together.");
+  return { url, model };
+}
+
 function renameVault(config: AdapterConfig, from: string, to: string): void {
   const renamed = (name: string) => (name === from ? to : name);
   for (const vault of config.vaults) vault.name = renamed(vault.name);
@@ -446,7 +507,7 @@ async function serve(): Promise<void> {
   const readConfig = configReader();
   const config = readConfig();
   shortenLog();
-  const memory = new MemoryService(apiFor);
+  const memory = new MemoryService(storeFor);
   const log = (line: string) => print(`${new Date().toISOString()} ${line}`);
   const mac = process.platform === "darwin" ? { openLink: (link: string) => void openInBrowser(link) } : {};
   const work = openBotInstalled() ? { work: new OpenBotWork({ connect, readOldMemories }, memory) } : {};

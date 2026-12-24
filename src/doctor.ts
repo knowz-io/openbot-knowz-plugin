@@ -2,12 +2,12 @@ import { randomBytes } from "node:crypto";
 import { statSync } from "node:fs";
 import { join } from "node:path";
 import { type AdapterConfig, loadConfig, profilesOf } from "./config.ts";
-import { readSignIn } from "./credentials.ts";
+import { serverOf } from "./credentials.ts";
 import { MemoryError, toMemoryError } from "./errors.ts";
 import { adapterDirectory } from "./files.ts";
-import { KnowzApi } from "./knowz-api.ts";
 import { MemoryService } from "./memory.ts";
 import { type Access, accessOf } from "./scopes.ts";
+import { storeFor } from "./store.ts";
 import { SERVER_NAME, VERSION } from "./tools.ts";
 
 export interface DoctorOptions {
@@ -43,12 +43,14 @@ export async function runDoctor(options: DoctorOptions): Promise<boolean> {
 
   await check("adapter", async () => ({ value: true, detail: await adapterState(config) }));
 
-  const memory = new MemoryService((profile) => new KnowzApi({ signIn: () => readSignIn(profile) }));
+  const memory = new MemoryService(storeFor);
   const signIns = await Promise.all(
     profilesOf(config).map((profile) =>
       check(`sign-in ${profile}`, async () => {
-        const { workspace, email } = await memory.api(profile).account();
-        return { value: true, detail: `${(await readSignIn(profile)).apiUrl} accepts it for ${email || workspace}` };
+        const store = memory.api(profile);
+        const { workspace, email } = await store.account();
+        if (store.route === "local") return { value: true, detail: "a file on this computer, without an account" };
+        return { value: true, detail: `${serverOf(profile)} accepts it for ${email || workspace}${store.route === "mcp" ? ", by MCP" : ""}` };
       }),
     ),
   );
@@ -71,6 +73,10 @@ export async function runDoctor(options: DoctorOptions): Promise<boolean> {
     });
     if (usable && !options.readOnly && !tested.has(agent.main)) {
       tested.add(agent.main);
+      if (memory.api(access.scopes[0].profile).lacks.includes("forget")) {
+        options.print(`skip  save and recall as ${agent.name}: the test memory could not be deleted in a vault that is connected by MCP`);
+        continue;
+      }
       await check(`save and recall as ${agent.name}`, () => saveAndRecall(memory, config, access));
     }
   }
@@ -98,13 +104,14 @@ async function saveAndRecall(
   const code = randomBytes(4).toString("hex");
   const started = performance.now();
   const saved = await memory.save(config, access, `Knowz doctor test ${code}: the harbor ferry leaves at a quarter past nine.`);
+  const byWords = memory.api(access.scopes[0].profile).lacks.includes("meaning");
   try {
     // The question shares no key word with the memory, so only a search by meaning can find it.
     for (let attempt = 0; attempt < 15; attempt += 1) {
-      const result = await memory.recall(config, access, "When does the boat depart?", { vaults: [access.agent.main] });
+      const result = await memory.recall(config, access, byWords ? "When does the ferry leave?" : "When does the boat depart?", { vaults: [access.agent.main] });
       if (result.complete && result.memories.some((entry) => entry.id === saved.memory.id)) {
         const seconds = ((performance.now() - started) / 1_000).toFixed(1);
-        return { value: true, detail: `saved, found by meaning and deleted again in ${seconds} s` };
+        return { value: true, detail: `saved, found by ${byWords ? "words" : "meaning"} and deleted again in ${seconds} s` };
       }
       await new Promise((resolve) => setTimeout(resolve, 1_000));
     }

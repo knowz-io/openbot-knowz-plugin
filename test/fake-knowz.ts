@@ -47,6 +47,8 @@ export class FakeKnowz {
   vectorSearch = true;
   /** True imitates a sign-in that is limited to some vaults: only some addresses know it, and the others answer as for an ended one. */
   vaultLimitedKey = false;
+  /** A second key that reaches only these vaults. */
+  limited: { key: string; vaults: string[] } | null = null;
   /** True imitates a server that keeps only the start of a text. */
   cutsText = false;
   /** The sign-in in the browser: the person did nothing yet, refused it, or approved it and got this key. */
@@ -135,7 +137,7 @@ export class FakeKnowz {
     const ok = (data: unknown) => ({ status: 200, body: { success: true, data } });
     const fail = (status: number) => ({ status, body: { success: false, errors: ["secret internal detail"] } });
     const path = url.pathname;
-    if (path === "/api/v1/auth/validate-key") return body.apiKey === this.key ? ok({ isValid: true, ...this.account }) : fail(400);
+    if (path === "/api/v1/auth/validate-key") return [this.key, this.limited?.key].includes(body.apiKey) ? ok({ isValid: true, ...this.account }) : fail(400);
     if (path === "/api/v1/auth/device/code") {
       if (body.scope !== "cli" || !body.installationName) return { status: 400, body: { error: "invalid_request" } };
       const page = `${this.address()}/link`;
@@ -147,7 +149,10 @@ export class FakeKnowz {
       if (this.signIn.answer === "denied") return { status: 400, body: { error: "access_denied" } };
       return { status: 200, body: { credential: this.signIn.key, credentialIssued: true, account: { displayName: "Test workspace" } } };
     }
-    if (key !== this.key) return fail(401);
+    const limited = this.limited?.key === key ? this.limited : null;
+    if (key !== this.key && !limited) return fail(401);
+    if (limited && path === "/api/v1/vaults" && method === "POST") return fail(401);
+    if (limited && body?.vaultId && !limited?.vaults.includes(body.vaultId)) return fail(403);
     const id = /^\/api\/v1\/knowledge\/([0-9a-f-]{36})$/u.exec(path)?.[1];
 
     if (path === "/api/v1/vaults" && method === "GET") return ok([...this.vaults.values()].map((vault) => ({ ...vault, knowledgeCount: this.textsIn(vault.id).length })));

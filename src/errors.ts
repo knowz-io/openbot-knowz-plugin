@@ -11,6 +11,8 @@ export type FailureKind =
   | "timeout"
   /** Knowz accepted a save, and then nobody could read it back. */
   | "unconfirmed"
+  /** The place of this vault cannot do it at all, so another attempt does not help. */
+  | "unsupported"
   | "server";
 
 export class MemoryError extends Error {

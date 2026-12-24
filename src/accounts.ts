@@ -1,7 +1,8 @@
-import { isSignedIn, profiles, readSignIn } from "./credentials.ts";
+import { isSignedIn, profiles, type Route, routeOf } from "./credentials.ts";
 import { MemoryError, toMemoryError } from "./errors.ts";
-import { type Account, KnowzApi } from "./knowz-api.ts";
-import { beginSignIn, openInBrowser } from "./sign-in.ts";
+import type { Account } from "./knowz-api.ts";
+import { openInBrowser } from "./sign-in.ts";
+import { type Ability, type BeginOptions, ROUTES, storeFor } from "./store.ts";
 
 /** A server that does not answer must not hold up the list of the others. */
 const TIMEOUT_MS = 6_000;
@@ -11,6 +12,9 @@ export interface SavedAccount extends Account {
   /** The name of the sign-in. */
   profile: string;
   label: string;
+  route: Route;
+  /** What agents cannot do in the vaults of this account. */
+  lacks: readonly Ability[];
 }
 
 export interface Accounts {
@@ -50,8 +54,10 @@ export async function listAccounts(inUse: string[]): Promise<Accounts> {
 
 /** Reads the key of one sign-in, and asks Knowz whose it is. */
 export async function openAccount(profile: string): Promise<SavedAccount> {
-  const account = await new KnowzApi({ signIn: () => readSignIn(profile), timeoutMs: TIMEOUT_MS }).account();
-  return { ...account, profile, label: account.email ? `${account.workspace} (${account.email})` : account.workspace };
+  const store = storeFor(profile, { timeoutMs: TIMEOUT_MS });
+  const account = await store.account();
+  const label = account.email ? `${account.workspace} (${account.email})` : account.workspace;
+  return { ...account, profile, label: store.route === "mcp" ? `${label}, by MCP` : label, route: store.route, lacks: store.lacks };
 }
 
 /** Finds a sign-in by its name, or by a workspace or email that only one opened account has. */
@@ -67,10 +73,16 @@ export function accountNamed({ accounts, others }: Accounts, wanted: string): st
   throw new MemoryError("signin", `${problem} ${list ? `This computer has: ${list}.` : ""} To add one, run: knowz-openbot account add`);
 }
 
-/** Signs in to one more Knowz account in the browser. It does not change the account of other Knowz programs. */
-export async function addAccount(print: (line: string) => void, apiUrl?: string): Promise<string> {
-  const { page, code, done } = await beginSignIn(apiUrl);
-  print(`Approve the sign-in in your browser. The page says "Knowz CLI", because Knowz uses the same sign-in for both. The code is ${code}.`);
+/**
+ * Adds one more account by the route that the person chose, with a sign-in in the browser where one is needed.
+ * It does not change the account of other Knowz programs.
+ */
+export async function addAccount(print: (line: string) => void, route: Route = "api", options: BeginOptions = {}): Promise<string> {
+  const { page, code, done } = await ROUTES[route].begin(options);
+  if (!page) return done;
+  print(code
+    ? `Approve the sign-in in your browser. The page says "Knowz CLI", because Knowz uses the same sign-in for both. The code is ${code}.`
+    : "Approve the sign-in in your browser.");
   print(openInBrowser(page) ? `If no page opens: ${page}` : page);
   return done;
 }
