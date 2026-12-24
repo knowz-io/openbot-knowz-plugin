@@ -220,7 +220,7 @@ function chart() {
   const legend = make("ul", { className: "legend" }, ...[["none", "No access"], ["read", "Read"], ["write", "Read and write. The agent can also change and delete what is there"], ["main", "Main vault. New memories go here"]]
     .map(([level, text]) => make("li", { data: { level } }, make("span", { className: "dot" }), text)));
   const table = make("table", {},
-    make("thead", {}, make("tr", {}, make("th", { scope: "col" }, make("div", { className: "vault", depth: 0 }, make("span", { className: "quiet" }, "Knowz vault"), make("span", { className: "notes" }, "notes"))), ...columns().map(agentHead))),
+    make("thead", {}, make("tr", {}, make("th", { scope: "col" }, make("div", { className: "vault", depth: 0 }, make("span", { className: "quiet" }, "Vault"), make("span", { className: "notes" }, "notes"))), ...columns().map(agentHead))),
     ...draft.accounts.map(accountRows), lostRows());
   return make("section", { className: "access", "aria-label": "Access" }, legend, tools(), make("div", { className: "chart", id: "chart" }, table));
 }
@@ -512,7 +512,7 @@ function computer() {
   return make("section", { "aria-label": "This computer" },
     make("h2", {}, "This computer"),
     make("div", { className: "panel" }, make("dl", { className: "facts" },
-      make("dt", {}, "Knowz accounts"), make("dd", {}, list(draft.accounts.map((account) => account.label)), ...draft.broken.map(({ profile, reason }) => make("div", { className: "row" }, make("p", { className: "problem" }, `The sign-in "${profile}" does not work. ${reason.split(" To sign in again")[0]}`), renewButton(profile))), ...others, signInPanel()),
+      make("dt", {}, "Accounts"), make("dd", {}, list(draft.accounts.map((account) => account.label)), ...draft.broken.map(({ profile, reason }) => make("div", { className: "row" }, make("p", { className: "problem" }, `The sign-in "${profile}" does not work. ${reason.split(" To sign in again")[0]}`), renewButton(profile))), ...others, signInPanel()),
       make("dt", {}, "Agents"), make("dd", {}, `${count(draft.agents.length, "agent")} here. An agent that you made in OpenBot after the setup is not connected yet. `, draft.restarts ? button("Connect new agents", () => restart("Connect new agents", "Agents that are not here yet get what the column \"New agents\" says. The others keep what they have.", "Restart OpenBot and connect", "connect")) : command("agent add <name>")),
       make("dt", {}, "Memory program"), make("dd", {}, make("p", {}, `Version ${version}, running since ${new Date(since).toLocaleString("en", { dateStyle: "medium", timeStyle: "short" })}. To test everything, run `, command("doctor"), ".")))));
 }
