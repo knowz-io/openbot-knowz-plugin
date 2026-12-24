@@ -171,6 +171,7 @@ export async function connect(print: Print): Promise<boolean> {
   if (result.olderMemories > 0) {
     print(`${result.olderMemories} older memories stay in OpenBot. The agents do not see them now. "knowz-openbot sync" brings them into Knowz.`);
   }
+  if (result.connected.length > 0) print('OpenBot calls this memory "Hindsight". It is Knowz. To see which agent has which vault, run: knowz-openbot settings');
   for (const agent of result.failed) print(`FAILED: ${agent.name}: ${agent.reason}`);
   return result.failed.length === 0;
 }

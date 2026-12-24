@@ -448,8 +448,8 @@ async function beginSignIn(renew) {
     if (signIn.state === "failed") return;
     const { account } = signIn;
     signIn = null;
-    if (renew !== undefined) return await load();
-    for (const state of [saved, draft]) state.accounts.push(structuredClone(account));
+    if (renew !== undefined || !isChanged()) await load();
+    else for (const state of [saved, draft]) state.accounts.push(structuredClone(account));
     render();
   } catch (error) {
     if (session) show({ state: "failed", error: error.message });
@@ -500,9 +500,9 @@ function computer() {
   return make("section", { "aria-label": "This computer" },
     make("h2", {}, "This computer"),
     make("div", { className: "panel" }, make("dl", { className: "facts" },
-      make("dt", {}, "Knowz accounts"), make("dd", {}, list(draft.accounts.map((account) => account.label)), ...draft.broken.map(({ profile, reason }) => make("div", { className: "row" }, make("p", { className: "problem" }, `The sign-in "${profile}" does not work. ${reason}`), renewButton(profile))), ...others, signInPanel()),
+      make("dt", {}, "Knowz accounts"), make("dd", {}, list(draft.accounts.map((account) => account.label)), ...draft.broken.map(({ profile, reason }) => make("div", { className: "row" }, make("p", { className: "problem" }, `The sign-in "${profile}" does not work. ${reason.split(" To sign in again")[0]}`), renewButton(profile))), ...others, signInPanel()),
       make("dt", {}, "Agents"), make("dd", {}, `${count(draft.agents.length, "agent")} here. An agent that you made in OpenBot after the setup is not connected yet. `, draft.restarts ? button("Connect new agents", () => restart("Connect new agents", "Agents that are not here yet get what the column \"New agents\" says. The others keep what they have.", "Restart OpenBot and connect", "connect")) : command("agent add <name>")),
-      make("dt", {}, "Memory program"), make("dd", {}, `Version ${version}, running since ${new Date(since).toLocaleString("en", { dateStyle: "medium", timeStyle: "short" })}. To test everything, run `, command("doctor"), "."))));
+      make("dt", {}, "Memory program"), make("dd", {}, make("p", {}, `Version ${version}, running since ${new Date(since).toLocaleString("en", { dateStyle: "medium", timeStyle: "short" })}. To test everything, run `, command("doctor"), ".")))));
 }
 
 // ---------------------------------------------------------------- The whole page

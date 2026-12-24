@@ -43,7 +43,10 @@ export async function beginSignIn(apiUrl = API_URL): Promise<SignIn> {
       }
       if (status === 429 || error === "slow_down") seconds += 5;
       else if (error === "access_denied" || error === "denied") throw new MemoryError("signin", "The sign-in was refused in the browser. Nothing was changed.");
-      else if (error !== "authorization_pending" && error !== "pending" && status < 500) break;
+      else if (error === "expired_token" || error === "expired") break;
+      else if (error !== "authorization_pending" && error !== "pending" && status < 500) {
+        throw new MemoryError("signin", "Knowz sent an answer to the sign-in that this version does not understand. Nothing was changed.");
+      }
     }
     throw new MemoryError("signin", "Nobody approved the sign-in in time. Nothing was changed. Start it again.");
   };

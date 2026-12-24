@@ -5,14 +5,16 @@ Report a problem in private to security@knowz.io. Do not open a public issue for
 ## What the adapter does
 
 - It listens on 127.0.0.1 only. It refuses requests with an unknown host name and requests from web pages.
-- Every request needs the key of one agent. The key decides which vaults the request can use, and whether it can write there. The `bank_id` that OpenBot sends only selects between them, and it gives no access. No tool can change a vault or a rule.
-- A protected vault is closed for every change by every agent key. The adapter checks the vault in which a note is at that moment, so a vault above it opens no way in.
-- `connect` makes a different key for each agent, and limits the tools of an agent to that agent in OpenBot. The key of one agent is refused for another one.
+- Every memory request needs the key of one agent. The key decides which vaults the request can use, and whether it can write there. The `bank_id` that OpenBot sends only selects between them, and it gives no access. No tool can change a vault or a rule.
+- An access to a vault that includes the vaults below it is the same for all of them: an agent that can write there can also change and delete there. A vault below with a setting of its own follows that setting, also when it says no access.
+- A protected vault is closed for every change by every agent key, and so are the vaults below it, except those with a setting of their own. The adapter checks the vault in which a note is at that moment, so a vault above it opens no way in.
+- `connect` makes a different key for each agent, and limits the tools of an agent to that agent in OpenBot. That limit in OpenBot is the work of OpenBot. The adapter itself refuses the key of one agent for the memory form of another one.
 - `connect` starts OpenBot once with a private pipe to change the memory setting, then opens it again in the normal way. No port is opened, and the pipe ends when that OpenBot closes. The keys go through the pipe and are never shown.
 - It reads each search result again by its ID and checks its vault and its deletion state before it returns it.
-- It stores only a SHA-256 hash of each agent key. A Knowz key stays where the Knowz command line keeps it: the macOS keychain, or the encrypted file of the CLI. `account add` runs that command line with a settings folder of its own, so the account of your other Knowz programs does not change.
+- It stores only a SHA-256 hash of each agent key. A sign-in that you make here goes to the macOS keychain as `knowz-openbot`, or to an encrypted file on a computer without one. A sign-in of the Knowz command line stays where it is, and nothing here changes it.
+- The keychain gives a key to the program that saved it, and that program is `node`. So every script that runs with the same `node` as you can read it too. The same is true for the Knowz command line, and for its key after you choose **Always Allow**.
 - It reads only the sign-ins that you chose for your agents. It shows the names of other Knowz sign-ins on this computer, and reads the key of one only when you choose it.
-- It sends a Knowz key only to the address of its own sign-in, over HTTPS, and follows no redirects.
+- It sends a Knowz key only to the address of its own sign-in, over HTTPS, and follows no redirects. Plain HTTP works only for a Knowz server on this computer.
 - The log has no memory text, search text or keys.
 - Recalled text goes to the agent as data inside JSON, with a note that it is not an instruction. A model can still be misled by text that somebody else can write, so choose with care who can write to a vault that your agents read.
 
@@ -20,6 +22,7 @@ Report a problem in private to security@knowz.io. Do not open a public issue for
 
 - It opens only with a link from `knowz-openbot settings`. The link works once, for two minutes, and an agent key does not open the page.
 - It answers only on 127.0.0.1 and only to its own page, not to other websites or containers. It shows no key.
+- It can restart OpenBot, connect agents, begin a sign-in and copy the old memories of OpenBot, each after a click. It shows those memories in the browser, and keeps them in the memory of the program only.
 - The rule that you write for a vault goes to every agent that has the vault. A description from Knowz is only copied when you add a vault. If somebody changes it later in Knowz, your agents do not see that.
 
 ## What it cannot do

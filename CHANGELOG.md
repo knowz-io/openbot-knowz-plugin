@@ -3,6 +3,14 @@
 ## 0.6.0
 
 - **`sync` brings the old memories of OpenBot into Knowz.** It shows the list first. A second run adds only what is new, and does not bring back what was corrected, moved or forgotten in Knowz.
+- **A new settings page.** It shows all vaults and all agents in one chart, and one click gives an agent no access, read, or read and write. You can change many agents at once, copy the access of an agent, make a vault, bring the old memories, connect new agents and sign in to an account.
+- **Access to vaults that somebody makes later,** for each agent and for new agents: none, read, or read and write.
+- A vault below another one can have a setting of its own, which then counts, also when it says no access. Before, an agent with the vault above kept its access.
+- `agent set` takes several agents or `--all`, and has `--like`, `--new-vaults` and `--drop`. A word too many is refused.
+- **The Knowz command line is not needed.** `account add` has its own sign-in in the browser, and `account remove` removes one. `uninstall` removes them all, and names the agents that are still connected.
+- OpenBot shows the memory server of an agent as "Knowz memory of <agent>".
+- A save that Knowz took but did not confirm is reported as not confirmed. A text that Knowz would change is refused, and no part of it stays.
+- When `connect` fails in the middle, the old keys of the agents go on working.
 - A save looks for the same text with fewer requests to Knowz.
 
 ## 0.4.1
