@@ -107,7 +107,7 @@ test("the management tools also work as a local command, and only through the ru
   const client = await connect(key);
   assert.deepEqual(
     (await client.listTools()).tools.map((tool) => tool.name).sort(),
-    ["knowz_memory_correct", "knowz_memory_forget", "knowz_memory_list", "knowz_memory_status"],
+    ["knowz_memory_correct", "knowz_memory_forget", "knowz_memory_list", "knowz_memory_read", "knowz_memory_status"],
   );
   const listed = (await client.callTool({ name: "knowz_memory_list", arguments: {} })).content as { text: string }[];
   assert.match(listed[0]!.text, /plant needs water/u);
@@ -193,6 +193,23 @@ test("commands bind agents to vaults and write the rules", async (t) => {
     assert.match(refused.out, message);
     assert.equal(JSON.stringify(config()), before);
   }
+  assert.match((await run("vault", "set", "acme", "--protect")).out, /can only read it now: Shopper/u);
+  assert.match((await run("show")).out, /acme \(protected\)[\s\S]*Shopper: saves to home, also uses acme \(read only\)/u);
+  for (const [args, message] of [
+    [["agent", "set", "shopper", "--also", "acme"], /"acme" is protected/u],
+    [["agent", "set", "shopper", "--main", "acme"], /saves to "acme", so it cannot be protected/u],
+    [["vault", "set", "home", "--protect"], /saves to "home", so it cannot be protected/u],
+    [["new-agents", "acme"], /New agents save to "acme"/u],
+  ] as const) {
+    const before = JSON.stringify(config());
+    assert.match((await run(...args)).out, message);
+    assert.equal(JSON.stringify(config()), before);
+  }
+  await run("vault", "set", "acme", "--no-protect");
+  assert.match((await run("agent", "set", "shopper", "--also", "acme")).out, /also uses acme$/mu);
+  assert.match((await run("vault", "add", "rulings", "--vault", knowz.addVault("Rulings"), "--protect")).out, /agent set <agent> --read rulings/u);
+  assert.equal(config().vaults.at(-1).protected, true);
+  await run("vault", "remove", "rulings");
   assert.equal((await run("vault", "remove", "acme")).code, 0);
   assert.deepEqual(config().agents[0].also, []);
   assert.match((await run("new-agents", "private")).out, /own new vault/u);

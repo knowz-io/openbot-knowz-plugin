@@ -5,6 +5,7 @@
 - **One command** sets it up for all your agents.
 - **Each agent is bound to its vaults.** An agent cannot reach any other vault, even if a chat or a memory tells it to.
 - **You write the rules**, such as "Decisions and contacts of the customer Acme". The agent reads them before it saves or searches, so it goes to the right vault and does not have to search everything.
+- **You can protect a vault.** Agents read it, and none of them can change it.
 - **Several Knowz accounts** work side by side, for example one for work and one for home.
 - A failed save is reported as failed. Nothing is queued, and nothing is saved in OpenBot instead.
 
@@ -61,6 +62,22 @@ knowz-openbot show
 - **A customer with many vaults** needs only its top vault here. Switch on "Also search the vaults below it".
 - The rules guide the model, and a model can choose wrong. Which vaults an agent can reach does not depend on the model.
 
+### Protect a vault
+
+Switch on **Protected** on the settings page, or run:
+
+```bash
+knowz-openbot vault set rulings --protect
+```
+
+Agents can then read the vault, and no agent can save, change, move or delete anything in it. Agents that could write to it become read only. The protection also covers the vaults below it, except those that have their own entry here. It also holds when an agent has a vault above the protected one. Use it for rules, contracts and other notes that only people should change.
+
+Protection covers the memory tools. An agent that has a terminal can also run the `knowz` command with your sign-in, and Knowz then sees you. The plugin tells agents not to do that, but it cannot stop them. For a hard limit, sign in on this computer with a Knowz account that can only read the vault.
+
+### Notes that people wrote
+
+A vault can also have long notes that did not come from OpenBot. A search shows the part of a long note that fits the question, and the agent can read the rest. It changes a note of more than 1,500 characters one part at a time, so the rest stays as it was. Such a note keeps its title and its processing in Knowz. Knowz keeps the older versions.
+
 ### More than one Knowz account
 
 ```bash
@@ -87,7 +104,7 @@ OpenBot has no setting for the memory of new agents. Run `knowz-openbot connect`
 - One memory holds up to 4,000 characters. OpenBot cuts longer text before it sends it.
 - Without a connection to Knowz, saving and searching fail with a message. There is no offline queue. If only one account fails, the others still answer, and the agent is told which vaults are missing.
 - Knowz takes 300 requests a minute for one sign-in, and one search needs up to 13 for each vault that it covers. Knowz also takes 60, 120 or 300 searches by meaning a minute for the whole account, depending on the plan, and one search needs one for each vault.
-- An agent that can write to a vault can also change and delete what is there, also notes that did not come from OpenBot. Use read only when that is not wanted.
+- An agent that can write to a vault can also change and delete what is there, also notes that did not come from OpenBot. Use read only for one agent, or protect the vault, when that is not wanted.
 - Anybody who can open a vault in Knowz can read its memories.
 - Knowz marks a forgotten memory as deleted, and no search or list returns it. Knowz does not erase it at that moment.
 - Knowz tidies some characters when it saves: long dashes, curly quotes and repeated spaces.

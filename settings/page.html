@@ -125,12 +125,15 @@ const accountOf = (profile) => draft.accounts.find((account) => account.profile 
 const knowzVault = (vault) => accountOf(vault.profile)?.vaults.find((entry) => entry.id.toLowerCase() === vault.vaultId.toLowerCase());
 
 const options = (names, chosen) => names.map((name) => make("option", { value: name, textContent: name, selected: name === chosen }));
+const isProtected = (name) => draft.vaults.some((vault) => vault.name === name && vault.protected);
+/** Where an agent can save. */
+const openNames = () => draft.vaults.filter((vault) => !vault.protected).map((vault) => vault.name);
 
 function agentRow(agent) {
   const row = make("div", { className: "agent" });
   const names = draft.vaults.map((vault) => vault.name);
   const change = (edit) => () => { edit(); render(); };
-  const main = make("select", { "aria-label": `Where ${agent.name} saves` }, ...options(names, agent.main));
+  const main = make("select", { "aria-label": `Where ${agent.name} saves` }, ...options(openNames(), agent.main));
   main.onchange = change(() => {
     agent.main = main.value;
     agent.also = agent.also.filter((entry) => entry.vault !== agent.main);
@@ -140,7 +143,7 @@ function agentRow(agent) {
   for (const entry of agent.also) {
     const level = make("select", { "aria-label": `What ${agent.name} may do in ${entry.vault}` },
       make("option", { value: "read", textContent: "read only", selected: !entry.write }),
-      make("option", { value: "write", textContent: "read and write", selected: entry.write }));
+      ...(isProtected(entry.vault) ? [] : [make("option", { value: "write", textContent: "read and write", selected: entry.write })]));
     level.onchange = change(() => { entry.write = level.value === "write"; });
     const remove = make("button", { type: "button", textContent: "×", title: `Stop using ${entry.vault}`, "aria-label": `${agent.name}: stop using ${entry.vault}` });
     remove.onclick = change(() => { agent.also = agent.also.filter((other) => other !== entry); });
@@ -149,7 +152,7 @@ function agentRow(agent) {
   const free = names.filter((name) => name !== agent.main && !agent.also.some((entry) => entry.vault === name));
   if (free.length > 0) {
     const add = make("select", { "aria-label": `Give ${agent.name} one more vault` }, make("option", { value: "", textContent: "Add a vault" }), ...options(free));
-    add.onchange = change(() => { agent.also.push({ vault: add.value, write: true }); });
+    add.onchange = change(() => { agent.also.push({ vault: add.value, write: !isProtected(add.value) }); });
     row.append(make("span", { className: "add" }, add));
   }
   const look = (on) => () => {
@@ -188,12 +191,19 @@ function vaultCard(vault) {
   };
   const children = make("input", { type: "checkbox", checked: vault.children });
   children.onchange = () => { vault.children = children.checked; bar(); };
+  const guard = make("input", { type: "checkbox", checked: vault.protected, disabled: needed });
+  guard.onchange = () => {
+    vault.protected = guard.checked;
+    for (const agent of draft.agents) for (const entry of agent.also) if (guard.checked && entry.vault === vault.name) entry.write = false;
+    render();
+  };
   const below = accountOf(vault.profile)?.vaults.some((entry) => entry.parentId?.toLowerCase() === vault.vaultId.toLowerCase());
   card.append(
     make("div", { className: "name" }, name, remove),
     make("p", { className: "quiet" }, `${knowz?.name ?? "Knowz vault not found"} in ${accountOf(vault.profile)?.label ?? `the sign-in "${vault.profile}", which does not work now`}`),
     rule("save", "What belongs here", "Decisions, contacts and deadlines of the customer Acme"),
     rule("search", "When to look here", "If this is empty, agents use the line above"),
+    make("label", { className: "check", title: needed ? "An agent saves here. First choose another main vault for it" : "" }, guard, "Protected: agents can read it, and never change it"),
     ...(below || vault.children ? [make("label", { className: "check" }, children, "Also search the vaults below it in Knowz")] : []),
   );
   return card;
@@ -211,7 +221,7 @@ function rename(from, to) {
 
 function render() {
   const later = make("select", { "aria-label": "Main vault of new agents" },
-    make("option", { value: "", textContent: "a new vault for each", selected: draft.newAgents === null }), ...options(draft.vaults.map((vault) => vault.name), draft.newAgents));
+    make("option", { value: "", textContent: "a new vault for each", selected: draft.newAgents === null }), ...options(openNames(), draft.newAgents));
   later.onchange = () => { draft.newAgents = later.value || null; render(); };
   const add = make("button", { type: "button", textContent: "Add a vault" });
   add.onclick = openAdding;
@@ -309,7 +319,7 @@ function openAdding() {
     make("label", {}, "Knowz vault", choice),
     titleLabel,
     make("label", {}, "What belongs here", rule),
-    make("p", { className: "quiet" }, "An agent that can write to a vault can also change and delete the notes that are in it."),
+    make("p", { className: "quiet" }, "An agent that can write to a vault can also change and delete the notes that are in it. To prevent that, make the vault protected."),
     problem,
     make("div", { className: "foot" }, cancel, add));
   form.onsubmit = async (event) => {
@@ -325,7 +335,7 @@ function openAdding() {
       const base = vault.name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+/, "").slice(0, 40).replace(/-+$/, "") || "vault";
       let name = base;
       for (let count = 2; draft.vaults.some((entry) => entry.name === name); count += 1) name = `${base}-${count}`;
-      draft.vaults.push({ name, profile: account.value, vaultId: vault.id, children: false, save: rule.value, search: "" });
+      draft.vaults.push({ name, profile: account.value, vaultId: vault.id, children: false, protected: false, save: rule.value, search: "" });
       dialog.close();
       render();
     } catch (error) {

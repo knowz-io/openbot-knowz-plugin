@@ -33,6 +33,8 @@ export const ConfigParts = {
       vaultId: z.uuid(),
       /** Also read the vaults below this one in Knowz. */
       children: z.boolean().default(false),
+      /** No agent can change this vault, whatever its own line says. */
+      protected: z.boolean().default(false),
       /** What belongs in this vault, and when to look in it. Agents read both. */
       save: Rule.default(""),
       search: Rule.default(""),
@@ -149,14 +151,32 @@ function mistakeIn(config: AdapterConfig): string | null {
   const agent = twice(config.agents.map((entry) => entry.name));
   if (agent) return `The agent name "${agent}" is used twice.`;
   if (config.newAgents !== null && !vaults.has(config.newAgents)) return `New agents use the vault "${config.newAgents}", which is not in the list.`;
+  const closed = new Set(config.vaults.filter((entry) => entry.protected).map((entry) => entry.name));
+  if (config.newAgents !== null && closed.has(config.newAgents)) return `New agents save to "${config.newAgents}", so it cannot be protected. First choose another vault for them.`;
   for (const { name, main, also } of config.agents) {
     const used = [main, ...also.map((entry) => entry.vault)];
     const missing = used.find((entry) => !vaults.has(entry));
     if (missing) return `The agent "${name}" uses the vault "${missing}", which is not in the list.`;
     const double = twice(used);
     if (double) return `The agent "${name}" has the vault "${double}" twice.`;
+    if (closed.has(main)) return `The agent "${name}" saves to "${main}", so it cannot be protected. First give the agent another main vault.`;
+    const open = also.find((entry) => entry.write && closed.has(entry.vault));
+    if (open) return `"${open.vault}" is protected, so the agent "${name}" can only read it.`;
   }
   return null;
+}
+
+/** Protects a vault. The agents that could write to it can read it from then on, and their names come back. */
+export function protectVault(config: AdapterConfig, vault: VaultConfig): string[] {
+  vault.protected = true;
+  const changed: string[] = [];
+  for (const agent of config.agents) {
+    const entry = agent.also.find((candidate) => candidate.vault === vault.name && candidate.write);
+    if (!entry) continue;
+    entry.write = false;
+    changed.push(agent.name);
+  }
+  return changed;
 }
 
 export function newAgentKey(): { key: string; keyHash: string } {

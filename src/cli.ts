@@ -11,6 +11,7 @@ import {
   loadConfig,
   newAgent,
   newAgentKey,
+  protectVault,
   removeAdapterFiles,
   saveConfig,
   VaultName,
@@ -42,8 +43,9 @@ const USAGE = `knowz-openbot ${VERSION}: Knowz as the memory of OpenBot agents
   account renew [<account>]              Sign in again when a sign-in ended, and keep its vaults
   vaults [--account <account>]           Show the Knowz vaults that an agent could use
 
-  vault add <name> --account <account> (--vault <id> | --create <title>) [--save <rule>] [--search <rule>] [--children]
-  vault set <name> [--save <rule>] [--search <rule>] [--children | --no-children] [--rename <name>]
+  vault add <name> --account <account> (--vault <id> | --create <title>) [--save <rule>] [--search <rule>] [--children] [--protect]
+  vault set <name> [--save <rule>] [--search <rule>] [--children | --no-children] [--protect | --no-protect] [--rename <name>]
+                                         A protected vault can be read by agents, and never changed
   vault remove <name>                    The vault and its memories stay in Knowz
   agent set <agent> [--main <vault>] [--also <vault>] [--read <vault>] [--drop <vault>]
   agent add <name> [--main <vault>]      Add an agent by hand, and make its key
@@ -86,6 +88,7 @@ async function main(argv: string[]): Promise<void> {
       save: { type: "string" },
       search: { type: "string" },
       children: { type: "boolean" },
+      protect: { type: "boolean" },
       rename: { type: "string" },
       main: { type: "string" },
       also: { type: "string", multiple: true, default: [] },
@@ -162,18 +165,21 @@ async function main(argv: string[]): Promise<void> {
       if (!values.vault === !values.create) throw usage("Use --vault <id>, or --create <title> for a new Knowz vault.");
       const profile = values.account ? accountNamed(await listAccounts(profilesOf(config)), values.account) : config.profile;
       const { vault, create, save, search, children } = values;
-      const added = await addVault(config, { name: wanted, profile, vaultId: vault, title: create, description: save, save, search, children }, print);
+      const added = await addVault(config, { name: wanted, profile, vaultId: vault, title: create, description: save, save, search, children, protected: values.protect }, print);
       saveConfig(config);
       print(`Added "${added.name}". Belongs here: ${added.save || "no rule yet"}`);
-      return print(`No agent uses it yet. Next: knowz-openbot agent set <agent> --also ${added.name}`);
+      return print(`No agent uses it yet. Next: knowz-openbot agent set <agent> ${added.protected ? "--read" : "--also"} ${added.name}`);
     }
     case "vault set": {
       const config = loadConfig();
       const vault = vaultNamed(config, required(name, "vault set <name>"));
-      const { save, search, children, rename } = values;
+      const { save, search, children, rename, protect } = values;
       Object.assign(vault, { ...(save !== undefined && { save }), ...(search !== undefined && { search }), ...(children !== undefined && { children }) });
       if (rename !== undefined) renameVault(config, vault.name, checkedName(VaultName, rename, "vault set <name> --rename <name>"));
+      const limited = protect ? protectVault(config, vault) : [];
+      if (protect === false) vault.protected = false;
       saveConfig(config);
+      if (limited.length > 0) print(`These agents could change it, and can only read it now: ${limited.join(", ")}.`);
       return print(`Changed "${vault.name}". Agents use it from their next chat.`);
     }
     case "vault remove": {
@@ -286,8 +292,8 @@ function show(config: AdapterConfig, json: boolean): void {
     return print(JSON.stringify({ new_vaults_in_account: config.profile, vaults: vaults.map(({ profile, ...vault }) => ({ ...vault, account: profile })), agents, new_agents: newAgents ?? "private" }, null, 2));
   }
   print("Vaults");
-  for (const { name, profile, vaultId, children, save, search } of config.vaults) {
-    print(`  ${name}  account ${profile}, Knowz vault ${vaultId}${children ? " and the ones below it" : ""}`);
+  for (const { name, profile, vaultId, children, protected: closed, save, search } of config.vaults) {
+    print(`  ${name}${closed ? " (protected)" : ""}  account ${profile}, Knowz vault ${vaultId}${children ? " and the ones below it" : ""}`);
     print(`    Belongs here: ${save || "no rule"}`);
     if (search) print(`    Look here for: ${search}`);
   }
@@ -362,9 +368,12 @@ function usage(message: string): MemoryError {
   return new MemoryError("invalid", message);
 }
 
-/** Node.js does not end while macOS still shows its question, so a command that gave up ends here. */
+/**
+ * Node.js does not end while macOS still shows its question, and `process.exit` waits for it too.
+ * So a command that gave up ends itself with a signal. Its message is already written.
+ */
 const end = (): void => {
-  if (process.exitCode && keychainWaits()) process.exit();
+  if (process.exitCode && keychainWaits()) process.kill(process.pid, "SIGKILL");
 };
 
 main(process.argv.slice(2)).then(end, (error: unknown) => {

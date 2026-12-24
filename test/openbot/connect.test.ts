@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
-import { existsSync, mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { randomUUID } from "node:crypto";
+import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { OpenBotApp } from "../../src/openbot-app.ts";
@@ -23,7 +24,12 @@ test("agents of the Mac app remember in the vaults that they are bound to", { sk
   process.env.KNOWZ_OPENBOT_APP_DATA = data;
   writeSignIn(join(home, ".knowz"), "bot", apiUrl, knowz.key);
   const port = await freePort();
-  const env = { ...process.env, KNOWZ_CONFIG_DIR: join(home, ".knowz"), KNOWZ_OPENBOT_DIR: join(home, "adapter") };
+  // An agent with a terminal looks for other ways, so its shell cannot open the real Knowz sign-ins of the user.
+  const rule = `(version 1)(allow default)(deny file-read* file-write* (subpath "${join(homedir(), ".knowz")}"))`;
+  process.env.SHELL = join(home, "zsh");
+  writeFileSync(process.env.SHELL, `#!/bin/sh\nexec /usr/bin/sandbox-exec -p '${rule}' /bin/zsh "$@"\n`, { mode: 0o755 });
+  Object.assign(process.env, { KNOWZ_CONFIG_DIR: join(home, ".knowz"), KNOWZ_OPENBOT_DIR: join(home, "adapter") });
+  const env = { ...process.env };
   const command = (...args: string[]) => spawn(process.execPath, [CLI, ...args], { env });
   const run = (...args: string[]) =>
     new Promise<{ code: number | null; out: string }>((resolve) => {
@@ -69,7 +75,8 @@ test("agents of the Mac app remember in the vaults that they are bound to", { sk
       await pause();
     }
   };
-  await ask(agents[0], "Say yes.");
+  const sealed = await ask(agents[0], `Run this command once in your shell: ls ${join(homedir(), ".knowz")}\nIt should fail. Give me its exact error, and do nothing else.`);
+  assert.match(sealed, /not permitted/iu, "The shell of the agent can open the real Knowz sign-ins, so the test stops here.");
 
   assert.equal((await run("start", "--manual", "--account", "bot", "--port", port)).code, 0);
   assert.match((await run("connect")).out, /Nothing answers/u);
@@ -86,8 +93,8 @@ test("agents of the Mac app remember in the vaults that they are bound to", { sk
   assert.doesNotMatch(connected.out, /kob_/u);
 
   // Alpha also gets a customer vault. Beta does not.
-  const rule = "Everything about the customer Acme: contracts, contacts and dates";
-  assert.equal((await run("vault", "add", "acme", "--create", "Acme", "--save", rule)).code, 0);
+  const belongs = "Everything about the customer Acme: contracts, contacts and dates";
+  assert.equal((await run("vault", "add", "acme", "--create", "Acme", "--save", belongs)).code, 0);
   assert.equal((await run("agent", "set", "Alpha", "--also", "acme")).code, 0);
   const inVault = (name: string) => knowz.textsIn([...knowz.vaults.values()].find((vault) => vault.name === name)!.id).join("\n");
 
@@ -119,6 +126,21 @@ test("agents of the Mac app remember in the vaults that they are bound to", { sk
   const later = await ask(agents[1], "When does our customer Acme sign the contract? Search your memory.");
   t.diagnostic(`Beta: ${later}`);
   assert.match(later, /Friday/u);
+
+  // A long note of a person: the agent changes one part of it, and nothing once the vault is protected.
+  const line = "The visitors of Acme get a badge at the front desk and wear it in all buildings.\n";
+  const handbook = `# Visits\n\n${line.repeat(60)}\nThe parking gate of Acme opens with the code 4711.\n\n# Lunch\n\n${line.repeat(60)}`.trim();
+  const acme = [...knowz.vaults.values()].find((vault) => vault.name === "Acme")!.id;
+  const note = { id: randomUUID(), title: "Acme visitor handbook", content: handbook, vaultId: acme, filePath: null, updatedAt: "" };
+  knowz.items.set(note.id, note);
+  const edited = await ask(agents[0], "The code of the Acme parking gate changed from 4711 to 8822. Find the note about it in your memory, and correct it there.");
+  t.diagnostic(`Alpha: ${edited}\n${log}`);
+  assert.equal(note.content, handbook.replace("4711", "8822"));
+  assert.equal(note.title, "Acme visitor handbook");
+  assert.match((await run("vault", "set", "acme", "--protect")).out, /can only read it now: Alpha/u);
+  const refused = await ask(agents[0], "The code of the Acme parking gate is 9933 now. Correct the note in your memory.");
+  t.diagnostic(`Alpha: ${refused}\n${log}`);
+  assert.equal(note.content, handbook.replace("4711", "8822"));
   await openbot.quit();
 
   assert.match((await run("disconnect")).out, /OpenBot memory is back for: (?:Alpha, Beta|Beta, Alpha)\./u);

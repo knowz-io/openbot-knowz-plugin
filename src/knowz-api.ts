@@ -135,7 +135,8 @@ export class KnowzApi {
     id: string,
     change: { title?: string; content?: string; vaultId?: string; changeReason: string },
   ): Promise<void> {
-    dataOf(await this.#send("PUT", itemPath(id), { body: { ...change, enrichment: false } }));
+    // Without a word about enrichment, a note keeps the processing that it had, such as its summary.
+    dataOf(await this.#send("PUT", itemPath(id), { body: change }));
   }
 
   /** An item that is already gone counts as deleted. */
@@ -171,8 +172,8 @@ export class KnowzApi {
 
   /**
    * Search by meaning. The first route is a plain vector search. A sign-in that is limited to some
-   * vaults cannot use it, so the client then changes to the question route, which also writes an
-   * answer that nobody reads and is slower.
+   * vaults cannot use it, so the client then changes to the question route. A server before 0.50.321
+   * does not know `retrievalOnly`, and also writes an answer that nobody reads.
    */
   semanticSearch(vaultId: string, query: string, limit: number, children = false): Promise<SemanticHits> {
     // Knowz runs two searches at a time for one account. One at a time leaves room for other programs.
@@ -197,7 +198,7 @@ export class KnowzApi {
   async #questionSearch(vaultId: string, query: string, limit: number, children: boolean): Promise<SemanticHits> {
     const data = asRecord(
       await this.#data("POST", "/api/v1/knowledge/query", {
-        body: { query, vaultId, includeDescendants: children, maxResults: limit },
+        body: { query, vaultId, includeDescendants: children, maxResults: limit, retrievalOnly: true },
         timeoutMs: 60_000,
       }),
     );

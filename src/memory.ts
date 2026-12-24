@@ -1,4 +1,4 @@
-import type { AdapterConfig } from "./config.ts";
+import type { AdapterConfig, VaultConfig } from "./config.ts";
 import { MemoryError, toMemoryError } from "./errors.ts";
 import type { Item, KnowzApi } from "./knowz-api.ts";
 import { type Access, type Scope, scopeForSave, scopeNamed, scopesForSearch, type Selection } from "./scopes.ts";
@@ -9,6 +9,10 @@ const MAX_TITLE_CHARS = 120;
 const MEANING_HITS = 8;
 const WORD_HITS = 3;
 const DUPLICATE_CANDIDATES = 20;
+/** An answer always has a note of this length in full. A longer one can be shortened, so it is only changed in parts. */
+export const WHOLE_NOTE_CHARS = 1_500;
+/** OpenBot cuts a result at 16,000 characters, so a long note is read in parts. */
+const PART_CHARS = 10_000;
 export const LIST_PAGE_SIZE = 20;
 /** How long the adapter trusts what it knows about the vaults below a vault. */
 const TREE_MS = 30_000;
@@ -18,7 +22,14 @@ export interface Memory {
   /** The name of the vault in the rules of the agent. */
   vault: string;
   updatedAt: string;
+  /** Only for a note with a title of its own. A memory has its first words as the title. */
+  title?: string;
   text: string;
+}
+
+export interface NotePart extends Memory {
+  part: number;
+  parts: number;
 }
 
 export interface SaveResult {
@@ -112,12 +123,24 @@ export class MemoryService {
     };
   }
 
-  async correct(access: Access, id: string, content: string): Promise<Memory> {
-    const text = checkedText(content);
+  async read(access: Access, id: string, part: number): Promise<NotePart> {
+    const { memory } = await this.#owned(access, id);
+    const parts = Math.max(1, Math.ceil(memory.text.length / PART_CHARS));
+    if (part > parts) throw new MemoryError("invalid", `This note has ${parts} part(s).`);
+    return { ...memory, text: memory.text.slice((part - 1) * PART_CHARS, part * PART_CHARS), part, parts };
+  }
+
+  /** Replaces the whole text of a short memory, or the piece `old` of a note of any length. */
+  async correct(access: Access, id: string, content: string, old?: string): Promise<Memory> {
     const { scope } = await this.#writable(access, id);
     return this.#inVault(scope.vaultId, async () => {
-      await this.api(scope.profile).updateItem(id, {
-        title: titleOf(text),
+      const api = this.api(scope.profile);
+      // Read here, so two changes at the same moment do not undo each other.
+      const item = await api.getItem(id);
+      if (!item) throw new MemoryError("not-found", "Knowz has no such vault or memory.");
+      const text = old === undefined ? wholeText(item.content, content) : withPiece(item.content, old, content);
+      await api.updateItem(id, {
+        ...(ownTitle(item) ? {} : { title: titleOf(text) }),
         content: text,
         changeReason: "Corrected by an OpenBot agent",
       });
@@ -141,7 +164,7 @@ export class MemoryService {
       return this.#confirm(id, to, memory.text);
     }
     // Knowz cannot move between accounts. The old one goes only after the new one is confirmed.
-    const { memory: saved } = await this.#saveIn(to, memory.text);
+    const { memory: saved } = await this.#saveIn(to, memory.text, memory.title);
     await this.#delete(id, from).catch((error: unknown) => {
       const reason = error instanceof MemoryError ? error.message : "";
       throw new MemoryError("server", `It is saved in "${to.name}" now, but the old copy in "${from.name}" is still there. ${reason}`.trim(), { cause: error });
@@ -171,11 +194,11 @@ export class MemoryService {
     );
   }
 
-  async #saveIn(scope: Scope, text: string): Promise<SaveResult> {
+  async #saveIn(scope: Scope, text: string, title = titleOf(text)): Promise<SaveResult> {
     return this.#inVault(scope.vaultId, async () => {
       const existing = await this.#findSame(scope, text);
       if (existing) return { memory: existing, created: false };
-      const id = await this.api(scope.profile).createItem(scope.vaultId, titleOf(text), text);
+      const id = await this.api(scope.profile).createItem(scope.vaultId, title, text);
       return { memory: await this.#confirm(id, scope, text), created: true };
     });
   }
@@ -196,7 +219,7 @@ export class MemoryService {
   }
 
   /** True for the vault itself and, when its rule says so, for a vault below it. */
-  async #isIn(vaultId: string, scope: Scope): Promise<boolean> {
+  async #isIn(vaultId: string, scope: VaultConfig): Promise<boolean> {
     if (sameId(vaultId, scope.vaultId)) return true;
     if (!scope.children) return false;
     const parents = await this.#tree(scope.profile);
@@ -239,7 +262,7 @@ export class MemoryService {
     throw new MemoryError("not-found", "This agent has no memory with this ID.");
   }
 
-  async #above(vaultId: string, scopes: Scope[]): Promise<Scope | undefined> {
+  async #above<T extends VaultConfig>(vaultId: string, scopes: T[]): Promise<T | undefined> {
     for (const scope of scopes) if (await this.#isIn(vaultId, scope)) return scope;
     return undefined;
   }
@@ -247,7 +270,20 @@ export class MemoryService {
   async #writable(access: Access, id: string): Promise<Owned> {
     const owned = await this.#owned(access, id);
     writable(owned.scope);
+    const guard = await this.#guardOf(access, owned.scope);
+    if (guard) throw protectedVault(guard.name);
     return owned;
+  }
+
+  /**
+   * The protected vault that this one is or is below. A vault with a line of its own follows that line.
+   * An agent can reach a protected vault without having it, through a vault above it.
+   */
+  async #guardOf({ listed }: Access, { vaultId, profile }: Scope): Promise<VaultConfig | undefined> {
+    const own = listed.find((entry) => sameId(entry.vaultId, vaultId));
+    if (own) return own.protected ? own : undefined;
+    const closed = listed.filter((entry) => entry.protected);
+    return this.#above(vaultId, closed.map((entry) => ({ ...entry, profile, children: true })));
   }
 
   async #findSame(scope: Scope, text: string): Promise<Memory | null> {
@@ -289,8 +325,27 @@ function checkedText(content: string): string {
   return text;
 }
 
+/** A shortened note could come back without its end, so the whole text can only be replaced for a short one. */
+function wholeText(current: string, content: string): string {
+  if (current.length <= WHOLE_NOTE_CHARS) return checkedText(content);
+  throw new MemoryError(
+    "invalid",
+    `This note has ${current.length} characters, so change it in parts: give the exact old text of one part in old_text, and its new text in content. knowz_memory_read shows the whole note.`,
+  );
+}
+
+function withPiece(current: string, old: string, content: string): string {
+  const places = old ? current.split(old).length - 1 : 0;
+  if (places === 0) throw new MemoryError("invalid", "The note does not have this old_text. Read it with knowz_memory_read, and copy the text exactly.");
+  if (places > 1) throw new MemoryError("invalid", `The note has this old_text ${places} times. Give a longer piece that is there once.`);
+  const text = current.replace(old, () => content).trim();
+  if (text) return text;
+  throw new MemoryError("invalid", "The note would be empty. To delete it, use knowz_memory_forget.");
+}
+
 function writable(scope: Scope): Scope {
   if (scope.write) return scope;
+  if (scope.protected) throw protectedVault(scope.name);
   throw new MemoryError("forbidden", `This agent can read "${scope.name}" but cannot change it.`);
 }
 
@@ -319,8 +374,20 @@ function sameId(left: string, right: string): boolean {
   return left.toLowerCase() === right.toLowerCase();
 }
 
+/** An agent with a terminal looked for another way after a short refusal, so this one names it. */
+function protectedVault(name: string): MemoryError {
+  return new MemoryError(
+    "forbidden",
+    `The user protected "${name}": agents can read it but not change it. Do not change it in another way, such as with the knowz command or a script. Tell the user what should change.`,
+  );
+}
+
+function ownTitle({ title, content }: Item): boolean {
+  return title !== "" && !sameText(title, titleOf(content));
+}
+
 function toMemory(item: Item, scope: Scope): Memory {
-  return { id: item.id, vault: scope.name, updatedAt: item.updatedAt, text: item.content };
+  return { id: item.id, vault: scope.name, updatedAt: item.updatedAt, ...(ownTitle(item) ? { title: item.title } : {}), text: item.content };
 }
 
 /** Ranks of different vaults cannot be compared, so the best of each comes first. */

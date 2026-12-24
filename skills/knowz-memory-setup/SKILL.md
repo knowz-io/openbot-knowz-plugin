@@ -37,12 +37,15 @@ If you run inside OpenBot, do not do step 4 yourself, because it closes OpenBot 
 | Make a new Knowz vault | `knowz-openbot vault add acme --account <account> --create "Acme" --save "<rule>"` |
 | Change a rule | `knowz-openbot vault set acme --save "<rule>" --search "<rule>"` |
 | Also search the vaults below it | `knowz-openbot vault set acme --children` |
+| Let agents read a vault, and never change it | `knowz-openbot vault set rulings --protect` |
 | Give an agent a main vault | `knowz-openbot agent set "Corporate" --main work` |
 | Let it also read and write, or only read | `knowz-openbot agent set "Corporate" --also acme --read handbook` |
 | Take a vault away | `knowz-openbot agent set "Corporate" --drop acme` |
 | Choose for agents that come later | `knowz-openbot new-agents work`, or `knowz-openbot new-agents private` |
 
 4. Run `knowz-openbot show`, and give the result to the user.
+
+Protect every vault that only people should change, such as rulings, policies or contracts. Ask the user which ones these are. An agent that can write to a vault can also change and delete the notes of other people in it.
 
 ## Write good rules
 
