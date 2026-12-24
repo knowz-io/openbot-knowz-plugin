@@ -194,8 +194,11 @@ class Try {
     for (const id of this.#made) await this.#memory.forget(access, id).catch(() => left.push(id));
     if (this.#made.size > left.length) this.#print(`Deleted the ${this.#made.size - left.length} memories of this try.`);
     if (left.length > 0) this.#print(`${left.length} memories of this try could not be deleted. Delete them in Knowz, in: ${config.vaults.map((vault) => vault.name).join(", ")}.`);
-    if (this.#places.some((place) => place === "api" || place === "mcp")) {
+    if (this.#places.includes("api")) {
       this.#print("The sign-in is gone from this computer. In Knowz it stays in the list of your sign-ins until you revoke it there.");
+    }
+    if (this.#places.includes("mcp")) {
+      this.#print("The sign-in by MCP is gone from this computer. Knowz ends it by itself after 90 days at most.");
     }
   }
 

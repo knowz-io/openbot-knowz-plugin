@@ -39,7 +39,12 @@ import { type OldNote, Sync } from "./sync.ts";
 import { VERSION } from "./tools.ts";
 import { tryByHand } from "./try.ts";
 
-const REVOKE = "Its key still works until you revoke it in the settings of your Knowz account, where it is called \"Knowz memory for OpenBot\".";
+/** What stays in Knowz when a sign-in is gone from this computer. */
+const STAYS: Record<Route, string> = {
+  api: " Its key still works until you revoke it in the settings of your Knowz account, where it is called \"Knowz memory for OpenBot\".",
+  mcp: " Knowz does not list a sign-in by MCP, and ends it by itself after 90 days at most.",
+  local: "",
+};
 
 const USAGE = `knowz-openbot ${VERSION}: Knowz as the memory of OpenBot agents
 
@@ -225,10 +230,11 @@ async function main(argv: string[]): Promise<void> {
       const wanted = required(rest[1], "account remove <account>");
       const used = configExists() ? profilesOf(loadConfig()) : [];
       if (used.includes(wanted)) throw usage(`The settings use the account "${wanted}". Remove its vaults first, or run: knowz-openbot account renew ${wanted}`);
-      const file = profiles().some(({ name }) => name === wanted) && routeOf(wanted) === "local" ? localFile(wanted) : null;
+      const route = profiles().some(({ name }) => name === wanted) ? routeOf(wanted) : "api";
+      const file = localFile(wanted);
       forgetSignIn(wanted);
-      if (file) return print(`Removed the account "${wanted}". Its memories stay in ${file}`);
-      return print(`Removed the sign-in "${wanted}" from this computer. ${REVOKE}`);
+      if (route === "local") return print(`Removed the account "${wanted}". Its memories stay in ${file}`);
+      return print(`Removed the sign-in "${wanted}" from this computer.${STAYS[route]}`);
     }
     case "vaults": {
       const known = await listAccounts(configExists() ? profilesOf(loadConfig()) : []);
@@ -360,12 +366,13 @@ async function main(argv: string[]): Promise<void> {
       removeSkills();
       const { vaults, agents } = configExists() ? loadConfig() : { vaults: [], agents: [] };
       const files = profiles().filter(({ name }) => routeOf(name) === "local").map(({ name }) => localFile(name));
-      const own = profiles().filter(({ name, own }) => own && routeOf(name) !== "local");
+      const own = profiles().filter(({ name, own }) => own && routeOf(name) !== "local").map(({ name }) => ({ name, route: routeOf(name) }));
       const onServer = vaults.filter(({ profile }) => routeOf(profile) !== "local");
       for (const profile of own) forgetSignIn(profile.name);
       removeAdapterFiles();
       print("Removed the service, the skills, the settings and all agent keys. The sign-ins of your other Knowz programs were not changed.");
-      if (own.length > 0) print(`Removed the Knowz sign-ins of this program: ${own.map((profile) => profile.name).join(", ")}. ${REVOKE}`);
+      if (own.length > 0) print(`Removed the Knowz sign-ins of this program: ${own.map((profile) => profile.name).join(", ")}.`);
+      for (const { name, route } of own) print(`${name}:${STAYS[route]}`);
       const connected = agents.filter((agent) => agent.openbotId !== null).map((agent) => agent.name);
       if (connected.length > 0) print(`OpenBot still sends the memory of these agents here: ${connected.join(", ")}. In OpenBot, choose another memory in the settings of each one.`);
       for (const { name: vault, vaultId } of onServer) print(`The memories of "${vault}" stay in the Knowz vault ${vaultId}.`);

@@ -10,21 +10,19 @@ Save, search by words and by meaning, read, list, correct, and move to another v
 
 ## What does not work
 
-The file names are those of the Knowz platform. `McpToolService.cs` is in `src/Knowz.API/Services/Mcp`, and the other files are in `selfhosted/src/Knowz.MCP`.
-
 | Gap | Why | What would close it in Knowz |
 | --- | --- | --- |
-| Forget, and move to another account | No tool deletes a note (`McpToolService.cs`). Both are refused, and nothing is changed | A tool `delete_knowledge` |
-| Bring old memories of OpenBot | `create_knowledge` takes no mark that says where a note came from (`McpToolService.cs`) | A field for the path or an own id |
+| Forget, and move to another account | No tool deletes a note. Both are refused, and nothing is changed | A tool `delete_knowledge` |
+| Bring old memories of OpenBot | `create_knowledge` takes no mark that says where a note came from | A field for the path or an own id |
 | A save that is safe to repeat | The same tool makes a second note when it is called again. The program does not repeat it, says that the save is not confirmed, and compares titles before the next save | The same field, with one note for each value |
-| The day of the last change in a list | `list_matching_items` gives only the day of the first save, and that is the order (`McpToolService.cs`) | `updatedAt` in the answer, and an order by it |
-| The reason of a change | `update_knowledge` takes none, so the versions in Knowz do not name the agent (`Tools/KnowzProxyTools.cs`) | A field for it |
-| Vaults that are only for reading | `list_vaults` does not say if the user can write (`McpToolService.cs`). A save there is refused | A field for the access |
-| A sign-in for some vaults only | The page has no choice of vaults (`Endpoints/OAuthEndpoints.cs`). The program gets every vault of the user | The choice that the page of the direct way has |
-| The name of the workspace | The sign-in gives only the user and the email, and no email that is not verified (`Endpoints/OAuthEndpoints.cs`) | A field for it |
-| Titles with some signs | `search_by_title_pattern` takes `[`, `%` and `_` wrongly on PostgreSQL (`ConvertWildcardToSqlLike` in `McpToolService.cs`). The program asks without them and compares the titles itself | An escape that PostgreSQL knows |
-| A sign-in that stays | When the user signs out of the Knowz web app, Knowz ends all sign-ins by MCP of this user too (`RevokeAllForUserAsync` in `src/Knowz.Infrastructure/Services/RefreshTokenService.cs`). This is from the source and was not tried | End them only from a page that lists them |
-| The self-hosted edition | Its tools answer in another form, and refuse a save without processing (`Services/Proxy/SelfHostedToolBackend.cs`) | The same form as the platform. Until then, use the direct way there |
+| The day of the last change in a list | `list_matching_items` gives only the day of the first save, and that is the order | `updatedAt` in the answer, and an order by it |
+| The reason of a change | `update_knowledge` takes none, so the versions in Knowz do not name the agent | A field for it |
+| Vaults that are only for reading | `list_vaults` does not say if the user can write. A save there is refused | A field for the access |
+| A sign-in for some vaults only | The page has no choice of vaults. The program gets every vault of the user | The choice that the page of the direct way has |
+| The name of the workspace | The sign-in gives only the user and the email, and no email that is not verified | A field for it |
+| Titles with some signs | `search_by_title_pattern` gives `[`, `%` and `_` another meaning. The program asks without them and compares the titles itself | A way to write these signs |
+| A sign-in that stays | When the user signs out of the Knowz web app, Knowz ends all sign-ins by MCP of this user too. | End them only from a page that lists them |
+| The self-hosted edition | Its tools answer in another form, and refuse a save without processing | The same form as the platform. Until then, use the direct way there |
 
 When the person cancels on the page, Knowz sends nothing back. The program then waits until it is stopped, or for 10 minutes. `account remove` deletes the sign-in from this computer only. Knowz has no page that shows or ends one sign-in of this kind.
 
@@ -40,7 +38,7 @@ When the person cancels on the page, Knowz sends nothing back. The program then 
 | Correct | 5 |
 | Move | 3 |
 
-The first call needs 2 requests more for the session. Knowz allows 60, 120 or 300 tool calls a minute for a whole workspace, by its plan (`src/Knowz.API/Services/CommercialRateLimitTier.cs`), and two searches at a time. The program waits up to 3 seconds when Knowz asks for it. After that the agent hears that a limit is reached.
+The first call needs 2 requests more for the session. Knowz allows 60, 120 or 300 tool calls a minute for a whole workspace, by its plan, and two searches at a time. The program waits up to 3 seconds when Knowz asks for it. After that the agent hears that a limit is reached.
 
 ## Try it
 
@@ -63,4 +61,4 @@ export KNOWZ_TEST_MCP_URL=https://mcp.knowz.io KNOWZ_TEST_MCP_DIR="$KNOWZ_OPENBO
 node --test test/live/mcp.test.ts
 ```
 
-It makes four vaults with names that start with `openbot-live-`, and about 170 requests. Delete the vaults in the Knowz app after that. A small plan has room for few vaults, and for 60 tool calls a minute. `KNOWZ_TEST_MCP_ACCOUNT` names another account of the folder than `openbot`. With `ROUTE_RESULTS=1`, the results go to `docs/route-results/mcp-live.json`, and `KNOWZ_TEST_SERVER_NAME` says there which server it was.
+It makes four vaults with names that start with `openbot-live-`, and about 170 requests. Delete the vaults in the Knowz app after that. A small plan has room for few vaults, and for 60 tool calls a minute. `KNOWZ_TEST_MCP_GAP_MS=1000` leaves a second between two calls. `KNOWZ_TEST_MCP_ACCOUNT` names another account of the folder than `openbot`. With `ROUTE_RESULTS=1`, the results go to `docs/route-results/mcp-live.json`, and `KNOWZ_TEST_SERVER_NAME` says there which server it was.

@@ -11,8 +11,8 @@ import { begin, open } from "../src/store-mcp.ts";
 
 /**
  * A small stand-in for the MCP server of Knowz with its sign-in, for failures that a real one does not make on
- * request. The forms of the answers, with their odd parts, are copied from the source of Knowz 0.50: OAuthEndpoints.cs,
- * McpAuthMiddleware.cs and ProxyToolBackend.cs of the MCP server, and McpToolService.cs of the API behind it.
+ * request. The forms of the answers, with their odd parts, are those of the MCP server of Knowz 0.50
+ * and of the API behind it.
  * It is not proof that a real server works with this program: that proof is in test/live.
  */
 

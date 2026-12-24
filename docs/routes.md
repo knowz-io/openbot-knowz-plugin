@@ -13,7 +13,7 @@ Each account on this computer has one way to its memories. An agent can use vaul
 | You choose the vaults at the sign-in | Yes | No | |
 | Other programs with Knowz see the memories | Yes | Yes | No |
 
-`api` is the usual one. `mcp` is there to compare the two, and for a sign-in that is good for a shorter time. Details: [mcp](routes/mcp.md), [local](routes/local.md). What the tests found: [route-results.md](route-results.md).
+`api` is the usual one. `mcp` is there to compare the two, and it needs no key that lasts. Details: [mcp](routes/mcp.md), [local](routes/local.md). What the tests found: [route-results.md](route-results.md).
 
 **All of Knowz on your own computer.** The `local` way is a small store. If you want the search, the graph and the language model of Knowz without the cloud, run the Portable edition of Knowz on your computer. It has the same interface as the cloud, so the `api` way works with it: `knowz-openbot account add --api-url http://127.0.0.1:<port>`.
 
@@ -27,7 +27,7 @@ knowz-openbot agent set "Chief of Staff" --also home
 
 ## Try it by hand
 
-`knowz-openbot try` saves and searches as an agent would, without OpenBot. It leaves your settings, agents and vaults alone, and at the end it deletes what you saved.
+`knowz-openbot try` saves and searches as an agent would, without OpenBot. It leaves your settings, agents and vaults alone, and at the end it deletes what you saved. By MCP it cannot delete, so there it names the vault for you.
 
 ```bash
 knowz-openbot try --route local --log docs/route-results/by-hand.md

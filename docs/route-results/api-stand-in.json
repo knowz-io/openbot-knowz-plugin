@@ -1,112 +1,112 @@
 {
   "route": "api",
   "level": "stand-in",
-  "plugin": "0.4.1",
+  "plugin": "0.6.0",
   "node": "v26.13.1",
   "date": "2026-12-24",
   "rows": [
     {
       "row": "Save, then find and read it",
       "result": "pass",
-      "ms": 329,
+      "ms": 259,
       "requests": 13
     },
     {
       "row": "Save the same text again: one note",
       "result": "pass",
-      "ms": 94,
+      "ms": 37,
       "requests": 5
     },
     {
       "row": "Two agents save the same text at the same moment: one note",
       "result": "pass",
-      "ms": 49,
+      "ms": 40,
       "requests": 7
     },
     {
       "row": "Search by a word that is only at the end of a long text",
       "result": "pass",
-      "ms": 177,
+      "ms": 112,
       "requests": 12
     },
     {
       "row": "Search by meaning, with other words",
       "result": "not tested here",
-      "ms": 152,
+      "ms": 102,
       "requests": 15,
       "note": "The stand-in only finds words."
     },
     {
       "row": "Correct a short note, and one part of a long note",
       "result": "pass",
-      "ms": 254,
+      "ms": 73,
       "requests": 14
     },
     {
       "row": "Forget, and it is gone",
       "result": "pass",
-      "ms": 170,
+      "ms": 121,
       "requests": 16
     },
     {
       "row": "Move to another vault of the account",
       "result": "pass",
-      "ms": 104,
+      "ms": 40,
       "requests": 7
     },
     {
       "row": "Move to a vault of another account, and back",
       "result": "pass",
-      "ms": 187,
+      "ms": 101,
       "requests": 12
     },
     {
       "row": "List: the newest first, with the total",
       "result": "pass",
-      "ms": 196,
+      "ms": 120,
       "requests": 17
     },
     {
       "row": "Protected vault: reading works, and every change is refused",
       "result": "pass",
-      "ms": 85,
+      "ms": 45,
       "requests": 6
     },
     {
       "row": "Private to one agent: another agent does not see it",
       "result": "pass",
-      "ms": 223,
+      "ms": 165,
       "requests": 21
     },
     {
       "row": "Bring old memories of OpenBot twice: no second copy",
       "result": "pass",
-      "ms": 54,
+      "ms": 32,
       "requests": 10
     },
     {
       "row": "Sign-in limited to one vault: the server refuses the others",
       "result": "pass",
-      "ms": 56,
+      "ms": 48,
       "requests": 5
     },
     {
       "row": "The answer to a save is lost: the same save again makes no second note",
       "result": "pass",
-      "ms": 485,
+      "ms": 340,
       "requests": 8
     },
     {
       "row": "Without a network, a save fails and says so",
       "result": "pass",
-      "ms": 1041,
+      "ms": 619,
       "requests": 10
     },
     {
       "row": "The sign-in ended: the failure names the command",
       "result": "pass",
-      "ms": 43,
-      "requests": 3
+      "ms": 3,
+      "requests": 2
     }
   ]
 }

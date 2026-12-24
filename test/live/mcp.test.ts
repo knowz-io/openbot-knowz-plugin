@@ -10,7 +10,7 @@ import { testRoute } from "../matrix.ts";
  * The test list of all ways, by MCP to a real Knowz server. A person signs in before, in a folder for this test
  * only. See docs/routes/mcp.md. It leaves its vaults there, because nothing can be deleted by MCP.
  */
-const { KNOWZ_TEST_MCP_DIR: folder, KNOWZ_TEST_MCP_ACCOUNT: account = "openbot", KNOWZ_TEST_MCP_URL: url, KNOWZ_TEST_SERVER_NAME: server } = process.env;
+const { KNOWZ_TEST_MCP_DIR: folder, KNOWZ_TEST_MCP_ACCOUNT: account = "openbot", KNOWZ_TEST_MCP_URL: url, KNOWZ_TEST_MCP_GAP_MS: gap = "0", KNOWZ_TEST_SERVER_NAME: server } = process.env;
 
 testRoute(
   "the way by MCP to a real Knowz server",
@@ -51,10 +51,13 @@ function watchedNetwork(t: TestContext, origin: string) {
   const real = globalThis.fetch;
   t.after(() => void (globalThis.fetch = real));
   let [requests, lose, cut] = [0, false, false];
+  // A small plan of Knowz allows few calls a minute, and this list makes about 170.
+  let last = Promise.resolve();
   globalThis.fetch = async (input, init) => {
     if (new URL(input instanceof Request ? input.url : input).origin !== origin) return real(input, init);
     requests++;
     if (cut) throw new TypeError("fetch failed");
+    if (Number(gap) > 0) await (last = last.then(() => new Promise((resolve) => setTimeout(resolve, Number(gap)))));
     const answer = await real(input, init);
     if (!lose || !String(init?.body).includes('"create_knowledge"')) return answer;
     lose = false;

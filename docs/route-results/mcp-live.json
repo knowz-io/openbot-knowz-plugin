@@ -1,89 +1,89 @@
 {
   "route": "mcp",
   "level": "live",
-  "server": "a Knowz server of 24 December 2026 on the same Mac, with Bedrock",
-  "plugin": "0.4.1",
+  "server": "the MCP server of the same Knowz server, with 0.6 s between two calls",
+  "plugin": "0.6.0",
   "node": "v26.13.1",
   "date": "2026-12-24",
   "rows": [
     {
       "row": "Save, then find and read it",
       "result": "pass",
-      "ms": 5747,
+      "ms": 12798,
       "requests": 20
     },
     {
       "row": "Save the same text again: one note",
       "result": "pass",
-      "ms": 2433,
+      "ms": 3611,
       "requests": 5
     },
     {
       "row": "Two agents save the same text at the same moment: one note",
       "result": "pass",
-      "ms": 2332,
+      "ms": 5364,
       "requests": 8
     },
     {
       "row": "Search by a word that is only at the end of a long text",
       "result": "pass",
-      "ms": 6721,
+      "ms": 8850,
       "requests": 14
     },
     {
       "row": "Search by meaning, with other words",
       "result": "pass",
-      "ms": 3079,
+      "ms": 12422,
       "requests": 17
     },
     {
       "row": "Correct a short note, and one part of a long note",
       "result": "pass",
-      "ms": 6844,
+      "ms": 12327,
       "requests": 18
     },
     {
       "row": "Forget, and it is gone",
       "result": "cannot",
-      "ms": 1150,
+      "ms": 3392,
       "requests": 5,
       "note": "Refused, and the note is still there."
     },
     {
       "row": "Move to another vault of the account",
       "result": "pass",
-      "ms": 3515,
+      "ms": 4668,
       "requests": 7
     },
     {
       "row": "Move to a vault of another account, and back",
       "result": "cannot",
-      "ms": 31145,
+      "ms": 6432,
       "requests": 9,
       "note": "A move out is refused before anything is saved. A move in works."
     },
     {
       "row": "List: the newest first, with the total",
       "result": "pass",
-      "ms": 8283,
+      "ms": 15911,
       "requests": 18
     },
     {
       "row": "Protected vault: reading works, and every change is refused",
       "result": "pass",
-      "ms": 1146,
+      "ms": 4030,
       "requests": 6
     },
     {
       "row": "Private to one agent: another agent does not see it",
       "result": "pass",
-      "ms": 3928,
+      "ms": 18829,
       "requests": 27
     },
     {
       "row": "Bring old memories of OpenBot twice: no second copy",
       "result": "cannot",
-      "ms": 1,
+      "ms": 0,
       "requests": 0,
       "note": "Refused before the first one."
     },
@@ -97,13 +97,13 @@
     {
       "row": "The answer to a save is lost: the same save again makes no second note",
       "result": "pass",
-      "ms": 528,
+      "ms": 4020,
       "requests": 6
     },
     {
       "row": "Without a network, a save fails and says so",
       "result": "pass",
-      "ms": 636,
+      "ms": 615,
       "requests": 11
     },
     {
