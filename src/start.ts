@@ -190,7 +190,8 @@ export function continueInstalled(args: string[], print: Print): number | null {
   return spawnSync(join(prefix, "bin", "knowz-openbot"), args, { stdio: "inherit" }).status ?? 1;
 }
 
-class Questions {
+/** Asks a person in the terminal. */
+export class Questions {
   #lines: Interface = this.#open();
 
   async choose(question: string, choices: string[]): Promise<number> {

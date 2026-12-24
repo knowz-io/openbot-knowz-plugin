@@ -19,13 +19,14 @@ import {
 import { expectPerson, keychainWaits } from "./credentials.ts";
 import { adapterState, runDoctor } from "./doctor.ts";
 import { MemoryError, toMemoryError } from "./errors.ts";
-import { addressOf, addVault, agentNamed, apiFor, connect, disconnect, privateVault, renewAccount, vaultNamed } from "./manage.ts";
+import { addressOf, addVault, agentNamed, apiFor, connect, disconnect, privateVault, readOldMemories, renewAccount, vaultNamed } from "./manage.ts";
 import { MemoryService } from "./memory.ts";
 import { createAdapterServer, listen } from "./server.ts";
 import { installService, uninstallService } from "./service.ts";
 import { checkVaults, newSettingsLink, profilesOf } from "./settings.ts";
 import { installSkills, removeSkills, setupGuide } from "./skills.ts";
-import { continueInstalled, start } from "./start.ts";
+import { continueInstalled, Questions, start } from "./start.ts";
+import { type OldNote, Sync } from "./sync.ts";
 import { VERSION } from "./tools.ts";
 
 const USAGE = `knowz-openbot ${VERSION}: Knowz as the memory of OpenBot agents
@@ -54,6 +55,8 @@ const USAGE = `knowz-openbot ${VERSION}: Knowz as the memory of OpenBot agents
   new-agents <vault> | private           The main vault of agents that you make later
 
   connect | disconnect                   Switch all OpenBot agents to Knowz, or back (macOS, restarts OpenBot)
+  sync [--yes] [--similar] [--json]      Bring what OpenBot remembered before into Knowz, without duplicates (macOS, restarts OpenBot)
+                                         It shows the list first. --similar also copies what is nearly the same as a note
   doctor [--read-only]                   Check everything, with one test memory
   service install | uninstall            Keep the adapter running (macOS)
   serve                                  Run the adapter in this terminal
@@ -95,6 +98,7 @@ async function main(argv: string[]): Promise<void> {
       read: { type: "string", multiple: true, default: [] },
       drop: { type: "string", multiple: true, default: [] },
       "read-only": { type: "boolean", default: false },
+      similar: { type: "boolean", default: false },
       "print-key": { type: "boolean", default: false },
       json: { type: "boolean", default: false },
       help: { type: "boolean", short: "h", default: false },
@@ -247,6 +251,8 @@ async function main(argv: string[]): Promise<void> {
       return;
     case "disconnect":
       return disconnect(print);
+    case "sync":
+      return syncMemories(values);
     case "service install":
       loadConfig();
       installService();
@@ -305,6 +311,46 @@ function show(config: AdapterConfig, json: boolean): void {
 function showAgent({ name, main, also }: AdapterConfig["agents"][number]): void {
   const others = also.map(({ vault, write }) => `${vault}${write ? "" : " (read only)"}`);
   print(`  ${name}: saves to ${main}${others.length > 0 ? `, also uses ${others.join(", ")}` : ""}`);
+}
+
+/** Shows the list, and copies only after a yes. Without a person at the terminal, the yes is the option --yes. */
+async function syncMemories({ yes, similar, json }: { yes: boolean; similar: boolean; json: boolean }): Promise<void> {
+  const questions = process.stdin.isTTY && process.stdout.isTTY && !yes && !json ? new Questions() : null;
+  const say = (line: string) => void process.stderr.write(`${line}\n`);
+  try {
+    if (questions && !(await questions.yes("OpenBot closes and opens again, because only its own window can read its memories. Continue?"))) return;
+    const old = await readOldMemories();
+    const sync = new Sync(new MemoryService(apiFor));
+    const every = (doing: string, total: number) => (done: number) => void (done > 0 && done % 10 === 0 && say(`${doing} ${done} of ${total}`));
+    if (old.length > 0) say(`OpenBot is open again. Looking in Knowz for ${old.length} memories.`);
+    const notes = await sync.preview(loadConfig(), old, every("Looked for", old.length));
+    if (!json) printNotes(notes, similar);
+    const wanted = notes.filter((note) => note.state === "new" || (similar && note.state === "similar"));
+    const go = wanted.length > 0 && (yes || Boolean(questions && (await questions.yes(`\nCopy ${wanted.length} into Knowz? They also stay in OpenBot.`))));
+    const result = go ? await sync.copy(loadConfig(), wanted, every("Copied", wanted.length)) : null;
+    if (json) return print(JSON.stringify({ memories: notes, result }, null, 2));
+    if (!result) return print(wanted.length === 0 ? "Nothing to copy." : `Nothing was copied.${questions ? "" : " To copy them, run this again with --yes."}`);
+    print(`Copied ${result.copied}.${result.there > 0 ? ` ${result.there} were in Knowz in the meantime.` : ""}`);
+    for (const { agent, text, reason } of result.failed) print(`NOT COPIED: ${agent}: "${oneLine(text)}". ${reason}`);
+    if (result.failed.length === 0) return;
+    print("Run this again to copy the rest.");
+    process.exitCode = 1;
+  } finally {
+    questions?.close();
+  }
+}
+
+function printNotes(notes: OldNote[], similar: boolean): void {
+  const fresh = notes.filter((note) => note.state === "new");
+  const alike = notes.filter((note) => note.state === "similar");
+  print(`${notes.length} memories in OpenBot: ${fresh.length} new, ${notes.length - fresh.length - alike.length} already in Knowz, ${alike.length} nearly the same as a note.`);
+  for (const vault of new Set(fresh.map((note) => note.vault))) {
+    print(`\nNew, for "${vault}"`);
+    for (const { agent, text } of fresh.filter((note) => note.vault === vault)) print(`  ${agent}: ${oneLine(text)}`);
+  }
+  if (alike.length === 0) return;
+  print(`\nNearly the same as a note${similar ? "" : ". These are left out. To copy them too, use --similar"}`);
+  for (const { agent, text, like } of alike) print(`  ${agent}: ${oneLine(text)}\n    is like: ${oneLine(like ?? "")}`);
 }
 
 function renameVault(config: AdapterConfig, from: string, to: string): void {

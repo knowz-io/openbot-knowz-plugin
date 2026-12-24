@@ -86,6 +86,21 @@ knowz-openbot account add
 
 This opens the browser, and the new account is then in the list on the settings page. It does not change the account that your other Knowz programs use.
 
+### Bring the old memories of OpenBot
+
+What OpenBot remembered before stays in OpenBot, and connected agents do not see it. To bring it into Knowz, run:
+
+```bash
+knowz-openbot sync
+```
+
+OpenBot closes and opens again once, because only its own window can read its memories. Then you see the list, and nothing is copied before you say yes.
+
+- Each memory goes to the main vault of its agent, with the date that it had in OpenBot. OpenBot keeps its own copy.
+- A memory that is in Knowz already is not copied again, however often you run it. That is also true for one that was corrected, moved or forgotten in Knowz after the copy, and for a fact that two agents of one vault share.
+- A memory that says nearly the same as a note is shown next to that note and left out. `--similar` copies these too.
+- Memories that you archived in OpenBot, and the memory of group channels, are not in the list.
+
 ### New agents
 
 OpenBot has no setting for the memory of new agents. Run `knowz-openbot connect` after you make one. It restarts OpenBot. On the settings page, you choose which vault such agents get.
@@ -131,7 +146,7 @@ macOS can ask whether `node` may use the `knowz-cli` item of your keychain. Ente
 | | |
 | --- | --- |
 | Update | Run the install command again. Agents, vaults and rules stay as they are. |
-| Go back to OpenBot memory | `knowz-openbot disconnect`. The older OpenBot memories are there again. What was saved in Knowz stays in Knowz. |
+| Go back to OpenBot memory | `knowz-openbot disconnect`. The older OpenBot memories are there again, also those that `sync` copied. What was saved in Knowz stays in Knowz. |
 | Uninstall | `knowz-openbot disconnect`, then `knowz-openbot uninstall`, then `npm uninstall -g @knowzai/openbot-memory` |
 
 `uninstall` prints the vaults that stay in Knowz. To use one again later, give its ID to `start --vault <id>`.

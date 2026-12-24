@@ -12,7 +12,7 @@ import {
   type VaultConfig,
 } from "./config.ts";
 import { addAccount } from "./accounts.ts";
-import { type Admission, connectAgents, disconnectAgents, type OpenBotAgent } from "./connect.ts";
+import { type Admission, connectAgents, disconnectAgents, type OldMemory, oldMemories, type OpenBotAgent } from "./connect.ts";
 import { readSignIn } from "./credentials.ts";
 import { adapterState } from "./doctor.ts";
 import { MemoryError } from "./errors.ts";
@@ -143,7 +143,7 @@ export async function connect(print: Print): Promise<boolean> {
     print(`Removed, because OpenBot does not have them any more: ${gone.map((agent) => agent.name).join(", ")}. Their memories stay in Knowz.`);
   }
   if (result.olderMemories > 0) {
-    print(`${result.olderMemories} older memories stay in OpenBot. The agents do not see them now. "knowz-openbot disconnect" brings them back.`);
+    print(`${result.olderMemories} older memories stay in OpenBot. The agents do not see them now. "knowz-openbot sync" brings them into Knowz.`);
   }
   for (const agent of result.failed) print(`FAILED: ${agent.name}: ${agent.reason}`);
   return result.failed.length === 0;
@@ -154,6 +154,13 @@ export async function disconnect(print: Print): Promise<void> {
   const address = addressOf(loadConfig());
   const changed = await inOpenBot((openbot) => disconnectAgents(openbot, address));
   print(`OpenBot memory is back for: ${changed.join(", ") || "no agent"}. What was saved in Knowz stays in Knowz.`);
+}
+
+/** OpenBot shows its own memories only to its window, so this restarts it too. */
+export async function readOldMemories(): Promise<OldMemory[]> {
+  requireOpenBot();
+  const address = addressOf(loadConfig());
+  return inOpenBot((openbot) => oldMemories(openbot, address));
 }
 
 /** Restarts OpenBot to change its settings, and always opens it again in the normal way. */

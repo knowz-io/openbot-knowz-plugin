@@ -75,15 +75,19 @@ export type VaultConfig = AdapterConfig["vaults"][number];
 /** The bank that OpenBot chose for each key of `agent add`, by key hash. Only the server writes this file. */
 const Pins = z.record(z.string(), z.string());
 
+/** The IDs of the OpenBot memories that were copied to Knowz, so one that was forgotten there does not come back. */
+const Copied = z.array(z.string());
+
 const configPath = () => join(adapterDirectory(), "config.json");
 const pinsPath = () => join(adapterDirectory(), "banks.json");
+const copiedPath = () => join(adapterDirectory(), "copied.json");
 
 export const logPath = () => join(adapterDirectory(), "adapter.log");
 export const ticketPath = () => join(adapterDirectory(), "settings-ticket.json");
 
 /** Removes only the files of the adapter, because the user can choose a folder that has other files. */
 export function removeAdapterFiles(): void {
-  for (const path of [configPath(), pinsPath(), logPath(), ticketPath()]) rmSync(path, { force: true });
+  for (const path of [configPath(), pinsPath(), copiedPath(), logPath(), ticketPath()]) rmSync(path, { force: true });
   rmSync(ownAccountsDirectory(), { recursive: true, force: true });
   if (existsSync(adapterDirectory()) && readdirSync(adapterDirectory()).length === 0) rmdirSync(adapterDirectory());
 }
@@ -220,12 +224,19 @@ export function freeVaultName(config: AdapterConfig, text: string): string {
   return freeName(slugOf(text, 40) || "vault", config.vaults.map((vault) => vault.name));
 }
 
-export function readPins(): Record<string, string> {
-  if (!existsSync(pinsPath())) return {};
+export const readPins = (): Record<string, string> => readList(pinsPath(), Pins, {});
+export const readCopied = (): Set<string> => new Set(readList(copiedPath(), Copied, []));
+
+export function addCopied(id: string): void {
+  writePrivateFile(copiedPath(), `${JSON.stringify([...readCopied().add(id)])}\n`);
+}
+
+function readList<T>(path: string, schema: z.ZodType<T>, empty: T): T {
+  if (!existsSync(path)) return empty;
   try {
-    return Pins.parse(JSON.parse(readFileSync(pinsPath(), "utf8")));
+    return schema.parse(JSON.parse(readFileSync(path, "utf8")));
   } catch (error) {
-    throw new MemoryError("config", `${pinsPath()} is damaged. Delete it, then try again.`, { cause: error });
+    throw new MemoryError("config", `${path} is damaged. Delete it, then try again.`, { cause: error });
   }
 }
 

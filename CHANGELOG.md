@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.6.0
+
+- **`sync` brings the old memories of OpenBot into Knowz.** It shows the list first. A second run adds only what is new, and does not bring back what was corrected, moved or forgotten in Knowz.
+- A save looks for the same text with fewer requests to Knowz.
+
 ## 0.4.1
 
 - A change just after a save works. Knowz can still work on the note then and refuses the change (HTTP 409), so the plugin now tries again for a few seconds.

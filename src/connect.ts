@@ -9,6 +9,15 @@ export interface OpenBotAgent {
   name: string;
 }
 
+/** A memory in OpenBot's own database. */
+export interface OldMemory {
+  id: string;
+  agentId: string;
+  text: string;
+  /** The last change in OpenBot. */
+  writtenAt: string;
+}
+
 interface MemoryChoice {
   memory: string;
   account: { mcpServerId: string; url?: string } | null;
@@ -99,6 +108,17 @@ export async function disconnectAgents(openbot: OpenBotCalls, address: string): 
   }
   await removeTools(openbot, address);
   return changed;
+}
+
+/** What OpenBot saved itself for the agents that remember in Knowz now. OpenBot keeps it, and does not show it to them. */
+export async function oldMemories(openbot: OpenBotCalls, address: string): Promise<OldMemory[]> {
+  const found: OldMemory[] = [];
+  for (const agent of await agents(openbot)) {
+    if (!isOurs(await memoryOf(openbot, agent), address)) continue;
+    const list: { id: string; text: string; updatedAt: string }[] = await openbot.call("agent.listMemories", agent.id, LOCAL);
+    found.push(...list.map(({ id, text, updatedAt }) => ({ id, agentId: agent.id, text, writtenAt: updatedAt })));
+  }
+  return found;
 }
 
 /** OpenBot opens a new server to every agent, so it stays off until it is limited to the one that owns the key. */

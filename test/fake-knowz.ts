@@ -14,6 +14,9 @@ interface StoredItem {
   content: string;
   vaultId: string;
   filePath: string | null;
+  contentHash?: string;
+  /** The day that Knowz shows for the note. */
+  primaryDate?: string;
   updatedAt: string;
 }
 
@@ -146,13 +149,17 @@ export class FakeKnowz {
     if (path === "/api/v1/knowledge" && method === "POST") {
       if (!this.vaults.has(body.vaultId)) return fail(404);
       const same = [...this.items.values()].find((item) => item.filePath === body.filePath && item.vaultId === body.vaultId);
-      const item = same ?? { ...this.#stored(body), id: randomUUID() };
+      // A second save with the same path changes nothing, unless the note was changed since: then the old text comes back.
+      const item = same?.contentHash === body.contentHash && same ? same : { ...this.#stored(body), id: same?.id ?? randomUUID() };
       this.items.set(item.id, item);
       return ok({ id: item.id });
     }
     if (path === "/api/v1/knowledge" && method === "GET") {
-      const vaults = this.#reach(url.searchParams.get("vaultId") ?? "", url.searchParams.get("includeDescendants") === "true");
-      const all = [...this.items.values()].filter((item) => vaults.has(item.vaultId)).reverse();
+      const vaultId = url.searchParams.get("vaultId");
+      const vaults = vaultId ? this.#reach(vaultId, url.searchParams.get("includeDescendants") === "true") : new Set(this.vaults.keys());
+      const path = url.searchParams.get("pathPrefix");
+      const below = (item: StoredItem) => path === null || item.filePath === path || item.filePath?.startsWith(`${path}/`);
+      const all = [...this.items.values()].filter((item) => vaults.has(item.vaultId) && below(item)).reverse();
       const size = Number(url.searchParams.get("pageSize"));
       const start = (Number(url.searchParams.get("pageNumber")) - 1) * size;
       return ok({ items: all.slice(start, start + size).map(({ content: _, ...rest }) => rest), totalCount: all.length });
@@ -178,6 +185,7 @@ export class FakeKnowz {
       if (method === "DELETE") this.items.delete(id);
       if (method === "PUT") {
         for (const field of ["title", "content", "vaultId"] as const) if (body[field]) item[field] = body[field];
+        if (body.content) item.contentHash = randomUUID();
         item.updatedAt = new Date().toISOString();
       }
       return ok(item);
@@ -188,7 +196,8 @@ export class FakeKnowz {
   #stored(body: any): Omit<StoredItem, "id"> {
     // The real server also changes long dashes and repeated spaces.
     const content = String(body.content).replace(/\s*[\u2013\u2014]\s*/gu, " - ").replace(/ {3,}/gu, "  ").trim().slice(0, this.cutsText ? 10 : undefined);
-    return { title: body.title, content, vaultId: body.vaultId, filePath: body.filePath ?? null, updatedAt: new Date().toISOString() };
+    const { title, vaultId, filePath = null, contentHash, primaryDate } = body;
+    return { title, content, vaultId, filePath, contentHash, primaryDate, updatedAt: new Date().toISOString() };
   }
 
   /** The vault, and with `below` also the vaults under it. */

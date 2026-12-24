@@ -1,6 +1,6 @@
 import type { AdapterConfig, VaultConfig } from "./config.ts";
 import { MemoryError, toMemoryError } from "./errors.ts";
-import type { Item, KnowzApi } from "./knowz-api.ts";
+import type { Hit, Item, KnowzApi, Origin } from "./knowz-api.ts";
 import { type Access, type Scope, scopeForSave, scopeNamed, scopesForSearch, type Selection } from "./scopes.ts";
 
 export const MAX_MEMORY_CHARS = 8_000;
@@ -9,6 +9,9 @@ const MAX_TITLE_CHARS = 120;
 const MEANING_HITS = 8;
 const WORD_HITS = 3;
 const DUPLICATE_CANDIDATES = 20;
+const SIMILAR_CANDIDATES = 3;
+/** A search answer has at least this much of a note. */
+const SAME_START = 200;
 /** An answer always has a note of this length in full. A longer one can be shortened, so it is only changed in parts. */
 export const WHOLE_NOTE_CHARS = 1_500;
 /** OpenBot cuts a result at 16,000 characters, so a long note is read in parts. */
@@ -102,7 +105,7 @@ export class MemoryService {
           api.semanticSearch(scope.vaultId, wanted, MEANING_HITS, scope.children),
           api.wordSearch(scope.vaultId, wanted, WORD_HITS, scope.children),
         ]);
-        const ids = [...new Set([...meaning.ids, ...words])];
+        const ids = [...new Set([...meaning.hits, ...words].map((hit) => hit.id))];
         const memories = await Promise.all(ids.map((id) => this.#read(id, scope)));
         // Knowz also reports an empty vault as incomplete, and there is nothing to miss in one.
         const complete = meaning.complete || (await api.listItems(scope.vaultId, 1, 1, scope.children)).total === 0;
@@ -196,11 +199,39 @@ export class MemoryService {
     );
   }
 
-  async #saveIn(scope: Scope, text: string, title = titleOf(text)): Promise<SaveResult> {
+  /** The IDs of the OpenBot memories that already have a note in this account. */
+  async originsIn(profile: string): Promise<Set<string>> {
+    return new Set((await this.api(profile).listOrigins()).keys());
+  }
+
+  /** Looks for the same text in the vault, and gives the texts that come nearest. */
+  async compare(scope: Scope, text: string): Promise<{ same: boolean; others: string[] }> {
+    const api = this.api(scope.profile);
+    const [words, meaning] = await Promise.all([
+      api.wordSearch(scope.vaultId, titleOf(text), DUPLICATE_CANDIDATES),
+      api.semanticSearch(scope.vaultId, text.slice(0, MAX_QUERY_CHARS), SIMILAR_CANDIDATES),
+    ]);
+    if (await this.#sameAmong(words, scope, text)) return { same: true, others: [] };
+    const near = [...words.slice(0, SIMILAR_CANDIDATES), ...meaning.hits].map((hit) => hit.start);
+    return { same: false, others: near.filter((other) => other !== "") };
+  }
+
+  /** Saves a memory of OpenBot, unless its note exists. That note can be corrected or in another vault now, so it is not touched. */
+  async copyIn(scope: Scope, content: string, origin: Origin): Promise<SaveResult> {
+    const text = checkedText(content);
+    const [note] = (await this.api(scope.profile).listOrigins(origin.id)).values();
+    const memory = note === undefined ? null : await this.api(scope.profile).getItem(note);
+    if (memory) return { memory: toMemory(memory, scope), created: false };
+    return this.#saveIn(writable(scope), text, titleOf(text), origin);
+  }
+
+  async #saveIn(scope: Scope, text: string, title = titleOf(text), origin?: Origin): Promise<SaveResult> {
     return this.#inVault(scope.vaultId, async () => {
-      const existing = await this.#findSame(scope, text);
+      const api = this.api(scope.profile);
+      // A note with the same title ranks first, so equal text is always among the candidates.
+      const existing = await this.#sameAmong(await api.wordSearch(scope.vaultId, titleOf(text), DUPLICATE_CANDIDATES), scope, text);
       if (existing) return { memory: existing, created: false };
-      const id = await this.api(scope.profile).createItem(scope.vaultId, title, text);
+      const id = await api.createItem(scope.vaultId, title, text, origin);
       return { memory: await this.#confirm(id, scope, text), created: true };
     });
   }
@@ -288,11 +319,11 @@ export class MemoryService {
     return this.#above(vaultId, closed.map((entry) => ({ ...entry, profile, children: true })));
   }
 
-  async #findSame(scope: Scope, text: string): Promise<Memory | null> {
-    // An item with the same title ranks first, so equal text is always among the candidates.
+  /** Reads only the hits that begin like the text, because each one costs a request. */
+  async #sameAmong(hits: Hit[], scope: Scope, text: string): Promise<Memory | null> {
     const only = { ...scope, children: false };
-    const ids = await this.api(scope.profile).wordSearch(scope.vaultId, titleOf(text), DUPLICATE_CANDIDATES);
-    const candidates = await Promise.all(ids.map((id) => this.#read(id, only)));
+    const alike = hits.filter(({ start }) => tidy(text).startsWith(tidy(start).slice(0, SAME_START)));
+    const candidates = await Promise.all(alike.map(({ id }) => this.#read(id, only)));
     return candidates.find((memory) => memory !== null && sameText(memory.text, text)) ?? null;
   }
 
@@ -372,16 +403,18 @@ function titleOf(text: string): string {
 }
 
 /** Knowz tidies white space, quotes, long dashes and bullets when it saves. Nothing else may differ. */
-function sameText(left: string, right: string): boolean {
-  const tidy = (value: string) =>
-    value
-      .normalize("NFC")
-      .replace(/[\u201C\u201D]/gu, '"')
-      .replace(/[\u2018\u2019]/gu, "'")
-      .replace(/[·○●▪▫◦‣⁃]/gu, "•")
-      .replace(/\s*[-\u2013\u2014]\s*/gu, "-")
-      .replace(/\s+/gu, " ")
-      .trim();
+function tidy(text: string): string {
+  return text
+    .normalize("NFC")
+    .replace(/[\u201C\u201D]/gu, '"')
+    .replace(/[\u2018\u2019]/gu, "'")
+    .replace(/[·○●▪▫◦‣⁃]/gu, "•")
+    .replace(/\s*[-\u2013\u2014]\s*/gu, "-")
+    .replace(/\s+/gu, " ")
+    .trim();
+}
+
+export function sameText(left: string, right: string): boolean {
   return tidy(left) === tidy(right);
 }
 
