@@ -1,6 +1,9 @@
 import type { AdapterConfig, VaultConfig } from "./config.ts";
+import { versionOf } from "./credentials.ts";
 import { MemoryError, toMemoryError } from "./errors.ts";
-import type { Hit, Item, KnowzApi, Origin } from "./knowz-api.ts";
+import { pause, sameId } from "./helpers.ts";
+import type { Hit, Item, Origin } from "./knowz-api.ts";
+import type { MemoryStore } from "./store.ts";
 import { type Access, type Scope, scopeForSave, scopeNamed, scopesForSearch, type Selection } from "./scopes.ts";
 
 export const MAX_MEMORY_CHARS = 8_000;
@@ -45,6 +48,8 @@ export interface RecallResult {
   memories: Memory[];
   /** False when search by meaning did not cover everything. */
   complete: boolean;
+  /** Searched vaults whose store has no search by meaning at all. */
+  byWords: string[];
   searched: string[];
   left: Scope[];
   /** Vaults that did not answer. The other vaults can still have the memory. */
@@ -56,6 +61,8 @@ export interface VaultStatus {
   write: boolean;
   /** Absent when Knowz did not answer for this vault. */
   knowz_vault?: string;
+  /** Only for a vault that is not on a Knowz server. */
+  kept?: "in a file on this computer";
   memories?: number;
   problem?: string;
   save: string;
@@ -67,22 +74,26 @@ interface Owned {
   scope: Scope;
 }
 
-/** Memory operations for one authenticated agent. Knowz is the only store: nothing is cached or queued here. */
+/** Memory operations for one authenticated agent. Each vault is in one store, and nothing is cached or queued here. */
 export class MemoryService {
-  readonly #apiFor: (profile: string) => KnowzApi;
-  readonly #apis = new Map<string, KnowzApi>();
+  readonly #storeFor: (profile: string) => MemoryStore;
+  readonly #stores = new Map<string, { version: string; store: MemoryStore }>();
   readonly #vaultLocks = new Map<string, Promise<unknown>>();
   readonly #trees = new Map<string, { until: number; parents: Promise<Map<string, string | null>> }>();
 
-  /** `apiFor` makes the client of one Knowz account. It is called once for each. */
-  constructor(apiFor: (profile: string) => KnowzApi) {
-    this.#apiFor = apiFor;
+  /** `storeFor` opens the store of one account. It is called again when the name belongs to another account. */
+  constructor(storeFor: (profile: string) => MemoryStore) {
+    this.#storeFor = storeFor;
   }
 
-  api(profile: string): KnowzApi {
-    const known = this.#apis.get(profile) ?? this.#apiFor(profile);
-    this.#apis.set(profile, known);
-    return known;
+  api(profile: string): MemoryStore {
+    const version = versionOf(profile);
+    const known = this.#stores.get(profile);
+    if (known?.version === version) return known.store;
+    const store = this.#storeFor(profile);
+    this.#stores.set(profile, { version, store });
+    this.#trees.delete(profile);
+    return store;
   }
 
   /** Saves to the named vault, else to the main vault of the agent. */
@@ -107,9 +118,10 @@ export class MemoryService {
         ]);
         const ids = [...new Set([...meaning.hits, ...words].map((hit) => hit.id))];
         const memories = await Promise.all(ids.map((id) => this.#readFor(access, id, scope.profile)));
+        const byWords = api.lacks.includes("meaning");
         // Knowz also reports an empty vault as incomplete, and there is nothing to miss in one.
-        const complete = meaning.complete || (await api.listItems(scope.vaultId, 1, 1, scope.children)).total === 0;
-        return { memories: memories.filter((memory) => memory !== null), complete };
+        const complete = meaning.complete || byWords || (await api.listItems(scope.vaultId, 1, 1, scope.children)).total === 0;
+        return { memories: memories.filter((memory) => memory !== null), complete, byWords: byWords ? [scope.name] : [] };
       }),
     );
     const found = answers.flatMap((answer) => (answer.status === "fulfilled" ? [answer.value] : []));
@@ -120,6 +132,7 @@ export class MemoryService {
     return {
       memories: interleave(found.map((entry) => entry.memories)).filter(({ id }) => !seen.has(id) && Boolean(seen.add(id))),
       complete: found.every((entry) => entry.complete),
+      byWords: found.flatMap((entry) => entry.byWords),
       searched: scopes.filter((_, index) => !errors[index]).map((scope) => scope.name),
       left,
       failed: scopes.flatMap((scope, index) => (errors[index] ? [{ vault: scope.name, reason: toMemoryError(errors[index]).message }] : [])),
@@ -168,6 +181,10 @@ export class MemoryService {
       await settled(() => api.updateItem(id, { vaultId: to.vaultId, changeReason: `Moved to ${to.name} by an OpenBot agent` }));
       return this.#confirm(id, to, memory.text);
     }
+    // Asked before anything is saved, because a copy that stays behind could not be corrected or forgotten together with the new one.
+    if (this.api(from.profile).lacks.includes("forget")) {
+      throw new MemoryError("unsupported", `A memory cannot leave "${from.name}", because that vault is connected by MCP, and nothing can be deleted there. Nothing was changed.`);
+    }
     // Knowz cannot move between accounts. The old one goes only after the new one is confirmed.
     const { memory: saved } = await this.#saveIn(to, memory.text, memory.title);
     await this.#delete(id, from).catch((error: unknown) => {
@@ -191,7 +208,7 @@ export class MemoryService {
         try {
           const api = this.api(scope.profile);
           const [vault, page] = await Promise.all([api.getVault(scope.vaultId), api.listItems(scope.vaultId, 1, 1, scope.children)]);
-          return { vault: name, write: scope.write && vault.canWrite, knowz_vault: vault.name, memories: page.total, save, search };
+          return { vault: name, write: scope.write && vault.canWrite, knowz_vault: vault.name, ...(api.route === "local" && { kept: "in a file on this computer" as const }), memories: page.total, save, search };
         } catch (error) {
           return { vault: name, write: false, problem: toMemoryError(error).message, save, search };
         }
@@ -201,7 +218,8 @@ export class MemoryService {
 
   /** The IDs of the OpenBot memories that already have a note in this account. */
   async originsIn(profile: string): Promise<Set<string>> {
-    return new Set((await this.api(profile).listOrigins()).keys());
+    const api = this.api(profile);
+    return new Set(api.lacks.includes("origins") ? [] : (await api.listOrigins()).keys());
   }
 
   /** Looks for the same text in the vault, and gives the texts that come nearest. */
@@ -219,6 +237,9 @@ export class MemoryService {
   /** Saves a memory of OpenBot, unless its note exists. That note can be corrected or in another vault now, so it is not touched. */
   async copyIn(scope: Scope, content: string, origin: Origin): Promise<SaveResult> {
     const text = checkedText(content);
+    if (this.api(scope.profile).lacks.includes("origins")) {
+      throw new MemoryError("unsupported", `Old memories cannot go to "${scope.name}", because that vault is connected by MCP, and a second copy could not be told from the first. Choose another vault. Nothing was changed.`);
+    }
     const [note] = (await this.api(scope.profile).listOrigins(origin.id)).values();
     const memory = note === undefined ? null : await this.api(scope.profile).getItem(note);
     if (memory) return { memory: toMemory(memory, scope), created: false };
@@ -380,7 +401,7 @@ async function settled<T>(change: () => Promise<T>): Promise<T> {
     } catch (error) {
       if (!(error instanceof MemoryError && error.kind === "busy")) throw error;
     }
-    await new Promise((resolve) => setTimeout(resolve, waitMs));
+    await pause(waitMs);
   }
   return change();
 }
@@ -430,10 +451,6 @@ function tidy(text: string): string {
 
 export function sameText(left: string, right: string): boolean {
   return tidy(left) === tidy(right);
-}
-
-function sameId(left: string, right: string): boolean {
-  return left.toLowerCase() === right.toLowerCase();
 }
 
 /** An agent with a terminal looked for another way after a short refusal, so this one names it. */

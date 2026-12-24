@@ -3,16 +3,16 @@ import { readFileSync, rmSync } from "node:fs";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { z } from "zod";
 import { listAccounts, openAccount } from "./accounts.ts";
-import { apiUrlOf, isSignedIn } from "./credentials.ts";
+import { isSignedIn, routeOf, serverOf } from "./credentials.ts";
 import type { Activity } from "./activity.ts";
 import { type AdapterConfig, AnyNewAgents, ConfigParts, loadConfig, profilesOf, saveConfig, ticketPath } from "./config.ts";
 import { MemoryError, toMemoryError } from "./errors.ts";
 import { writePrivateFile } from "./files.ts";
-import { checkVaults, renewAccount } from "./manage.ts";
+import { accountToRenew, checkVaults, renewAccount } from "./manage.ts";
 import type { MemoryService } from "./memory.ts";
 import { addNewVaults } from "./new-vaults.ts";
 import type { OpenBotWork } from "./openbot-work.ts";
-import { beginSignIn } from "./sign-in.ts";
+import { ROUTE_TEXT, ROUTES } from "./store.ts";
 
 /** The page itself has nothing private, so these need no session. */
 const FILES: Record<string, [name: string, type: string]> = {
@@ -35,7 +35,7 @@ const Change = z.strictObject({
   newAgents: AnyNewAgents,
 });
 const OneAccount = z.strictObject({ profile: ConfigParts.profile });
-const NewSignIn = z.strictObject({ renew: ConfigParts.profile.optional() });
+const NewSignIn = z.strictObject({ renew: ConfigParts.profile.optional(), route: z.enum(["api", "mcp", "local"]).optional() });
 const NewVault = z.strictObject({ profile: ConfigParts.profile, title: z.string().trim().min(1).max(120), description: z.string().max(500) });
 const Copy = z.strictObject({ notes: z.array(z.strictObject({ id: z.string(), vault: ConfigParts.vaultName })).max(5_000) });
 
@@ -102,11 +102,11 @@ export class SettingsPage {
         case "POST /api/account": {
           const { profile } = parsed(OneAccount, body);
           if (!isSignedIn(profile)) throw new MemoryError("signin", `This computer has no Knowz sign-in "${profile}".`);
-          const { label } = await openAccount(profile);
-          return send(response, 200, { profile, label, vaults: await this.#memory.api(profile).listVaults() });
+          const { label, lacks } = await openAccount(profile);
+          return send(response, 200, { profile, label, lacks, vaults: await this.#memory.api(profile).listVaults() });
         }
         case "POST /api/sign-in":
-          return send(response, 200, await this.#signIn(parsed(NewSignIn, body).renew));
+          return send(response, 200, await this.#signIn(parsed(NewSignIn, body)));
         case "GET /api/sign-in":
           return send(response, 200, this.#newAccount ?? { state: "none" });
         case "GET /api/work":
@@ -147,16 +147,22 @@ export class SettingsPage {
   }
 
   /** Begins a sign-in in the browser. The page asks for its state until it ends. A new one replaces the last. */
-  async #signIn(renew: string | undefined): Promise<NewAccount> {
+  async #signIn({ renew, route: wanted }: z.infer<typeof NewSignIn>): Promise<NewAccount> {
+    if (renew !== undefined && routeOf(renew) === "local") throw new MemoryError("invalid", `"${renew}" is a file on this computer. It has no sign-in that can end.`);
+    if (renew !== undefined) accountToRenew(renew);
     this.#stopSignIn?.();
-    const signIn = await beginSignIn(apiUrlOf(renew ?? loadConfig().profile));
+    const route = renew === undefined ? (wanted ?? "api") : routeOf(renew);
+    const usual = renew ?? loadConfig().profile;
+    const signIn = await ROUTES[route].begin(routeOf(usual) === route ? { url: serverOf(usual) } : {});
+    // It can end before anybody waits for it, and a failure that nobody takes ends this program.
+    signIn.done.catch(() => undefined);
     const work: NewAccount = { state: "waiting", page: signIn.page, code: signIn.code };
     this.#newAccount = work;
     this.#stopSignIn = signIn.cancel;
     const finish = async () => {
       const profile = renew === undefined ? await signIn.done : await renewAccount(renew, () => signIn.done);
-      const { label } = await openAccount(profile);
-      Object.assign(work, { state: "done", account: { profile, label, vaults: await this.#memory.api(profile).listVaults() } });
+      const { label, lacks } = await openAccount(profile);
+      Object.assign(work, { state: "done", account: { profile, label, lacks, vaults: await this.#memory.api(profile).listVaults() } });
       this.#options.log("signed in");
     };
     finish().catch((error: unknown) => Object.assign(work, { state: "failed", error: toMemoryError(error).message }));
@@ -169,22 +175,23 @@ export class SettingsPage {
   }
 
   async #state(): Promise<object> {
-    // The page then also shows the vaults that agents just got. It opens without this too.
-    await addNewVaults(this.#memory).catch((error: unknown) => this.#options.log(`new vaults failed:${toMemoryError(error).kind}`));
+    // The page then also shows the vaults that agents just got.
+    await this.#lookForNewVaults();
     const config = loadConfig();
-    const { accounts, broken, others } = await listAccounts(profilesOf(config));
+    const inUse = profilesOf(config);
+    const { accounts, broken, others } = await listAccounts(inUse);
     const withVaults = await Promise.all(
-      accounts.map(async ({ profile, label }) => {
+      accounts.map(async ({ profile, label, lacks }) => {
         try {
-          return { profile, label, vaults: await this.#memory.api(profile).listVaults() };
+          return { profile, label, lacks, vaults: await this.#memory.api(profile).listVaults() };
         } catch (error) {
-          return { profile, label, vaults: [], problem: toMemoryError(error).message };
+          return { profile, label, lacks, vaults: [], problem: toMemoryError(error).message };
         }
       }),
     );
     const { activity, version, work } = this.#options;
     const agents = config.agents.map(({ id, openbotId }) => ({ id, connected: openbotId !== null, use: activity.of(id) }));
-    return { ...editable(config), accounts: withVaults, broken, others, program: { version, since: activity.since }, status: agents, ...(work ? work.state() : { work: null, notes: null }), restarts: work !== null };
+    return { ...editable(config), routes: ROUTE_TEXT, accounts: withVaults, broken: broken.map((entry) => ({ ...entry, used: inUse.includes(entry.profile) })), others, program: { version, since: activity.since }, status: agents, ...(work ? work.state() : { work: null, notes: null }), restarts: work !== null };
   }
 
   async #change({ revision, agents, ...rest }: z.infer<typeof Change>): Promise<object> {
@@ -204,8 +211,14 @@ export class SettingsPage {
     saveConfig(after);
     this.#options.log("settings changed");
     // Access to later vaults counts from now on, so this notes the vaults that are there.
-    await addNewVaults(this.#memory);
+    await this.#lookForNewVaults();
     return editable(loadConfig());
+  }
+
+  /** The page opens, and a change is saved, also when this fails. */
+  async #lookForNewVaults(): Promise<void> {
+    const { log } = this.#options;
+    await addNewVaults(this.#memory, log).catch((error: unknown) => log(`new vaults failed:${toMemoryError(error).kind}`));
   }
 }
 

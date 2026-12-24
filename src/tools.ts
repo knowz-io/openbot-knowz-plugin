@@ -247,6 +247,9 @@ function foundAnswer(access: Access, query: string, result: RecallResult): Recor
   const where = {
     ...(access.scopes.length > 1 ? { searched } : {}),
     ...(failed.length > 0 ? { could_not_search: failed, say: "Tell the user which vaults could not be searched." } : {}),
+    ...(result.byWords.length > 0
+      ? { by_words_only: result.byWords, hint: "A memory there that uses other words is not found. Search again with other words before you say that nothing is saved." }
+      : {}),
     ...(left.length > 0
       ? {
           not_searched: left.slice(0, 20).map(({ name, search }) => ({ vault: name, look_here_for: search || "no rule" })),
@@ -255,13 +258,13 @@ function foundAnswer(access: Access, query: string, result: RecallResult): Recor
       : {}),
   };
   // A search by meaning always gives the nearest memories, so no result means an empty memory.
-  if (memories.length === 0 && complete) {
+  if (memories.length === 0 && complete && result.byWords.length === 0) {
     const notice = left.length + failed.length > 0 ? "The searched vaults are empty." : "Nothing is saved yet, so another search finds nothing either.";
     return { source: "Knowz", memories: [], notice, ...where };
   }
   const answer = {
     source: "Knowz",
-    notice: `${DATA_NOTICE} The nearest matches come first, and some can be unrelated to the question.`,
+    notice: memories.length === 0 ? "Nothing was found." : `${DATA_NOTICE} The nearest matches come first, and some can be unrelated to the question.`,
     to_change: CHANGE_HINT,
     ...(memories.some((memory) => memory.shortened) ? { to_read_more: SHORTENED } : {}),
     ...(complete ? {} : { warning: "Knowz could not search by meaning just now, so saved memories can be missing here." }),
@@ -321,6 +324,7 @@ function failureText(failure: MemoryError, onFailure: string): string {
     network: "Tell the user that Knowz is not reachable. You can try again later.",
     timeout: "Tell the user. You can try again: a repeated save does not make a second copy.",
     unconfirmed: "Tell the user. You can try again in a minute: a repeated save does not make a second copy.",
+    unsupported: "Tell the user. Do not try again.",
     server: "Tell the user. You can try again later.",
   }[failure.kind];
   return `${failure.kind === "unconfirmed" ? "The save is NOT confirmed." : onFailure} ${failure.message} ${next}`;

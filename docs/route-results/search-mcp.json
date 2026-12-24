@@ -1,0 +1,19 @@
+{
+  "name": "mcp",
+  "server": "the same server, by its MCP server",
+  "plugin": "0.6.0",
+  "node": "v26.13.1",
+  "date": "2026-12-24T19:36:33.691Z",
+  "facts": 30,
+  "near": {
+    "first": 30,
+    "five": 30
+  },
+  "far": {
+    "first": 24,
+    "five": 26
+  },
+  "saveMs": 368,
+  "readyMs": 268,
+  "searchMs": 256
+}

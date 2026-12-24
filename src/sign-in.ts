@@ -2,23 +2,14 @@ import { execFile } from "node:child_process";
 import { freeName } from "./config.ts";
 import { checkedApiUrl, profiles, saveSignIn } from "./credentials.ts";
 import { MemoryError } from "./errors.ts";
+import type { SignIn } from "./store.ts";
 
 /** Knowz shows this name on its approval page and in its list of keys, so a person knows which one to revoke. */
-const CLIENT_NAME = "Knowz memory for OpenBot";
+export const CLIENT_NAME = "Knowz memory for OpenBot";
 /** Knowz has no scope for this program. This one gives a key of the person who approves, for the vaults that they choose. */
 const SCOPE = "cli";
 const API_URL = "https://api.knowz.io";
 const REQUEST_MS = 15_000;
-
-export interface SignIn {
-  /** The page where the person approves it. */
-  page: string;
-  /** The page shows the same code. */
-  code: string;
-  /** The name of the new sign-in. */
-  done: Promise<string>;
-  cancel: () => void;
-}
 
 /** Asks Knowz for a sign-in, which a person approves in the browser. The key goes to the keychain, and nobody sees it. */
 export async function beginSignIn(apiUrl = API_URL): Promise<SignIn> {

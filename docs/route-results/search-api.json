@@ -1,0 +1,19 @@
+{
+  "name": "api",
+  "server": "a Knowz server on the same Mac, with Bedrock",
+  "plugin": "0.6.0",
+  "node": "v26.13.1",
+  "date": "2026-12-24T19:35:11.218Z",
+  "facts": 30,
+  "near": {
+    "first": 30,
+    "five": 30
+  },
+  "far": {
+    "first": 24,
+    "five": 26
+  },
+  "saveMs": 366,
+  "readyMs": 282,
+  "searchMs": 261
+}

@@ -11,16 +11,19 @@ Report a problem in private to security@knowz.io. Do not open a public issue for
 - `connect` makes a different key for each agent, and limits the tools of an agent to that agent in OpenBot. That limit in OpenBot is the work of OpenBot. The adapter itself refuses the key of one agent for the memory form of another one.
 - `connect` starts OpenBot once with a private pipe to change the memory setting, then opens it again in the normal way. No port is opened, and the pipe ends when that OpenBot closes. The keys go through the pipe and are never shown.
 - It reads each search result again by its ID and checks its vault and its deletion state before it returns it.
-- It stores only a SHA-256 hash of each agent key. A sign-in that you make here goes to the macOS keychain as `knowz-openbot`, or to an encrypted file on a computer without one. A sign-in of the Knowz command line stays where it is, and nothing here changes it.
+- It stores only a SHA-256 hash of each agent key. A sign-in that you make here goes to the macOS keychain as `knowz-openbot`, or to a file on a computer without one. That file is encrypted, but its key is made from another file in the same folder, so somebody who copies the whole folder can open it. A sign-in of the Knowz command line stays where it is, and nothing here changes it.
 - The keychain gives a key to the program that saved it, and that program is `node`. So every script that runs with the same `node` as you can read it too. The same is true for the Knowz command line, and for its key after you choose **Always Allow**.
 - It reads only the sign-ins that you chose for your agents. It shows the names of other Knowz sign-ins on this computer, and reads the key of one only when you choose it.
 - It sends a Knowz key only to the address of its own sign-in, over HTTPS, and follows no redirects. Plain HTTP works only for a Knowz server on this computer.
+- By MCP, it sends the token of a sign-in only to that MCP server and to the server that gave the token, over HTTPS. The server limits that sign-in to its account and not to some vaults, so only the settings here limit the vaults.
+- Memories of an account on this computer are in a file that only your user account can read. It is not encrypted. Forgotten text is overwritten in it. A model server for a search by meaning must be on this computer, and any other address is refused.
 - The log has no memory text, search text or keys.
 - Recalled text goes to the agent as data inside JSON, with a note that it is not an instruction. A model can still be misled by text that somebody else can write, so choose with care who can write to a vault that your agents read.
 
 ## The settings page
 
-- It opens only with a link from `knowz-openbot settings`. The link works once, for two minutes, and an agent key does not open the page.
+- It opens only with a link that works once, for two minutes. `knowz-openbot settings` makes one, and an agent can ask for the page with `knowz_memory_settings`. The page then opens in your browser, and the agent does not get the link. An agent key does not open the page.
+- On a Mac where several people are signed in at the same time, another of them could see that link in the list of programs in the moment when the browser opens. The same is true for the link of a sign-in.
 - It answers only on 127.0.0.1 and only to its own page, not to other websites or containers. It shows no key.
 - It can restart OpenBot, connect agents, begin a sign-in and copy the old memories of OpenBot, each after a click. It shows those memories in the browser, and keeps them in the memory of the program only.
 - The rule that you write for a vault goes to every agent that has the vault. A description from Knowz is only copied when you add a vault. If somebody changes it later in Knowz, your agents do not see that.

@@ -4,6 +4,7 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import type { Readable, Writable } from "node:stream";
 import { MemoryError } from "./errors.ts";
+import { pause } from "./helpers.ts";
 
 /**
  * Starts the OpenBot Mac app and calls what its own window calls, for example `agent.listAgents`.
@@ -174,7 +175,7 @@ async function until<T>(what: string, attempt: () => Promise<T | null | undefine
       throw error;
     });
     if (value) return value;
-    await new Promise((resolve) => setTimeout(resolve, 300));
+    await pause(300);
   }
   throw problem(`Waited ${limitMs / 1_000} s for ${what}.`);
 }

@@ -1,0 +1,19 @@
+{
+  "name": "local-words",
+  "server": "",
+  "plugin": "0.6.0",
+  "node": "v26.13.1",
+  "date": "2026-12-24T20:02:46.835Z",
+  "facts": 30,
+  "near": {
+    "first": 30,
+    "five": 30
+  },
+  "far": {
+    "first": 2,
+    "five": 6
+  },
+  "saveMs": 0,
+  "readyMs": 2,
+  "searchMs": 1
+}

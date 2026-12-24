@@ -10,11 +10,13 @@ import { KnowzApi } from "../src/knowz-api.ts";
 import { MemoryService } from "../src/memory.ts";
 import { type OpenBotControl, OpenBotWork } from "../src/openbot-work.ts";
 import { createAdapterServer, listen } from "../src/server.ts";
+import type { MemoryStore } from "../src/store.ts";
 import { Sync } from "../src/sync.ts";
 
 export interface TestAdapter {
   address: string;
   config: AdapterConfig;
+  memory: MemoryService;
   keys: { alpha: string; beta: string };
   log: string[];
   save(): void;
@@ -38,7 +40,9 @@ export async function startAdapter(
   t: TestContext,
   options: {
     vaults: TestVaults;
-    signIn: (profile: string) => KnowzSignIn | Promise<KnowzSignIn>;
+    /** The key of each account at Knowz. A test of another route gives `open` in place of it. */
+    signIn?: (profile: string) => KnowzSignIn | Promise<KnowzSignIn>;
+    open?: (profile: string) => MemoryStore;
     timeoutMs?: number;
     openbot?: OpenBotControl;
     openLink?: (link: string) => void;
@@ -60,7 +64,8 @@ export async function startAdapter(
   config.agents.push(alpha.agent, beta.agent);
   saveConfig(config);
   const log: string[] = [];
-  const memory = new MemoryService((profile) => new KnowzApi({ signIn: () => options.signIn(profile), timeoutMs: options.timeoutMs }));
+  const open = options.open ?? ((profile) => new KnowzApi({ signIn: () => options.signIn!(profile), timeoutMs: options.timeoutMs }));
+  const memory = new MemoryService(open);
   const { openLink } = options;
   const work = options.openbot && new OpenBotWork(options.openbot, memory, new Sync(memory, { restMs: 0, limitWaitMs: 5 }));
   const server = createAdapterServer({ readConfig: configReader(), memory, log: (line) => log.push(line), ...(work && { work }), ...(openLink && { openLink }) });
@@ -73,6 +78,7 @@ export async function startAdapter(
   return {
     address,
     config,
+    memory,
     keys: { alpha: alpha.key, beta: beta.key },
     log,
     save: () => saveConfig(config),

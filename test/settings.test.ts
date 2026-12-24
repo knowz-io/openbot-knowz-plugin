@@ -323,4 +323,29 @@ test("the page signs in to one more account, and renews one that ended", async (
   assert.equal((await ended()).account.profile, "openbot-2");
   const { json } = await call("GET", "state", undefined, session);
   assert.deepEqual([...new Set([json.profile, ...json.vaults.map((vault: { profile: string }) => vault.profile)])], ["openbot-2"]);
+
+  // One that the settings do not use begins no sign-in, and one that is stopped does not end this program.
+  const refused = await call("POST", "sign-in", { renew: "openbot" }, session);
+  assert.deepEqual([refused.status, /In use: openbot-2/u.test(refused.json.error)], [400, true]);
+  knowz.signIn.answer = "wait";
+  const unhandled: unknown[] = [];
+  const note = (reason: unknown) => void unhandled.push(reason);
+  process.on("unhandledRejection", note);
+  await call("POST", "sign-in", { renew: "openbot-2" }, session);
+  await call("POST", "sign-in", {}, session);
+  await call("POST", "sign-in", { route: "local" }, session);
+  await new Promise((resolve) => setTimeout(resolve, 50));
+  process.off("unhandledRejection", note);
+  assert.deepEqual(unhandled, []);
+});
+
+test("a change is saved and reported as saved, also when an account does not answer", async (t) => {
+  const { adapter, call, open } = await setUp(t);
+  const session = await open();
+  const { json: state } = await call("GET", "state", undefined, session);
+  state.agents[0].later = [{ profile: "gone", write: true }];
+  state.vaults[0].save = "What the whole team must know";
+  const saved = await call("PUT", "routing", change(state), session);
+  assert.deepEqual([saved.status, saved.json.vaults?.[0].save, loadConfig().vaults[0]!.save], [200, state.vaults[0].save, state.vaults[0].save]);
+  assert.ok(adapter.log.includes("new vaults failed:signin"));
 });

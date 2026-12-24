@@ -118,7 +118,7 @@ test("a revoked key gives a failed save", options, async (t) => {
 
 test("a rule sends a fact to its vault, and a search reaches the vaults below it", options, async (t) => {
   const { adapter, api, vaultId, alpha } = await setUp(t);
-  assert.match((await api.account()).id, /[0-9a-f-]{36}/u);
+  assert.notEqual((await api.account()).workspace, "");
   const response = await fetch(new URL("/api/v1/vaults", apiUrl), {
     method: "POST",
     headers: { "Content-Type": "application/json", "X-Api-Key": key! },
