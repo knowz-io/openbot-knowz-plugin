@@ -65,6 +65,7 @@ export async function start(options: StartOptions, print: Print): Promise<boolea
     }
     if (!manual) {
       plan.push("The memory program of Knowz runs in the background and starts when you log in");
+      plan.push("Two skills go to ~/.agents/skills. They tell AI agents on this computer how to use this memory, and how to change it for you");
       plan.push("OpenBot restarts once. Chats, and memories that OpenBot has now, stay in OpenBot");
     }
     print("\nThis happens now:");
