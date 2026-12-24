@@ -45,7 +45,7 @@ export class FakeKnowz {
   faults: Fault[] = [];
   /** False imitates a Knowz server whose vector index does not answer. */
   vectorSearch = true;
-  /** True imitates a sign-in that is limited to some vaults: the plain search route refuses it. */
+  /** True imitates a sign-in that is limited to some vaults: only some addresses know it, and the others answer as for an ended one. */
   vaultLimitedKey = false;
   /** True imitates a server that keeps only the start of a text. */
   cutsText = false;
@@ -151,6 +151,7 @@ export class FakeKnowz {
     const id = /^\/api\/v1\/knowledge\/([0-9a-f-]{36})$/u.exec(path)?.[1];
 
     if (path === "/api/v1/vaults" && method === "GET") return ok([...this.vaults.values()].map((vault) => ({ ...vault, knowledgeCount: this.textsIn(vault.id).length })));
+    if (path === "/api/v1/vaults" && method === "POST" && this.vaultLimitedKey) return fail(401);
     if (path === "/api/v1/vaults" && method === "POST" && [...this.vaults.values()].some((vault) => vault.name === body.name)) {
       return fail(400);
     }
@@ -185,7 +186,7 @@ export class FakeKnowz {
       return ok({ answer: "unused", sources: this.#search(body.query, body.vaultId, body.includeDescendants).slice(0, body.maxResults) });
     }
     if (path === "/api/v1/mcp/tools/call") {
-      if (this.vaultLimitedKey) return fail(403);
+      if (this.vaultLimitedKey) return fail(401);
       const { query, vaultId, limit, includeChildVaults } = body.arguments;
       const stale = [...this.staleIndex].filter(([, vault]) => vault === vaultId).map(([staleId]) => ({ id: staleId, content: "old" }));
       const items = this.vectorSearch ? [...stale, ...this.#search(query, vaultId, includeChildVaults)].slice(0, limit) : [];

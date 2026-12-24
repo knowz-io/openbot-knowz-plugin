@@ -112,7 +112,12 @@ export class KnowzApi {
   }
 
   async createVault(name: string, description: string): Promise<Vault> {
-    return toVault(await this.#data("POST", "/api/v1/vaults", { body: { name, description }, once: true }));
+    const reply = await this.#send("POST", "/api/v1/vaults", { body: { name, description }, once: true });
+    // A sign-in for chosen vaults gets the same answer here as one that ended.
+    if (reply.status === 401 && (await this.account().catch(() => null))) {
+      throw new MemoryError("forbidden", "This Knowz sign-in is limited to some vaults, so it cannot make a vault. Use one of its vaults, or sign in again and choose all vaults.");
+    }
+    return toVault(dataOf(reply));
   }
 
   /**

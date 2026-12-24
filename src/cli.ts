@@ -163,8 +163,10 @@ async function main(argv: string[]): Promise<void> {
     }
     case "account add": {
       const profile = await addAccount(print, values["api-url"] ?? (configExists() ? apiUrlOf(loadConfig().profile) : undefined));
-      const { workspace, email } = await apiFor(profile).account();
-      return print(`Added the account "${profile}": ${workspace}, ${email}. Use it with --account ${profile}, or on the settings page.`);
+      const [{ label }, vaults] = await Promise.all([openAccount(profile), apiFor(profile).listVaults()]);
+      print(`Added the account "${profile}": ${label}. It can open ${vaults.length === 1 ? "one vault" : `${vaults.length} vaults`}. Use it with --account ${profile}, or on the settings page.`);
+      if (vaults.length === 0) print("If the account has vaults, the sign-in was limited to none of them. Then run account add again, and choose the vaults on the Knowz page.");
+      return;
     }
     case "account renew": {
       const profile = await renewAccount(rest[1], (old) => addAccount(print, values["api-url"] ?? apiUrlOf(old)));

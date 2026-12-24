@@ -282,7 +282,7 @@ test("account add signs in through the browser, without the Knowz command, and l
   setTimeout(() => (knowz.signIn = { answer: "approved", key: knowz.key }), 1_500);
   const added = await run("account", "add", "--api-url", knowz.address());
   assert.match(added.out, /The code is ABCD-EFGH\.\nhttp:\/\/127\.0\.0\.1:\d+\/link\?user_code=ABCD-EFGH\n/u);
-  assert.match(added.out, /Added the account "openbot": Test workspace/u);
+  assert.match(added.out, /Added the account "openbot": Test workspace \(bot@example\.com\)\. It can open 0 vaults\..*\nIf the account has vaults, the sign-in was limited/u);
   assert.doesNotMatch(added.out, /ukz_/u);
   assert.deepEqual(files(), active);
   const own = join(home, ".knowz/openbot-memory/accounts");
@@ -316,6 +316,16 @@ test("account add signs in through the browser, without the Knowz command, and l
   assert.match((await run("uninstall")).out, new RegExp(`Removed the Knowz sign-ins of this program: .*${inUse}`, "u"));
   assert.equal(existsSync(join(home, ".knowz/openbot-memory")), false);
   assert.deepEqual(files(), active);
+});
+
+test("a sign-in that is limited to some vaults is told apart from one that ended", async (t) => {
+  const { knowz, run } = await setUp(t);
+  knowz.vaultLimitedKey = true;
+  assert.match((await run("start", "--manual", "--account", "bot")).out, /limited to some vaults, so it cannot make a vault/u);
+  const vault = knowz.addVault("Chosen");
+  assert.equal((await run("start", "--manual", "--account", "bot", "--vault", vault)).code, 0);
+  knowz.key = "ukz_new";
+  assert.match((await run("vault", "add", "more", "--create", "More")).out, /did not accept the sign-in/u);
 });
 
 test("a sign-in that is refused or has no server changes nothing", async (t) => {

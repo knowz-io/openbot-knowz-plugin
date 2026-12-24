@@ -1,11 +1,11 @@
 import { spawnSync } from "node:child_process";
-import { createCipheriv, createDecipheriv, randomBytes, scryptSync } from "node:crypto";
+import { createCipheriv, createDecipheriv, createHash, randomBytes, scryptSync } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
 import { createRequire } from "node:module";
-import { hostname } from "node:os";
+import { hostname, userInfo } from "node:os";
 import { join } from "node:path";
 import { MemoryError, patiently } from "./errors.ts";
-import { knowzCliDirectory, ownAccountsDirectory, writePrivateFile } from "./files.ts";
+import { adapterDirectory, knowzCliDirectory, ownAccountsDirectory, writePrivateFile } from "./files.ts";
 
 /**
  * Keeps the sign-ins of this program, and reads those that the Knowz CLI saved. It never changes one of the CLI.
@@ -52,7 +52,7 @@ export async function saveSignIn(profile: string, { apiUrl, key }: KnowzSignIn):
   const directory = ownAccountsDirectory();
   if (!usesEncryptedFile(directory)) {
     try {
-      await new (keyring().AsyncEntry)(OWN_SERVICE, profile).setPassword(key);
+      await new (keyring().AsyncEntry)(OWN_SERVICE, itemName(OWN_SERVICE, profile)).setPassword(key);
     } catch (error) {
       if (process.platform === "darwin") {
         throw new MemoryError("signin", "The keychain did not take the Knowz sign-in. Unlock it, then try again.", { cause: error });
@@ -76,8 +76,8 @@ export function forgetSignIn(profile: string): void {
     // The Knowz CLI can have a profile with the same name by now, and that one stays.
     const services = Object.hasOwn(profilesIn(knowzCliDirectory()), profile) ? [OWN_SERVICE] : servicesOf(directory);
     for (const service of services) {
-      if (process.platform === "darwin") spawnSync("/usr/bin/security", ["delete-generic-password", "-s", service, "-a", profile], { stdio: "ignore" });
-      else new (keyring().Entry)(service, profile).deletePassword();
+      if (process.platform === "darwin") spawnSync("/usr/bin/security", ["delete-generic-password", "-s", service, "-a", itemName(service, profile)], { stdio: "ignore" });
+      else new (keyring().Entry)(service, itemName(service, profile)).deletePassword();
     }
   }
   writeProfiles(rest);
@@ -106,8 +106,8 @@ export function isSignedIn(profile: string): boolean {
   if (usesEncryptedFile(directory)) return readEncryptedFile(directory, profile) !== null;
   return servicesOf(directory).some((service) =>
     process.platform === "darwin"
-      ? spawnSync("/usr/bin/security", ["find-generic-password", "-s", service, "-a", profile], { stdio: "ignore" }).status === 0
-      : new (keyring().Entry)(service, profile).getPassword() !== null,
+      ? spawnSync("/usr/bin/security", ["find-generic-password", "-s", service, "-a", itemName(service, profile)], { stdio: "ignore" }).status === 0
+      : new (keyring().Entry)(service, itemName(service, profile)).getPassword() !== null,
   );
 }
 
@@ -119,6 +119,13 @@ function directoryOf(profile: string): string | null {
 
 /** Until version 0.5, the Knowz CLI saved the sign-ins of this program too. */
 const servicesOf = (directory: string) => (directory === ownAccountsDirectory() ? [OWN_SERVICE, CLI_SERVICE] : [CLI_SERVICE]);
+
+/** There is one keychain, so a second folder of settings, such as one for a test, needs names of its own. */
+function itemName(service: string, profile: string): string {
+  const directory = adapterDirectory();
+  if (service !== OWN_SERVICE || directory === join(userInfo().homedir, ".knowz", "openbot-memory")) return profile;
+  return `${profile} ${createHash("sha256").update(directory).digest("hex").slice(0, 8)}`;
+}
 
 function profilesIn(directory: string): Record<string, { apiUrl?: unknown } | undefined> {
   const path = join(directory, "config.json");
@@ -170,7 +177,7 @@ async function readFirst(services: string[], profile: string): Promise<string | 
 
 async function readKeychain(service: string, profile: string): Promise<string | null> {
   const item = `${service} ${profile}`;
-  const read = reads.get(item) ?? new (keyring().AsyncEntry)(service, profile).getPassword().finally(() => reads.delete(item));
+  const read = reads.get(item) ?? new (keyring().AsyncEntry)(service, itemName(service, profile)).getPassword().finally(() => reads.delete(item));
   reads.set(item, read);
   const question = `macOS asks if "node" may read the Knowz sign-in "${profile}" in the keychain`;
   const allow = "Enter the login password of this Mac there, and choose Always Allow.";
