@@ -193,7 +193,7 @@ test("a vault that somebody makes later goes to the agents that may use later va
   assert.ok(early);
 });
 
-test("settings of version 0.5 still work", async (t) => {
+test("settings of version 0.4 still work", async (t) => {
   await setUp(t);
   const file = join(process.env.KNOWZ_OPENBOT_DIR!, "config.json");
   for (const main of ["team", null]) {
