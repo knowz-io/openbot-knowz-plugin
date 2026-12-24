@@ -35,7 +35,7 @@ Run `knowz-openbot show`. "Not set up" is the normal answer, also when the comma
 
 Run `knowz-openbot accounts --json`. `accounts` has the sign-ins that are in use here. `not_opened` has the names of sign-ins of the Knowz command line on this computer.
 
-Then send **one message** with these two questions and the facts below, and **end your turn**. Go on only when the user has answered both. Do not assume an answer, also when a tool for questions fails or tells you to go on without one.
+Then send **one message** with these two questions and the facts below, and **end your turn**. Write it as a normal message, and not with a tool for questions, because the user would not see the facts there. Go on only when the user has answered both, and do not assume an answer.
 
 1. Where should the agents remember?
    - In a Knowz account. Offer every sign-in from both lists, and also a new sign-in in the browser. If the lists are empty, only a new sign-in is possible. A new Knowz account can be made there too.

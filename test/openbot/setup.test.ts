@@ -103,6 +103,9 @@ async function setUp(mac: TestMac, say: Say): Promise<string> {
   assert.match(asked, /account|sign.?in/iu);
   assert.match(asked, /private|own|separate/iu);
   assert.match(asked, /this (?:computer|Mac)/iu);
+  assert.match(asked, /restart|close/iu);
+  assert.match(asked, /background|log.?in/iu, "The agent did not say that a program stays on the computer.");
+  assert.match(asked, /skills/iu, "The agent did not say that other agents can read the skills.");
 
   // The person sees only the chat, and compares the code there with the one on the page before the approval.
   const shown = await say(choice);
