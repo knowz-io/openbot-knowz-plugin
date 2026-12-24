@@ -3,87 +3,87 @@
   "level": "live",
   "variant": "hybrid",
   "server": "stand-in for Knowz",
-  "plugin": "0.4.1",
+  "plugin": "0.5.0",
   "node": "v26.13.1",
   "date": "2026-12-24",
   "rows": [
     {
       "row": "Save, then find and read it",
       "result": "pass",
-      "ms": 46,
+      "ms": 160,
       "requests": 3
     },
     {
       "row": "Save the same text again: one note",
       "result": "pass",
-      "ms": 13,
+      "ms": 85,
       "requests": 0
     },
     {
       "row": "Two agents save the same text at the same moment: one note",
       "result": "pass",
-      "ms": 12,
+      "ms": 114,
       "requests": 0
     },
     {
       "row": "Search by a word that is only at the end of a long text",
       "result": "pass",
-      "ms": 37,
+      "ms": 83,
       "requests": 3
     },
     {
       "row": "Search by meaning, with other words",
       "result": "cannot",
-      "ms": 37,
+      "ms": 111,
       "requests": 3,
       "note": "The answer says that the vault is searched by words only."
     },
     {
       "row": "Correct a short note, and one part of a long note",
       "result": "pass",
-      "ms": 42,
+      "ms": 208,
       "requests": 0
     },
     {
       "row": "Forget, and it is gone",
       "result": "pass",
-      "ms": 51,
+      "ms": 143,
       "requests": 3
     },
     {
       "row": "Move to another vault of the account",
       "result": "pass",
-      "ms": 23,
+      "ms": 20,
       "requests": 0
     },
     {
       "row": "Move to a vault of another account, and back",
       "result": "pass",
-      "ms": 75,
+      "ms": 79,
       "requests": 8
     },
     {
       "row": "List: the newest first, with the total",
       "result": "pass",
-      "ms": 43,
+      "ms": 63,
       "requests": 0
     },
     {
       "row": "Protected vault: reading works, and every change is refused",
       "result": "pass",
-      "ms": 19,
+      "ms": 43,
       "requests": 0
     },
     {
       "row": "Private to one agent: another agent does not see it",
       "result": "pass",
-      "ms": 51,
+      "ms": 89,
       "requests": 3
     },
     {
       "row": "Bring old memories of OpenBot twice: no second copy",
       "result": "pass",
-      "ms": 17,
+      "ms": 19,
       "requests": 0
     },
     {
@@ -96,7 +96,7 @@
     {
       "row": "The answer to a save is lost: the same save again makes no second note",
       "result": "pass",
-      "ms": 20,
+      "ms": 18,
       "requests": 0
     },
     {
