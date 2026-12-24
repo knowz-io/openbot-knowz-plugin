@@ -6,6 +6,7 @@ Report a problem in private to security@knowz.io. Do not open a public issue for
 
 - It listens on 127.0.0.1 only. It refuses requests with an unknown host name and requests from web pages.
 - Every request needs the key of one agent. The key decides which vaults the request can use, and whether it can write there. The `bank_id` that OpenBot sends only selects between them, and it gives no access. No tool can change a vault or a rule.
+- A protected vault is closed for every change by every agent key. The adapter checks the vault in which a note is at that moment, so a vault above it opens no way in.
 - `connect` makes a different key for each agent, and limits the tools of an agent to that agent in OpenBot. The key of one agent is refused for another one.
 - `connect` starts OpenBot once with a private pipe to change the memory setting, then opens it again in the normal way. No port is opened, and the pipe ends when that OpenBot closes. The keys go through the pipe and are never shown.
 - It reads each search result again by its ID and checks its vault and its deletion state before it returns it.

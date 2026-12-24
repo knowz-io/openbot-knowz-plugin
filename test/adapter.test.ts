@@ -339,10 +339,14 @@ test("the log has no memory text, search text or key", async (t) => {
 
 test("a long result stays valid JSON below the OpenBot limit and says what it left out", async (t) => {
   const { retain, recall } = await setUp(t);
-  for (let index = 0; index < 5; index += 1) await retain(`Topic ${index} ${"word ".repeat(780)}`);
+  for (let index = 0; index < 8; index += 1) {
+    await retain(`Topic ${index} ${"word ".repeat(270)}`);
+    await retain(`Topic ${index} ${"word ".repeat(270)}`, "team");
+  }
   const answer = await recall("Topic");
   assert.ok(answer.text.length < 16_000);
-  assert.equal(answer.json.memories.length + answer.json.omitted, 5);
+  assert.ok(answer.json.memories.length > 8);
+  assert.equal(answer.json.memories.length + answer.json.omitted, 16);
 });
 
 test("instructions inside a memory stay inside a JSON string", async (t) => {

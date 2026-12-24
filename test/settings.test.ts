@@ -131,6 +131,7 @@ test("a change that is old, wrong or not allowed changes nothing", async (t) => 
     ["an account that is not there", (next) => (next.profile = "nobody"), /no Knowz profile "nobody"/u],
     ["a vault that the sign-in cannot write to", (next) => (next.vaults[0].vaultId = readOnly), /cannot write to/u],
     ["a key", (next) => (next.agents[0].keyHash = "0".repeat(64)), /keyHash/u],
+    ["an agent that writes to a protected vault", (next) => (next.vaults[2].protected = true), /"team" is protected/u],
     ["a long rule", (next) => (next.vaults[0].save = "x".repeat(301)), /at most 300/u],
   ];
   for (const [what, edit, message] of attempts) {

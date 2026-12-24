@@ -71,7 +71,7 @@ export async function startAdapter(
 }
 
 export function testVault(name: string, vaultId: string, more: Partial<VaultConfig> = {}): VaultConfig {
-  return { name, profile: "test", vaultId, children: false, save: "", search: "", ...more };
+  return { name, profile: "test", vaultId, children: false, protected: false, save: "", search: "", ...more };
 }
 
 /** Connects again for every call, as OpenBot does. */

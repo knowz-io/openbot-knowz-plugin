@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test, type TestContext } from "node:test";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
-import { newAgent } from "../src/config.ts";
+import { newAgent, protectVault } from "../src/config.ts";
 import { FakeKnowz } from "./fake-knowz.ts";
 import { startAdapter, testVault, texts } from "./helpers.ts";
 
@@ -55,7 +55,7 @@ test("the model sees the vaults of its agent with their rules, and no other vaul
   adapter.config.agents[1]!.also = [];
   adapter.save();
   const single = (await listTools(adapter.keys.beta, "/tools")).map((entry) => entry.name);
-  assert.deepEqual(single, ["knowz_memory_correct", "knowz_memory_forget", "knowz_memory_list", "knowz_memory_status"]);
+  assert.deepEqual(single, ["knowz_memory_correct", "knowz_memory_read", "knowz_memory_forget", "knowz_memory_list", "knowz_memory_status"]);
 });
 
 test("a save goes to the vault that the agent names, and without a name to the main vault", async (t) => {
@@ -160,4 +160,139 @@ test("a changed rule works at once, and a rule stays on its line", async (t) => 
   adapter.save();
   const save = (await listTools()).find((entry) => entry.name === "knowz_memory_save")!;
   assert.match(save.description!, /\n- acme: Acme - secret: all$/u);
+});
+
+test("no agent can change a protected vault, also not through a vault above it", async (t) => {
+  const { company, adapter, agent, ids, listTools, memory, tool } = await setUp(t);
+  const rulings = company.addVault("Rulings", { parentVaultId: ids.acme });
+  const notes = company.addVault("Below the rulings", { parentVaultId: rulings });
+  const open = company.addVault("Open project", { parentVaultId: rulings });
+  const put = (vaultId: string, content: string) => {
+    const item = { id: crypto.randomUUID(), title: content, content, vaultId, filePath: null, updatedAt: "" };
+    company.items.set(item.id, item);
+    return item.id;
+  };
+  const [rule, below, project] = [put(rulings, "Releases need a yes."), put(notes, "Releases happen on Monday."), put(open, "Releases are blue.")];
+  const plain = (await tool("save", { content: "Releases are fun.", vault: "work" })).json.id;
+  const before = JSON.stringify([...company.items.values()]);
+
+  // The agent does not have the protected vault. It can write to the one above it, which includes the ones below.
+  adapter.config.vaults.find((vault) => vault.name === "acme")!.children = true;
+  adapter.config.vaults.push(testVault("rulings", rulings, { protected: true }), testVault("project", open));
+  adapter.save();
+  for (const bound of [false, true]) {
+    if (bound) agent.also.push({ vault: "rulings", write: false });
+    adapter.save();
+    for (const id of [rule, below]) {
+      for (const [name, args] of [["correct", { id, content: "No." }], ["forget", { id }], ["move", { id, vault: "work" }]] as const) {
+        assert.match((await tool(name, args)).text, /NOT confirmed.*protected.*read it but not change it/u, `${name} ${bound}`);
+      }
+    }
+    assert.equal((await tool("save", { content: "x", vault: "rulings" })).isError, true);
+    assert.equal((await tool("move", { id: plain, vault: "rulings" })).isError, true);
+    assert.equal((await memory("retain", { content: "x", bank_id: "rulings" })).isError, true);
+  }
+  assert.equal(JSON.stringify([...company.items.values()]), before);
+
+  assert.ok(texts(await tool("search", { query: "releases", vaults: ["rulings"] })).includes("Releases need a yes."));
+  const tools = await listTools();
+  assert.match(tools.find((entry) => entry.name === "knowz_memory_search")!.description!, /- rulings \(read only\)/u);
+  assert.deepEqual((tools.find((entry) => entry.name === "knowz_memory_save")!.inputSchema.properties as any).vault.enum, ["work", "acme"]);
+  // A vault with a line of its own follows that line.
+  assert.equal((await tool("correct", { id: project, content: "Releases are green." })).isError, false);
+});
+
+test("the settings refuse an agent that would write to a protected vault", async (t) => {
+  const { adapter, agent } = await setUp(t);
+  const vault = (name: string) => adapter.config.vaults.find((entry) => entry.name === name)!;
+  vault("acme").protected = true;
+  assert.throws(() => adapter.save(), /"acme" is protected, so the agent "Corporate" can only read it/u);
+  assert.deepEqual(protectVault(adapter.config, vault("acme")), ["Corporate"]);
+  adapter.save();
+  assert.equal(agent.also[0]!.write, false);
+  vault("work").protected = true;
+  assert.throws(() => adapter.save(), /"Corporate" saves to "work", so it cannot be protected/u);
+  vault("work").protected = false;
+  adapter.config.newAgents = "acme";
+  assert.throws(() => adapter.save(), /New agents save to "acme"/u);
+});
+
+/** A note as people write them: long, and with a title of its own. */
+const chapter = (name: string) => `## ${name}\n\n${`The ${name} team writes "short" reports about its work.\n`.repeat(60)}`;
+const LONG = `${chapter("harbor")}\nThe boathouse key hangs behind the green lantern.\n\n${["garden", "kitchen", "archive"].map(chapter).join("\n")}`.trim();
+
+test("a long note does not hide the others, shows the part that fits, and can be read in full", async (t) => {
+  const { company, ids, memory, tool } = await setUp(t);
+  const add = (title: string, content: string) => {
+    const item = { id: crypto.randomUUID(), title, content, vaultId: ids.acme, filePath: null, updatedAt: "" };
+    company.items.set(item.id, item);
+    return item.id;
+  };
+  const long = add("Handbook of the summer house", LONG);
+  for (let count = 1; count <= 6; count += 1) add(`Handbook ${count}`, `Where is the boathouse key? Not in place ${count}. ${LONG}`);
+  add("Short", "A second boathouse key is with Marisol.");
+
+  const found = await memory("recall", { query: "Where is the boathouse key?" });
+  assert.ok(found.text.length < 16_000);
+  assert.equal(found.json.memories.length, 8);
+  assert.equal(found.json.omitted, undefined);
+  const shown = found.json.memories.find((entry: { id: string }) => entry.id === long);
+  assert.equal(shown.title, "Handbook of the summer house");
+  assert.match(shown.text, /^….*The boathouse key hangs behind the green lantern\..*…$/su);
+  assert.equal(shown.shortened, `part of ${LONG.length} characters`);
+  assert.match(found.json.to_read_more, /knowz_memory_read/u);
+  assert.ok(texts(found).includes("A second boathouse key is with Marisol."));
+  assert.ok((await tool("list", { vault: "acme" })).json.memories.length === 8);
+
+  let whole = "";
+  for (let part = 1, parts = 1; part <= parts; part += 1) {
+    const read = await tool("read", { id: long, part });
+    assert.ok(read.text.length < 16_000);
+    ({ parts } = read.json);
+    whole += read.json.text;
+  }
+  assert.equal(whole, LONG);
+  assert.match((await tool("read", { id: long, part: 9 })).text, /has 2 part/u);
+  assert.equal((await tool("read", { id: crypto.randomUUID() })).isError, true);
+});
+
+test("a long note is changed one part at a time, and keeps its title and the rest", async (t) => {
+  const { company, ids, tool } = await setUp(t);
+  const item = { id: crypto.randomUUID(), title: "Handbook of the summer house", content: LONG, vaultId: ids.acme, filePath: null, updatedAt: "" };
+  company.items.set(item.id, item);
+  const { id } = item;
+  const refused: [Record<string, string>, RegExp][] = [
+    [{ content: "The key is gone." }, /change it in parts.*old_text/u],
+    [{ content: "x", old_text: "The boathouse key is lost." }, /does not have this old_text/u],
+    [{ content: "x", old_text: 'writes "short" reports' }, /has this old_text 240 times/u],
+  ];
+  for (const [args, message] of refused) assert.match((await tool("correct", { id, ...args })).text, message);
+  assert.equal(company.items.get(id)!.content, LONG);
+
+  const changed = await tool("correct", { id, old_text: "behind the green lantern", content: "in Marisol's $& drawer" });
+  assert.match(changed.json.memory.text, /The boathouse key hangs in Marisol's \$& drawer\./u);
+  assert.equal(company.items.get(id)!.content, LONG.replace("behind the green lantern", () => "in Marisol's $& drawer"));
+  assert.equal(company.items.get(id)!.title, "Handbook of the summer house");
+
+  // Two changes at the same moment both stay.
+  await Promise.all([
+    tool("correct", { id, old_text: "## garden", content: "## Garden" }),
+    tool("correct", { id, old_text: "## kitchen", content: "## Kitchen" }),
+  ]);
+  assert.match(company.items.get(id)!.content, /## Garden[\s\S]*## Kitchen/u);
+
+  // A memory of an agent has its first words as the title, so the title follows the text.
+  const own = (await tool("save", { content: "The gate is red.", vault: "acme" })).json.id;
+  await tool("correct", { id: own, content: "The gate is blue." });
+  assert.equal(company.items.get(own)!.title, "The gate is blue.");
+});
+
+test("a move to another account keeps the title", async (t) => {
+  const { company, personal, adapter, agent, ids, tool } = await setUp(t);
+  agent.also[1]!.write = true;
+  adapter.save();
+  const item = { id: crypto.randomUUID(), title: "Oat milk", content: "The family drinks it.", vaultId: ids.acme, filePath: null, updatedAt: "" };
+  company.items.set(item.id, item);
+  assert.equal((await tool("move", { id: item.id, vault: "home" })).json.memory.title, "Oat milk");
+  assert.deepEqual([...personal.items.values()].map(({ title, content }) => [title, content]), [["Oat milk", "The family drinks it."]]);
 });

@@ -38,6 +38,7 @@ export interface NewVault {
   save?: string;
   search?: string;
   children?: boolean;
+  protected?: boolean;
 }
 
 /** Puts a Knowz vault in the list of `config`, which the caller saves. */
@@ -52,12 +53,13 @@ export async function addVault(config: AdapterConfig, wanted: NewVault, print: P
   }
   if (!vault.canRead) throw new MemoryError("forbidden", `The Knowz sign-in cannot read the vault "${vault.name}".`);
   const { total } = await api.listItems(vault.id, 1, 1);
-  if (total > 0) print(`Note: the vault "${vault.name}" already has ${total} note(s). An agent that can write to it can also change and delete them.`);
+  if (total > 0 && !wanted.protected) print(`Note: the vault "${vault.name}" already has ${total} note(s). An agent that can write to it can also change and delete them.`);
   const entry: VaultConfig = {
     name: wanted.name ?? freeVaultName(config, vault.name),
     profile: wanted.profile,
     vaultId: vault.id,
     children: wanted.children ?? false,
+    protected: wanted.protected ?? false,
     // A copy, so a later change in Knowz by somebody else does not steer the agents.
     save: wanted.save ?? vault.description.slice(0, MAX_RULE_CHARS),
     search: wanted.search ?? "",

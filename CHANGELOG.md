@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.4.0
+
+- **Protected vaults:** agents can read them, and no agent can change them. Use the settings page, or `vault set <name> --protect`.
+- **Long notes work.** A search shows the part of a long note that fits, so one long note does not hide the others, and the new tool `knowz_memory_read` gives all of it.
+- **Safe changes to notes that people wrote.** `knowz_memory_correct` changes one part of a long note with `old_text`. It keeps the title of a note, and also its summary and other processing in Knowz. Before, it replaced the title and switched that processing off.
+- A sign-in that is limited to some vaults searches without an answer that nobody reads. This needs Knowz 0.50.321.
+
 ## 0.3.1
 
 - `start` and the settings page read only the Knowz sign-ins that you choose. In 0.3.0 they read all of them, and macOS asked about each one.

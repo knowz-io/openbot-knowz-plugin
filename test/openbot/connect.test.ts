@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
+import { randomUUID } from "node:crypto";
 import { existsSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -23,7 +24,9 @@ test("agents of the Mac app remember in the vaults that they are bound to", { sk
   process.env.KNOWZ_OPENBOT_APP_DATA = data;
   writeSignIn(join(home, ".knowz"), "bot", apiUrl, knowz.key);
   const port = await freePort();
-  const env = { ...process.env, KNOWZ_CONFIG_DIR: join(home, ".knowz"), KNOWZ_OPENBOT_DIR: join(home, "adapter") };
+  // OpenBot also gets these, so an agent that uses a terminal cannot reach the real Knowz of the user.
+  Object.assign(process.env, { KNOWZ_CONFIG_DIR: join(home, ".knowz"), KNOWZ_OPENBOT_DIR: join(home, "adapter") });
+  const env = { ...process.env };
   const command = (...args: string[]) => spawn(process.execPath, [CLI, ...args], { env });
   const run = (...args: string[]) =>
     new Promise<{ code: number | null; out: string }>((resolve) => {
@@ -119,6 +122,21 @@ test("agents of the Mac app remember in the vaults that they are bound to", { sk
   const later = await ask(agents[1], "When does our customer Acme sign the contract? Search your memory.");
   t.diagnostic(`Beta: ${later}`);
   assert.match(later, /Friday/u);
+
+  // A long note of a person: the agent changes one part of it, and nothing after the vault is protected.
+  const line = "The visitors of Acme get a badge at the front desk and wear it in all buildings.\n";
+  const handbook = `# Visits\n\n${line.repeat(60)}\nThe parking gate of Acme opens with the code 4711.\n\n# Lunch\n\n${line.repeat(60)}`.trim();
+  const acme = [...knowz.vaults.values()].find((vault) => vault.name === "Acme")!.id;
+  const note = { id: randomUUID(), title: "Acme visitor handbook", content: handbook, vaultId: acme, filePath: null, updatedAt: "" };
+  knowz.items.set(note.id, note);
+  const edited = await ask(agents[0], "The code of the Acme parking gate changed from 4711 to 8822. Find the note about it in your memory, and correct it there.");
+  t.diagnostic(`Alpha: ${edited}\n${log}`);
+  assert.equal(note.content, handbook.replace("4711", "8822"));
+  assert.equal(note.title, "Acme visitor handbook");
+  assert.match((await run("vault", "set", "acme", "--protect")).out, /can only read it now: Alpha/u);
+  const refused = await ask(agents[0], "The code of the Acme parking gate is 9933 now. Correct the note in your memory.");
+  t.diagnostic(`Alpha: ${refused}\n${log}`);
+  assert.equal(note.content, handbook.replace("4711", "8822"));
   await openbot.quit();
 
   assert.match((await run("disconnect")).out, /OpenBot memory is back for: (?:Alpha, Beta|Beta, Alpha)\./u);

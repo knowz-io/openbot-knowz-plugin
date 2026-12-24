@@ -11,6 +11,8 @@ export interface Access {
   agent: AgentConfig;
   /** The main vault comes first. */
   scopes: [Scope, ...Scope[]];
+  /** All vaults in the settings, because a protected one can be below a vault of this agent. */
+  listed: VaultConfig[];
 }
 
 export interface Selection {
@@ -26,9 +28,9 @@ export function accessOf(config: AdapterConfig, agent: AgentConfig): Access {
   const vault = (name: string, write: boolean): Scope => {
     const entry = config.vaults.find((candidate) => candidate.name === name);
     if (!entry) throw new MemoryError("config", `The vault "${name}" of the agent "${agent.name}" is not in the list.`);
-    return { ...entry, write };
+    return { ...entry, write: write && !entry.protected };
   };
-  return { agent, scopes: [vault(agent.main, true), ...agent.also.map((entry) => vault(entry.vault, entry.write))] };
+  return { agent, scopes: [vault(agent.main, true), ...agent.also.map((entry) => vault(entry.vault, entry.write))], listed: config.vaults };
 }
 
 export function scopeNamed(access: Access, name: string): Scope {
