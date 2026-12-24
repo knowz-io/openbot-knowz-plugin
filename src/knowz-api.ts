@@ -269,6 +269,8 @@ function dataOf(reply: Reply): unknown {
       throw new MemoryError("forbidden", "The Knowz sign-in has no access to this vault.");
     case 404:
       throw new MemoryError("not-found", "Knowz has no such vault or memory.");
+    case 409:
+      throw new MemoryError("busy", "Knowz is still working on this note, or the note is encrypted and cannot be changed here.");
     case 402:
     case 429:
       throw new MemoryError("limit", "Knowz refused the request because a usage limit is reached.");

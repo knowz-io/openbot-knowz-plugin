@@ -5,7 +5,7 @@ import { z } from "zod";
 import type { AdapterConfig } from "./config.ts";
 import { type MemoryError, toMemoryError } from "./errors.ts";
 import { LIST_PAGE_SIZE, MAX_MEMORY_CHARS, type Memory, type MemoryService, type RecallResult, type SaveResult, WHOLE_NOTE_CHARS } from "./memory.ts";
-import type { Access, Scope } from "./scopes.ts";
+import { type Access, betterScope, type Scope } from "./scopes.ts";
 
 export const SERVER_NAME = "knowz-memory";
 export const VERSION = (
@@ -52,7 +52,7 @@ export function addMemoryTools(server: McpServer, session: AgentSession): void {
     ({ content, bank_id }) =>
       answer(session, "retain", NOT_SAVED, async () => {
         const saved = await memory.save(config, access, content, { bankId: bank_id ?? pathBank });
-        return { ...savedAnswer(saved), ...otherPlace(access, saved.memory.vault) };
+        return { ...savedAnswer(saved), ...otherPlace(access, saved.memory) };
       }),
   );
   server.registerTool(
@@ -205,11 +205,16 @@ function savedAnswer({ memory, created }: SaveResult): Record<string, unknown> {
 }
 
 /** `openbot.remember` cannot name a vault, so the answer says how to put a fact in a better place. */
-function otherPlace(access: Access, used: string): Record<string, unknown> {
+function otherPlace(access: Access, { vault: used, text }: Memory): Record<string, unknown> {
   const others = access.scopes.filter((scope) => scope.write && scope.name !== used);
   if (others.length === 0) return {};
+  const better = betterScope(access, used, text);
   return {
-    check: `It is in "${used}". If a rule below fits this fact better, move it now with knowz_memory_move and this id.`,
+    ...(better
+      ? {
+          next_step: `Not finished: this fact seems to belong in "${better.name}", and other agents look for it there. Call knowz_memory_move now with this id and the vault "${better.name}". Leave it in "${used}" only if the rule of "${better.name}" does not fit.`,
+        }
+      : { check: `It is in "${used}". If a rule below fits this fact better, move it now with knowz_memory_move and this id.` }),
     other_vaults: others.map(({ name, save }) => ({ vault: name, belongs_here: save || "no rule" })),
   };
 }
@@ -289,6 +294,7 @@ function failureText(failure: MemoryError, onFailure: string): string {
     forbidden: "Do not try again.",
     "not-found": "Search again to get the current id.",
     limit: "Tell the user. Do not try again now.",
+    busy: "Try again in a minute. If it fails again, tell the user.",
     network: "Tell the user that Knowz is not reachable. You can try again later.",
     timeout: "Tell the user. You can try again: a repeated save does not make a second copy.",
     server: "Tell the user. You can try again later.",

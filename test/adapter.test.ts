@@ -358,4 +358,19 @@ test("instructions inside a memory stay inside a JSON string", async (t) => {
   assert.deepEqual(Object.keys(answer.json), ["source", "notice", "to_change", "searched", "memories"]);
 });
 
+test("a change waits while Knowz still works on the note, and then gives a clear error", async (t) => {
+  const { knowz, vaults, retain, manage } = await setUp(t);
+  const { id } = (await retain("The lamp is green.")).json;
+  const busy = (match: string, times?: number) => (knowz.faults = [once(match, { status: 409 }, times)]);
+  busy("PUT /api/v1/knowledge", 2);
+  assert.equal((await manage("correct", { id, content: "The lamp is blue." })).json.status, "corrected");
+  assert.deepEqual(knowz.textsIn(vaults.alpha), ["The lamp is blue."]);
+  busy("PUT /api/v1/knowledge", 9);
+  assert.match((await manage("correct", { id, content: "The lamp is red." })).text, /NOT confirmed.*still working on this note.*Try again in a minute/u);
+  assert.deepEqual(knowz.textsIn(vaults.alpha), ["The lamp is blue."]);
+  busy("DELETE /api/v1/knowledge");
+  assert.equal((await manage("forget", { id })).isError, false);
+  assert.deepEqual(knowz.textsIn(vaults.alpha), []);
+});
+
 export type { TestAdapter };
