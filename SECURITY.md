@@ -9,6 +9,8 @@ Report a problem in private to security@knowz.io. Do not open a public issue for
 - A protected vault is closed for every change by every agent key. The adapter checks the vault in which a note is at that moment, so a vault above it opens no way in.
 - `connect` makes a different key for each agent, and limits the tools of an agent to that agent in OpenBot. The key of one agent is refused for another one.
 - `connect` starts OpenBot once with a private pipe to change the memory setting, then opens it again in the normal way. No port is opened, and the pipe ends when that OpenBot closes. The keys go through the pipe and are never shown.
+- It closes OpenBot only when no program of an agent runs below OpenBot in the list of processes, and OpenBot has written nothing for a minute. It never opens the database of OpenBot.
+- When an agent works, `start` and `connect --later` leave one program in the background. It waits for up to two hours, connects the agents and ends. It does not start again at the next login.
 - It reads each search result again by its ID and checks its vault and its deletion state before it returns it.
 - It stores only a SHA-256 hash of each agent key. A Knowz key stays where the Knowz command line keeps it: the macOS keychain, or the encrypted file of the CLI. `account add` runs that command line with a settings folder of its own, so the account of your other Knowz programs does not change.
 - It reads only the sign-ins that you chose for your agents. It shows the names of other Knowz sign-ins on this computer, and reads the key of one only when you choose it.

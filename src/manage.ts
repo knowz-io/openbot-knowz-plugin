@@ -17,7 +17,8 @@ import { readSignIn } from "./credentials.ts";
 import { adapterState } from "./doctor.ts";
 import { MemoryError } from "./errors.ts";
 import { KnowzApi } from "./knowz-api.ts";
-import { OpenBotApp, openOpenBot, quitOpenBot, requireOpenBot } from "./openbot-app.ts";
+import { cancelLater } from "./later.ts";
+import { OpenBotApp, OpenBotBusy, openBotBusy, openOpenBot, quitOpenBot, requireOpenBot } from "./openbot-app.ts";
 import { checkVaults, profilesOf } from "./settings.ts";
 
 /** What the commands and the guided setup share. */
@@ -126,10 +127,11 @@ async function admit(agent: OpenBotAgent, print: Print): Promise<Admission> {
 }
 
 /** Connects all OpenBot agents. Run it again after a new agent is made. False when one of them failed. */
-export async function connect(print: Print): Promise<boolean> {
+export async function connect(print: Print, inBackground = false): Promise<boolean> {
   requireOpenBot();
   const config = loadConfig();
   await adapterState(config);
+  if (!inBackground) stopWaiting();
   const result = await inOpenBot((openbot) => connectAgents(openbot, addressOf(config), (agent) => admit(agent, print)));
   for (const vault of new Set(result.connected.map((agent) => agent.vault))) {
     const names = result.connected.filter((agent) => agent.vault === vault).map((agent) => agent.name);
@@ -152,8 +154,15 @@ export async function connect(print: Print): Promise<boolean> {
 export async function disconnect(print: Print): Promise<void> {
   requireOpenBot();
   const address = addressOf(loadConfig());
+  stopWaiting();
   const changed = await inOpenBot((openbot) => disconnectAgents(openbot, address));
   print(`OpenBot memory is back for: ${changed.join(", ") || "no agent"}. What was saved in Knowz stays in Knowz.`);
+}
+
+/** A background step that still waits must not connect a second time. It goes on when OpenBot is busy for this one too. */
+function stopWaiting(): void {
+  if (openBotBusy()) throw new OpenBotBusy();
+  cancelLater();
 }
 
 /** Restarts OpenBot to change its settings, and always opens it again in the normal way. */

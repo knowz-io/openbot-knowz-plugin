@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.5.0
+
+- **One file for any AI agent:** say "go to this repository and follow SETUP.md". The agent installs the plugin, lets you sign in and choose, connects your agents and checks the result. `guide` prints the same file.
+- **An OpenBot agent can do the setup too.** The restart waits in the background, for up to two hours, until you quit OpenBot or its agents have been idle for a while. `doctor` says how it ended. `start` does this by itself when an agent works. For later use there are `connect --later` and `connect --cancel`.
+- OpenBot is not closed while an agent thinks or waits for a long command. Before, only a write to OpenBot's database in the last minute counted as work. Now OpenBot must also have ended the programs that run its agents, which it does 10 minutes after the last use (30 with Codex).
+- After a restart, OpenBot opens again also when a second copy of it runs with another profile.
+- New command `install`, which installs or updates the command and changes nothing else.
+
 ## 0.4.1
 
 - A change just after a save works. Knowz can still work on the note then and refuses the change (HTTP 409), so the plugin now tries again for a few seconds.

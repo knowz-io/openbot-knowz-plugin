@@ -273,11 +273,17 @@ writeSignIn(process.env.KNOWZ_CONFIG_DIR, process.argv[5], ${JSON.stringify(know
 
 test("the guide for an AI agent names only commands that exist", async (t) => {
   const { run } = await setUp(t);
-  const [guide, help] = [(await run("guide")).out, (await run("--help")).out];
-  const used = [...guide.matchAll(/knowz-openbot ((?:account|vault|agent|service|skill) [a-z]+|[a-z-]+)/gu)].map((match) => match[1]!);
+  const root = new URL("../", import.meta.url);
+  const file = readFileSync(new URL("SETUP.md", root), "utf8");
+  assert.equal((await run("guide")).out, file);
+  assert.ok(JSON.parse(readFileSync(new URL("package.json", root), "utf8")).files.includes("SETUP.md"));
+  const guide = file + readFileSync(new URL("skills/knowz-memory-setup/SKILL.md", root), "utf8");
+  const help = (await run("--help")).out;
+  const used = [...guide.matchAll(/knowz-openbot ((?:account|vault|agent|service|skill) [a-z]+|[a-z][a-z-]*)/gu)].map((match) => match[1]!);
   assert.ok(used.length > 8);
   for (const command of new Set(used)) assert.ok(help.includes(command.split(" ")[0]!), command);
-  const npm = ["--yes", "--allow-git"];
+  assert.doesNotMatch(guide, /@knowzai\/cli/u, "the Knowz command line is not needed");
+  const npm = ["--yes", "--allow-git", "--version"];
   for (const option of new Set(guide.match(/--[a-z][a-z-]*/gu))) assert.ok(help.includes(option) || npm.includes(option), option);
 });
 

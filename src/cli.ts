@@ -19,13 +19,15 @@ import {
 import { expectPerson, keychainWaits } from "./credentials.ts";
 import { adapterState, runDoctor } from "./doctor.ts";
 import { MemoryError, toMemoryError } from "./errors.ts";
+import { cancelLater, connectWhenQuiet } from "./later.ts";
 import { addressOf, addVault, agentNamed, apiFor, connect, disconnect, privateVault, renewAccount, vaultNamed } from "./manage.ts";
 import { MemoryService } from "./memory.ts";
+import { openBotBusy } from "./openbot-app.ts";
 import { createAdapterServer, listen } from "./server.ts";
-import { installService, uninstallService } from "./service.ts";
+import { installService, removeJob, uninstallService } from "./service.ts";
 import { checkVaults, newSettingsLink, profilesOf } from "./settings.ts";
 import { installSkills, removeSkills, setupGuide } from "./skills.ts";
-import { continueInstalled, start } from "./start.ts";
+import { connectOrLater, continueInstalled, start } from "./start.ts";
 import { VERSION } from "./tools.ts";
 
 const USAGE = `knowz-openbot ${VERSION}: Knowz as the memory of OpenBot agents
@@ -35,6 +37,7 @@ const USAGE = `knowz-openbot ${VERSION}: Knowz as the memory of OpenBot agents
     --vault <id> | --private             One Knowz vault for all agents, or a new one for each agent
     --yes                                Ask nothing
     --manual [--port <n>] [--allow-host <name>]   Only write the settings, for OpenBot in a container
+  install                                Install this command, or update it. With npx, start does that too
   settings                               Open the page where you choose vaults and rules for each agent
 
   show                                   Show agents, vaults and rules
@@ -54,6 +57,7 @@ const USAGE = `knowz-openbot ${VERSION}: Knowz as the memory of OpenBot agents
   new-agents <vault> | private           The main vault of agents that you make later
 
   connect | disconnect                   Switch all OpenBot agents to Knowz, or back (macOS, restarts OpenBot)
+  connect --later | --cancel             Connect in the background when no agent works, or stop waiting for that
   doctor [--read-only]                   Check everything, with one test memory
   service install | uninstall            Keep the adapter running (macOS)
   serve                                  Run the adapter in this terminal
@@ -94,6 +98,9 @@ async function main(argv: string[]): Promise<void> {
       also: { type: "string", multiple: true, default: [] },
       read: { type: "string", multiple: true, default: [] },
       drop: { type: "string", multiple: true, default: [] },
+      later: { type: "boolean", default: false },
+      cancel: { type: "boolean", default: false },
+      wait: { type: "boolean", default: false },
       "read-only": { type: "boolean", default: false },
       "print-key": { type: "boolean", default: false },
       json: { type: "boolean", default: false },
@@ -114,6 +121,12 @@ async function main(argv: string[]): Promise<void> {
       const code = continueInstalled(argv.includes("start") ? argv : ["start", ...argv], print);
       if (code !== null) process.exitCode = code;
       else if (!(await start({ ...values, allowHosts: values["allow-host"] }, print))) process.exitCode = 1;
+      return;
+    }
+    case "install": {
+      const code = continueInstalled(["--version"], print);
+      if (code === null) return print(`This is the installed command, version ${VERSION}.`);
+      process.exitCode = code;
       return;
     }
     case "settings": {
@@ -243,7 +256,10 @@ async function main(argv: string[]): Promise<void> {
       return print(config.newAgents === null ? "Each new agent gets its own new vault." : `New agents get "${config.newAgents}" as their main vault.`);
     }
     case "connect":
-      if (!(await connect(print))) process.exitCode = 1;
+      if (values.cancel) return print(cancelLater() ? "Stopped. OpenBot does not restart, and nothing was changed." : "No background step was waiting.");
+      // This is the background step.
+      if (values.wait) return connectWhenQuiet({ busy: openBotBusy, connect: (line) => connect(line, true) }).then(removeJob);
+      if ((await (values.later ? connectOrLater(print) : connect(print))) === false) process.exitCode = 1;
       return;
     case "disconnect":
       return disconnect(print);
@@ -267,6 +283,7 @@ async function main(argv: string[]): Promise<void> {
       if (!(await runDoctor({ readOnly: values["read-only"], print }))) process.exitCode = 1;
       return;
     case "uninstall": {
+      cancelLater();
       uninstallService();
       removeSkills();
       const vaults = configExists() ? loadConfig().vaults : [];

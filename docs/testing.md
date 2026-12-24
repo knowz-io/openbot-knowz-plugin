@@ -4,7 +4,7 @@
 | --- | --- | --- |
 | `npm run check` | The real adapter and command line, with a stand-in for the Knowz server that can fail in chosen ways | 20 s |
 | `npm run test:live` | A real Knowz server | 15 s |
-| `npm run test:openbot` | OpenBot 0.94.0 in a container, a real model and a real Knowz server | 4 min |
+| `npm run test:openbot` | OpenBot 0.94.0 in a container and the OpenBot app of this Mac (0.95.0), a real model, and a real Knowz server for the container | 10 min |
 
 The last two save made-up facts in new vaults. Use a test account, never your own. They delete no vaults.
 
@@ -24,4 +24,29 @@ export OPENBOT_TEST_MODEL=...
 npm run test:openbot
 ```
 
-One of its tests starts the OpenBot app of this Mac, in a new profile that it removes at the end. It has no access to your agents, and it needs a model address with `127.0.0.1`. Run it alone with `node --test test/openbot/connect.test.ts`. The other test does not touch an OpenBot that is installed on this computer. It downloads the OpenBot image and the security profile of its container from the OpenBot project, starts a new container, and removes it at the end. The agents in it call their own `remember` and `search_memories`. The test reads the number of rows in OpenBot's memory tables, with the database opened read-only.
+The test in the container does not touch an OpenBot that is installed on this computer. It downloads the OpenBot image and the security profile of its container from the OpenBot project, starts a new container, and removes it at the end. The agents in it call their own `remember` and `search_memories`. The test reads the number of rows in OpenBot's memory tables, with the database opened read-only.
+
+## The OpenBot app of this Mac
+
+These tests need a Mac with OpenBot and a model address with `127.0.0.1`. A stand-in takes the place of the Knowz server. Run them alone:
+
+```bash
+export OPENBOT_TEST_MODEL_URL=http://127.0.0.1:8000/v1
+node --test test/openbot/connect.test.ts
+node --test test/openbot/setup.test.ts
+OPENBOT_TEST_SLOW=1 node --test --test-name-pattern "by itself" test/openbot/setup.test.ts
+```
+
+They start OpenBot in a new profile that they remove at the end, also the folders that OpenBot makes for its agents in `~/OpenBot/Agents`. They have no access to your agents, and the plugin refuses to touch your OpenBot while a test runs.
+
+`setup.test.ts` gives an agent the sentence from the README and nothing else, once in a terminal (opencode) and once in OpenBot. The Mac of the test has an empty home folder, no Knowz command line and no Knowz sign-in. The agent has to read `SETUP.md`, install the plugin, ask the person, start the sign-in, connect the agents and say what happens next. At the end, an agent in a new chat must know a fact. The slow test waits until OpenBot has ended the program of an idle agent, which takes OpenBot 10 minutes.
+
+What the test plays:
+
+- **The person**: two short answers, the approval in the browser, and quitting OpenBot.
+- **GitHub**: the current commit of this folder, because the repository is private.
+- **Knowz**: `test/fake-knowz.ts`, also for the sign-in.
+- **The keychain**: an encrypted file. So no test sees the question of macOS.
+- **Opening OpenBot again**, because the plugin does not do that for a separate profile.
+
+The model decides what the agent runs, so its shell is sealed with `sandbox-exec`. It cannot read your home folder, use the keychain, or reach your own adapter. It starts login services only through a check that lets those of the test pass. The test tries all of that first, and stops if something is open.

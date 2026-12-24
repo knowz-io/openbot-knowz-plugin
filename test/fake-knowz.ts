@@ -48,6 +48,8 @@ export class FakeKnowz {
   cutsText = false;
   /** Search still returns these although the item is changed or gone, like an index that is behind. */
   readonly staleIndex = new Map<string, string>();
+  /** The sign-in of the Knowz command line in the browser. `approve` is what the person does on the page. */
+  readonly signIns = new Map<string, { deviceCode: string; opened: boolean; approved: boolean }>();
   /** Searches that came while two others ran. */
   refused = 0;
   #searches = 0;
@@ -122,14 +124,35 @@ export class FakeKnowz {
     return vault.id;
   }
 
+  approve(userCode: string): void {
+    this.signIns.get(userCode)!.approved = true;
+  }
+
   textsIn(vaultId: string): string[] {
     return [...this.items.values()].filter((item) => item.vaultId === vaultId).map((item) => item.content);
   }
 
   #answer(method: string, url: URL, key: string | undefined, body: any): { status: number; body: unknown } {
-    const ok = (data: unknown) => ({ status: 200, body: { success: true, data } });
+    const ok = (data: unknown) => ({ status: 200, body: { success: true, data, errors: [], timestamp: new Date().toISOString() } });
     const fail = (status: number) => ({ status, body: { success: false, errors: ["secret internal detail"] } });
     const path = url.pathname;
+    if (path === "/api/v1/auth/device/code") {
+      const [userCode, deviceCode] = [`TEST-${String(1000 + this.signIns.size)}`, randomUUID()];
+      this.signIns.set(userCode, { deviceCode, opened: false, approved: false });
+      const page = `${this.address()}/link`;
+      const answer = { device_code: deviceCode, user_code: userCode, verification_uri: page, verification_uri_complete: `${page}?user_code=${userCode}`, expires_in: 900, interval: 1 };
+      return { status: 200, body: answer };
+    }
+    if (path === "/link") {
+      const signIn = this.signIns.get(url.searchParams.get("user_code") ?? "");
+      if (signIn) signIn.opened = true;
+      return { status: signIn ? 200 : 404, body: "Approve a device" };
+    }
+    if (path === "/api/v1/auth/device/token") {
+      const signIn = [...this.signIns.values()].find((entry) => entry.deviceCode === body.device_code);
+      if (!signIn?.approved) return { status: 400, body: { error: signIn ? "authorization_pending" : "invalid_grant", interval: 1 } };
+      return { status: 200, body: { credential: this.key, credentialIssued: true, account: { displayName: this.account.user.email } } };
+    }
     if (path === "/api/v1/auth/validate-key") return body.apiKey === this.key ? ok({ isValid: true, ...this.account }) : fail(400);
     if (key !== this.key) return fail(401);
     const id = /^\/api\/v1\/knowledge\/([0-9a-f-]{36})$/u.exec(path)?.[1];

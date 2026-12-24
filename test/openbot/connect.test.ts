@@ -42,11 +42,14 @@ test("agents of the Mac app remember in the vaults that they are bound to", { sk
   let openbot: OpenBotApp | null = await OpenBotApp.start();
   let log = "";
   const stops: (() => unknown)[] = [];
+  const agents: { id: string; name: string }[] = [];
   t.after(async () => {
     await openbot?.quit();
     for (const stop of stops) stop();
     await knowz.stop();
     rmSync(home, { recursive: true, force: true, maxRetries: 5 });
+    // OpenBot makes these for every profile.
+    for (const { id } of agents) rmSync(join(homedir(), "OpenBot/Agents", id), { recursive: true, force: true });
   });
 
   await openbot.call("saveSetup", { preferredProvider: "opencode", preferredModel: null });
@@ -61,7 +64,6 @@ test("agents of the Mac app remember in the vaults that they are bound to", { sk
   });
   void openbot.call("providerRuntimes.download", "opencode").catch(() => undefined);
   while ((await openbot.call("providerRuntimes.getStatus")).providers.opencode.phase !== "ready") await pause();
-  const agents: { id: string; name: string }[] = [];
   for (const name of ["Alpha", "Beta"]) {
     const agent = { name, description: "Test agent", avatarSeed: name.toLowerCase(), avatarHue: null, initialMessage: "Say hello in one word." };
     agents.push(await openbot.call("agent.createAgent", { ...agent, provider: "opencode", model: `test-model/${modelName}` }, "local"));
@@ -85,7 +87,7 @@ test("agents of the Mac app remember in the vaults that they are bound to", { sk
   adapter.stdout.on("data", (chunk) => (log += chunk));
   await new Promise((resolve) => adapter.stdout.once("data", resolve));
 
-  assert.match((await run("connect")).out, /OpenBot was busy in the last minute/u);
+  assert.match((await run("connect")).out, /An agent of OpenBot works/u);
   await openbot.quit();
   const connected = await run("connect");
   assert.equal(connected.code, 0, connected.out);
