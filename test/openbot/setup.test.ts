@@ -79,7 +79,11 @@ test(
 
 async function prepare(t: TestContext) {
   const mac = new TestMac();
-  t.after(() => mac.stop());
+  t.after(() => {
+    const log = mac.path("adapter/adapter.log");
+    if (existsSync(log)) t.diagnostic(readFileSync(log, "utf8"));
+    return mac.stop();
+  });
   await mac.start();
   Object.assign(process.env, { KNOWZ_OPENBOT_APP: mac.env.KNOWZ_OPENBOT_APP, KNOWZ_OPENBOT_APP_DATA: mac.env.KNOWZ_OPENBOT_APP_DATA });
   assert.notEqual((await mac.inShell("command -v knowz || command -v knowz-openbot")).code, 0);

@@ -172,13 +172,14 @@ After OpenBot has opened again, the user can ask you in a new chat to run: knowz
   return null;
 }
 
+/** Waits longer than the 10 seconds after which macOS starts a service again that ended at once. */
 async function untilReady(port: number): Promise<void> {
   for (let attempt = 0; ; attempt += 1) {
     try {
       await adapterState({ ...loadConfig(), port });
       return;
     } catch (error) {
-      if (attempt === 40) throw error;
+      if (attempt === 120) throw error;
       await pause(250);
     }
   }
