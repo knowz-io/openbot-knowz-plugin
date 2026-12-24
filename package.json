@@ -1,6 +1,6 @@
 {
   "name": "@knowzai/openbot-memory",
-  "version": "0.4.1",
+  "version": "0.6.0",
   "description": "Knowz as the memory of OpenBot agents: each agent is bound to its own Knowz accounts and vaults, with rules for what is saved and searched where",
   "type": "module",
   "private": true,

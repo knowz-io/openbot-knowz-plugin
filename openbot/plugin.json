@@ -6,7 +6,7 @@
   "category": "productivity",
   "creatorName": "Knowz AI",
   "iconUrl": "https://knowz.io/apple-touch-icon.png",
-  "version": "0.4.1",
+  "version": "0.6.0",
   "prompts": [
     {
       "id": "prompt-list",

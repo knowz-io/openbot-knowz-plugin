@@ -40,6 +40,9 @@ If you run inside OpenBot, do not do step 4 yourself, because it closes OpenBot 
 | Let agents read a vault, and never change it | `knowz-openbot vault set rulings --protect` |
 | Give an agent a main vault | `knowz-openbot agent set "Corporate" --main work` |
 | Let it also read and write, or only read | `knowz-openbot agent set "Corporate" --also acme --read handbook` |
+| Change several agents, or all | `knowz-openbot agent set "Corporate" "Support" --read handbook`, or `agent set --all --read handbook` |
+| Give an agent the same access as another | `knowz-openbot agent set "Support" --like "Corporate"` |
+| Give access to vaults that somebody makes later | `knowz-openbot agent set "Corporate" --new-vaults read --account <account>` |
 | Take a vault away | `knowz-openbot agent set "Corporate" --drop acme` |
 | Choose for agents that come later | `knowz-openbot new-agents work`, or `knowz-openbot new-agents private` |
 
@@ -64,4 +67,5 @@ The agent reads each rule before it saves or searches, and chooses the vault tha
 - A new agent in OpenBot needs `knowz-openbot connect` once, which restarts OpenBot.
 - An account that is new here can make macOS ask for permission, for example after `vaults --account <account>`. Tell the user before you run it.
 - When a sign-in ended, ask the user to run `knowz-openbot account renew` in a terminal.
+- `knowz-openbot sync` brings the old memories of OpenBot into Knowz. It closes and opens OpenBot, shows the list, and asks before it copies. Ask the user to run it in a terminal.
 - `knowz-openbot doctor` names what is broken. Never run `knowz login`, `knowz profile use` or `knowz logout` for this, because that changes the account of other programs.

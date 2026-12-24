@@ -16,10 +16,29 @@ interface Run {
 const folder = new URL("../docs/route-results/", import.meta.url);
 const ORDER = ["api", "mcp", "local"];
 const runs = readdirSync(folder)
-  .filter((name) => name.endsWith(".json"))
+  .filter((name) => name.endsWith(".json") && !name.startsWith("search-"))
   .map((name) => JSON.parse(readFileSync(new URL(name, folder), "utf8")) as Run)
   .sort((one, other) => ORDER.indexOf(one.route) - ORDER.indexOf(other.route) || nameOf(one).localeCompare(nameOf(other)));
 const titles = [...new Set(runs.flatMap((run) => run.rows.map(({ row }) => row)))];
+
+interface Comparison {
+  name: string;
+  server: string;
+  date: string;
+  facts: number;
+  near: { first: number; five: number };
+  far: { first: number; five: number };
+  saveMs: number;
+  readyMs: number;
+  searchMs: number;
+}
+const comparisons = readdirSync(folder)
+  .filter((name) => name.startsWith("search-"))
+  .map((name) => JSON.parse(readFileSync(new URL(name, folder), "utf8")) as Comparison)
+  .sort((one, other) => other.far.first - one.far.first)
+  .map(({ name, near, far, facts, saveMs, readyMs, searchMs, server, date }) =>
+    `| ${[name, `${near.first} / ${near.five} of ${facts}`, `${far.first} / ${far.five} of ${facts}`, saveMs, readyMs, searchMs, `${date.slice(0, 10)}${server ? `, ${server}` : ""}`].join(" | ")} |`,
+  );
 
 function nameOf({ route, variant, level }: Run): string {
   return `${route}${variant ? `, ${variant}` : ""} (${level})`;
@@ -44,9 +63,17 @@ writeFileSync(
 
 ${table(({ result }) => (result === "fail" ? "**FAIL**" : result))}
 
+## How well a search finds the right memory
+
+\`scripts/compare-search.ts\` saves made-up facts and asks two questions about each: one that shares words with the fact, and one that has other words. The first number counts the questions where the right fact came first, the second those where it was among the first five.
+
+| | Same words | Other words | Save, ms | Ready for a search by meaning, ms | Search, ms | |
+| --- | --- | --- | --- | --- | --- | --- |
+${comparisons.join("\n")}
+
 ## Time in ms, and requests to the server
 
-${table(({ ms, requests }) => `${ms}${requests === null ? "" : `, ${requests}`}`)}
+${table(({ result, ms, requests }) => result === "not tested here" ? "" : `${ms}${requests === null ? "" : `, ${requests}`}`)}
 
 A row has several operations, so compare the columns with each other only.
 

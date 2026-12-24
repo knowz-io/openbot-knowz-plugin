@@ -148,6 +148,7 @@ export class SettingsPage {
 
   /** Begins a sign-in in the browser. The page asks for its state until it ends. A new one replaces the last. */
   async #signIn({ renew, route: wanted }: z.infer<typeof NewSignIn>): Promise<NewAccount> {
+    if (renew !== undefined && routeOf(renew) === "local") throw new MemoryError("invalid", `"${renew}" is a file on this computer. It has no sign-in that can end.`);
     this.#stopSignIn?.();
     const route = renew === undefined ? (wanted ?? "api") : routeOf(renew);
     const usual = renew ?? loadConfig().profile;
