@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 import { execFileSync } from "node:child_process";
+import { resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { accountNamed, type Accounts, addAccount, listAccounts, openAccount } from "./accounts.ts";
 import { runToolsBridge } from "./bridge.ts";
@@ -36,6 +37,7 @@ import { ROUTE_TEXT, ROUTES, storeFor } from "./store.ts";
 import { checkEmbeddings, localFile } from "./store-local.ts";
 import { type OldNote, Sync } from "./sync.ts";
 import { VERSION } from "./tools.ts";
+import { tryByHand } from "./try.ts";
 
 const REVOKE = "Its key still works until you revoke it in the settings of your Knowz account, where it is called \"Knowz memory for OpenBot\".";
 
@@ -57,6 +59,8 @@ const USAGE = `knowz-openbot ${VERSION}: Knowz as the memory of OpenBot agents
               --embeddings <address> --model <name>    Without them, it searches by words
   account remove <account>               Remove a sign-in that this program made
   vaults [--account <account>]           Show the Knowz vaults that an agent could use
+  try [--route api|mcp|local]            Save and search by hand, without OpenBot. It leaves the settings alone
+      [--account <account>] [--log <file>]     Use a sign-in of the Knowz CLI. Add a line about the try to a file
 
   vault add <name> --account <account> (--vault <id> | --create <title>) [--save <rule>] [--search <rule>] [--children] [--protect]
   vault set <name> [--save <rule>] [--search <rule>] [--children | --no-children] [--protect | --no-protect] [--rename <name>]
@@ -109,6 +113,7 @@ async function main(argv: string[]): Promise<void> {
       route: { type: "string" },
       embeddings: { type: "string" },
       model: { type: "string" },
+      log: { type: "string" },
       create: { type: "string" },
       save: { type: "string" },
       search: { type: "string" },
@@ -193,6 +198,19 @@ async function main(argv: string[]): Promise<void> {
         return addAccount(print, routeOf(old), { url: values["api-url"] ?? values["mcp-url"] ?? serverOf(old) });
       });
       return print(`Signed in again. The vaults use the account "${profile}" now, and no restart is needed.`);
+    }
+    case "try": {
+      const { account, log } = values;
+      const embeddings = embeddingsIn(values);
+      if (embeddings) await checkEmbeddings(embeddings);
+      const route = account === undefined ? await chosenRoute(values) : "api";
+      const begin = { url: values[route === "mcp" ? "mcp-url" : "api-url"], ...(embeddings && { embeddings }) };
+      const questions = new Questions();
+      try {
+        return await tryByHand({ route, begin, ...(account && { account }), ...(log && { log: resolve(log) }) }, questions, print);
+      } finally {
+        questions.close();
+      }
     }
     case "account set": {
       const wanted = required(rest[1], "account set <account> --embeddings <address> --model <name>");

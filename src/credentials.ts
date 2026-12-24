@@ -199,6 +199,9 @@ export function checkedApiUrl(value: string): string {
   return url.origin + url.pathname.replace(/\/+$/u, "");
 }
 
+/** For a folder that goes away again: its sign-ins stay out of the keychain, and go away with it. */
+export const useEncryptedFile = (): void => writePrivateFile(join(ownAccountsDirectory(), "credential-backend"), ENCRYPTED_FILE);
+
 function usesEncryptedFile(directory: string): boolean {
   if (process.env.KNOWZ_FORCE_FILE_KEYSTORE === "1") return true;
   const marker = join(directory, "credential-backend");

@@ -201,14 +201,14 @@ export class Questions {
   async choose(question: string, choices: string[]): Promise<number> {
     process.stdout.write(`\n${question}\n${choices.map((choice, index) => `  ${index + 1}. ${choice}`).join("\n")}\n`);
     for (;;) {
-      const number = Number((await this.#ask(`Number [1]: `)) || "1");
+      const number = Number((await this.ask(`Number [1]: `)) || "1");
       if (Number.isInteger(number) && number >= 1 && number <= choices.length) return number - 1;
       process.stdout.write(`Type a number from 1 to ${choices.length}.\n`);
     }
   }
 
   async yes(question: string): Promise<boolean> {
-    return !/^n/iu.test(await this.#ask(`${question} [Y/n] `));
+    return !/^n/iu.test(await this.ask(`${question} [Y/n] `));
   }
 
   /** Lets another program use the terminal. */
@@ -230,7 +230,7 @@ export class Questions {
     return lines.on("SIGINT", () => lines.close());
   }
 
-  async #ask(question: string): Promise<string> {
+  async ask(question: string): Promise<string> {
     const lines = this.#lines;
     return new Promise((resolve, reject) => {
       const end = () => reject(new MemoryError("invalid", "Stopped."));
