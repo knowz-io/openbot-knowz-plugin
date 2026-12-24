@@ -1,0 +1,116 @@
+{
+  "route": "api",
+  "level": "live",
+  "server": "a Knowz server of 24 December 2026 on the same Mac, with Bedrock",
+  "plugin": "0.4.1",
+  "node": "v26.13.1",
+  "date": "2026-12-24",
+  "rows": [
+    {
+      "row": "Save, then find and read it",
+      "result": "pass",
+      "ms": 59925,
+      "requests": null
+    },
+    {
+      "row": "Save the same text again: one note",
+      "result": "pass",
+      "ms": 3398,
+      "requests": null
+    },
+    {
+      "row": "Two agents save the same text at the same moment: one note",
+      "result": "pass",
+      "ms": 988,
+      "requests": null
+    },
+    {
+      "row": "Search by a word that is only at the end of a long text",
+      "result": "pass",
+      "ms": 2442,
+      "requests": null
+    },
+    {
+      "row": "Search by meaning, with other words",
+      "result": "pass",
+      "ms": 1914,
+      "requests": null
+    },
+    {
+      "row": "Correct a short note, and one part of a long note",
+      "result": "pass",
+      "ms": 15037,
+      "requests": null
+    },
+    {
+      "row": "Forget, and it is gone",
+      "result": "pass",
+      "ms": 5307,
+      "requests": null
+    },
+    {
+      "row": "Move to another vault of the account",
+      "result": "pass",
+      "ms": 2147,
+      "requests": null
+    },
+    {
+      "row": "Move to a vault of another account, and back",
+      "result": "pass",
+      "ms": 2635,
+      "requests": null
+    },
+    {
+      "row": "List: the newest first, with the total",
+      "result": "pass",
+      "ms": 5996,
+      "requests": null
+    },
+    {
+      "row": "Protected vault: reading works, and every change is refused",
+      "result": "pass",
+      "ms": 1167,
+      "requests": null
+    },
+    {
+      "row": "Private to one agent: another agent does not see it",
+      "result": "pass",
+      "ms": 3947,
+      "requests": null
+    },
+    {
+      "row": "Bring old memories of OpenBot twice: no second copy",
+      "result": "pass",
+      "ms": 1007,
+      "requests": null
+    },
+    {
+      "row": "Sign-in limited to one vault: the server refuses the others",
+      "result": "not tested here",
+      "ms": 0,
+      "requests": null,
+      "note": "This run has no such sign-in."
+    },
+    {
+      "row": "The answer to a save is lost: the same save again makes no second note",
+      "result": "not tested here",
+      "ms": 0,
+      "requests": null,
+      "note": "This run cannot lose an answer."
+    },
+    {
+      "row": "Without a network, a save fails and says so",
+      "result": "not tested here",
+      "ms": 0,
+      "requests": null,
+      "note": "This run cannot cut the network."
+    },
+    {
+      "row": "The sign-in ended: the failure names the command",
+      "result": "not tested here",
+      "ms": 0,
+      "requests": null,
+      "note": "This run cannot end the sign-in."
+    }
+  ]
+}
