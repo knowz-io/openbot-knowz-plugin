@@ -13,6 +13,14 @@ import type { MemoryService } from "./memory.ts";
 import { addNewVaults } from "./new-vaults.ts";
 import type { OpenBotWork } from "./openbot-work.ts";
 
+/** The page itself has nothing private, so these need no session. */
+const FILES: Record<string, [name: string, type: string]> = {
+  "": ["page.html", "text/html"],
+  "/page.css": ["page.css", "text/css"],
+  "/page.js": ["page.js", "text/javascript"],
+  "/access.js": ["access.js", "text/javascript"],
+};
+
 const TICKET_MS = 2 * 60_000;
 const SESSION_MS = 8 * 60 * 60_000;
 
@@ -60,7 +68,8 @@ export class SettingsPage {
 
   async handle(request: IncomingMessage, response: ServerResponse, path: string, body: unknown): Promise<void> {
     const route = `${request.method} ${path.slice("/settings".length)}`;
-    if (route === "GET ") return sendPage(response);
+    const file = request.method === "GET" ? FILES[path.slice("/settings".length)] : undefined;
+    if (file) return sendFile(response, ...file);
     if (route === "POST /api/open") {
       const session = this.#open(body);
       return session ? send(response, 200, { session }) : send(response, 401, { error: "This link was used or is too old." });
@@ -209,13 +218,12 @@ function parsed<T>(schema: z.ZodType<T>, body: unknown): T {
   throw new MemoryError("invalid", `${issue?.message ?? "The change is not valid."}`);
 }
 
-function sendPage(response: ServerResponse): void {
-  const nonce = randomBytes(16).toString("base64");
-  const page = readFileSync(new URL("../settings/page.html", import.meta.url), "utf8").replaceAll("%NONCE%", nonce);
+function sendFile(response: ServerResponse, name: string, type: string): void {
+  const page = readFileSync(new URL(`../settings/${name}`, import.meta.url), "utf8");
   response.writeHead(200, {
-    "Content-Type": "text/html; charset=utf-8",
+    "Content-Type": `${type}; charset=utf-8`,
     "Cache-Control": "no-store",
-    "Content-Security-Policy": `default-src 'none'; script-src 'nonce-${nonce}'; style-src 'nonce-${nonce}'; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'`,
+    "Content-Security-Policy": "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
     "Referrer-Policy": "no-referrer",
     "X-Content-Type-Options": "nosniff",
   });

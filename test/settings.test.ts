@@ -42,8 +42,14 @@ test("the page needs a link that works once, and an agent key does not open it",
   const page = await fetch(`${adapter.address}/settings`);
   const html = await page.text();
   assert.match(page.headers.get("Content-Security-Policy")!, /default-src 'none'.*frame-ancestors 'none'/u);
-  assert.doesNotMatch(html, /%NONCE%| style="| on\w+="/u);
+  assert.doesNotMatch(html, / style="| on\w+="|<script(?! type="module" src)|<style/u);
   assert.doesNotMatch(html, /alpha-home/u);
+  for (const [name, type] of [["page.css", "text/css"], ["page.js", "text/javascript"], ["access.js", "text/javascript"]]) {
+    const file = await fetch(`${adapter.address}/settings/${name}`);
+    assert.equal(file.status, 200, name);
+    assert.ok(file.headers.get("Content-Type")!.startsWith(type!), name);
+  }
+  assert.equal((await fetch(`${adapter.address}/settings/page.html`)).status, 401);
 
   assert.equal((await call("GET", "state")).status, 401);
   assert.equal((await call("GET", "state", undefined, { Authorization: `Bearer ${adapter.keys.alpha}` })).status, 401);

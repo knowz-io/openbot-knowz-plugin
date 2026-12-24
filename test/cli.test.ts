@@ -199,8 +199,8 @@ test("commands bind agents to vaults and write the rules", async (t) => {
   for (const [args, message] of [
     [["agent", "set", "shopper", "--also", "acme"], /"acme" is protected/u],
     [["agent", "set", "shopper", "--main", "acme"], /"acme" is the main vault of the agent "Shopper", so it cannot be protected/u],
-    [["vault", "set", "home", "--protect"], /saves to "home", so it cannot be protected/u],
-    [["new-agents", "acme"], /New agents save to "acme"/u],
+    [["vault", "set", "home", "--protect"], /"home" is the main vault of the agent "Shopper", so it cannot be protected/u],
+    [["new-agents", "acme"], /"acme" is the main vault of new agents, so it cannot be protected/u],
   ] as const) {
     const before = JSON.stringify(config());
     assert.match((await run(...args)).out, message);
