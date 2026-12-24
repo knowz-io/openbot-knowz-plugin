@@ -123,7 +123,7 @@ if (script.endsWith("/knowz-openbot") && command === "start") add("--port", "${p
       `import { connect, Socket } from "node:net";
 const app = connect(${port}, "127.0.0.1");
 new Socket({ fd: 3 }).pipe(app, { end: false });
-app.pipe(new Socket({ fd: 4, readable: false }));
+app.pipe(new Socket({ fd: 4 }));
 app.on("close", () => process.exit(0));
 process.on("SIGTERM", () => app.end());\n`,
     );

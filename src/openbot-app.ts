@@ -3,6 +3,7 @@ import { closeSync, existsSync, mkdtempSync, openSync, readlinkSync, rmSync, sta
 import { Socket } from "node:net";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
+import type { Readable } from "node:stream";
 import { MemoryError } from "./errors.ts";
 import { pause } from "./helpers.ts";
 
@@ -45,16 +46,15 @@ class NoAnswer extends MemoryError {
 export class OpenBotApp {
   readonly #child: ChildProcess;
   readonly #questions: Socket;
-  readonly #answers: Socket;
   readonly #waiting = new Map<number, { resolve: (value: any) => void; reject: (error: Error) => void }>();
   #sent = 0;
   #session = "";
 
-  private constructor(child: ChildProcess, questions: Socket, answers: Socket) {
+  private constructor(child: ChildProcess, questions: Socket) {
     this.#child = child;
     this.#questions = questions;
-    this.#answers = answers;
     let rest = "";
+    const answers = child.stdio[4] as Readable;
     answers.setEncoding("utf8");
     answers.on("data", (chunk: string) => {
       const parts = (rest + chunk).split("\0");
@@ -74,10 +74,10 @@ export class OpenBotApp {
 
   static async start(): Promise<OpenBotApp> {
     const args = ["--remote-debugging-pipe", ...(profile() ? [`--user-data-dir=${profile()}`] : [])];
-    const { ends, questions, answers } = openPipes();
+    const { end, questions } = openPipe();
     // In a group of its own, because launchd ends the programs in the group of a job together with the job.
-    const opened = new OpenBotApp(spawn(program(), args, { stdio: ["ignore", "ignore", "ignore", ...ends], detached: true }), questions, answers);
-    ends.forEach(closeSync);
+    const opened = new OpenBotApp(spawn(program(), args, { stdio: ["ignore", "ignore", "ignore", end, "pipe"], detached: true }), questions);
+    closeSync(end);
     try {
       await opened.#findWindow();
       return opened;
@@ -126,7 +126,7 @@ export class OpenBotApp {
   /** From here on, OpenBot runs without this program. */
   #letGo(): void {
     this.#questions.destroy();
-    this.#answers.destroy();
+    (this.#child.stdio[4] as Readable).destroy();
     this.#child.unref();
   }
 
@@ -174,19 +174,16 @@ export class OpenBotApp {
 }
 
 /**
- * OpenBot quits when the pipe with the questions ends, also when an agent works. So it gets both ends of both pipes,
- * and they never end. The pipes have a name for a moment only, in a folder that only this user can open.
+ * The pipe with the questions. OpenBot quits when it ends, also when an agent works. So OpenBot gets both ends of it,
+ * and it never ends. It has a name for a moment only, in a folder that only this user can open. The answers go through
+ * a usual pipe: macOS would not wake the reader of one with a name before a long answer is written, so both would wait.
  */
-function openPipes(): { ends: number[]; questions: Socket; answers: Socket } {
+function openPipe(): { end: number; questions: Socket } {
   const folder = mkdtempSync(join(tmpdir(), "knowz-openbot-"));
   try {
-    const [first, second] = [join(folder, "questions"), join(folder, "answers")];
-    execFileSync("mkfifo", ["-m", "600", first, second], { stdio: "pipe" });
-    return {
-      ends: [openSync(first, "r+"), openSync(second, "r+")],
-      questions: new Socket({ fd: openSync(first, "w"), readable: false, writable: true }),
-      answers: new Socket({ fd: openSync(second, "r"), readable: true, writable: false }),
-    };
+    const path = join(folder, "questions");
+    execFileSync("mkfifo", ["-m", "600", path], { stdio: "pipe" });
+    return { end: openSync(path, "r+"), questions: new Socket({ fd: openSync(path, "w"), readable: false, writable: true }) };
   } finally {
     rmSync(folder, { recursive: true });
   }

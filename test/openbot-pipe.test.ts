@@ -17,10 +17,13 @@ function fakeOpenBot(t: TestContext, lost: string[]): string {
     program,
     `#!${process.execPath}
 const { Socket } = require("node:net");
-const { existsSync, writeFileSync } = require("node:fs");
-const [questions, replies] = [new Socket({ fd: 3 }), new Socket({ fd: 4, readable: false })];
-// OpenBot does the same.
+const { existsSync, writeFileSync, writeSync } = require("node:fs");
+const questions = new Socket({ fd: 3 });
+// OpenBot does both: it closes at the end of the questions, and it waits until an answer is written.
 questions.on("end", () => process.exit(0));
+const reply = (answer) => {
+  for (let rest = Buffer.from(JSON.stringify(answer) + "\\0"); rest.length > 0; ) rest = rest.subarray(writeSync(4, rest, 0, Math.min(rest.length, 65536)));
+};
 writeFileSync(${JSON.stringify(join(folder, "pid"))}, String(process.pid));
 const some = (name, entry) => ({ [name]: existsSync(${JSON.stringify(folder)} + "/" + name) ? [entry] : [] });
 const snapshot = () => ({
@@ -39,7 +42,7 @@ questions.on("data", (chunk) => {
   rest = parts.pop();
   for (const { id, method, params } of parts.map((part) => JSON.parse(part))) {
     if (lost.includes(method)) lost.splice(lost.indexOf(method), 1);
-    else replies.write(JSON.stringify({ id, result: answers[method](params) }) + "\\0");
+    else reply({ id, result: answers[method](params) });
   }
 });
 `,
@@ -53,6 +56,17 @@ test("a question that OpenBot loses while it starts is asked again", { timeout: 
   fakeOpenBot(t, ["Target.getTargets", "Runtime.evaluate"]);
   const openbot = await OpenBotApp.start();
   assert.equal(await openbot.call("agent.listAgents", 1), "openbot.agent.listAgents(...[1])");
+  await openbot.quit();
+});
+
+test("a question and an answer can be long", { timeout: 30_000 }, async (t) => {
+  const folder = fakeOpenBot(t, []);
+  const openbot = await OpenBotApp.start();
+  const pid = Number(readFileSync(join(folder, "pid"), "utf8"));
+  t.after(() => spawnSync("kill", ["-9", String(pid)]));
+  const long = "Friday ".repeat(50_000);
+  const answer = await Promise.race([openbot.call("agent.saveNote", long), pause(5_000)]);
+  assert.equal(answer, `openbot.agent.saveNote(...["${long}"])`);
   await openbot.quit();
 });
 
