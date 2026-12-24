@@ -1,5 +1,5 @@
 import { createHash, randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
-import { existsSync, readdirSync, readFileSync, rmdirSync, rmSync, statSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, rmdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { z } from "zod";
 import { MemoryError } from "./errors.ts";
@@ -7,16 +7,19 @@ import { adapterDirectory, ownAccountsDirectory, writePrivateFile } from "./file
 
 export const DEFAULT_PORT = 8791;
 export const MAX_RULE_CHARS = 300;
+const MAX_LOG_BYTES = 4_000_000;
 
 /** The short name of a vault, which agents and people use. */
 export const VaultName = z
   .string()
   .regex(/^[a-z0-9][a-z0-9-]{0,47}$/u, "Use lowercase letters, digits and hyphens for a vault name, at most 48 characters.");
-export const AgentName = z.string().trim().min(1).max(120);
+const oneLine = (text: string) => text.replace(/\s+/gu, " ").trim();
+/** Goes into the log and into lists, so it is one line too. */
+export const AgentName = z.string().transform(oneLine).pipe(z.string().min(1).max(120));
 /** A rule goes to the model on one line of a list, so it cannot look like a new section. */
 export const Rule = z
   .string()
-  .transform((text) => text.replace(/\s+/gu, " ").trim())
+  .transform(oneLine)
   .pipe(z.string().max(MAX_RULE_CHARS, `A rule has at most ${MAX_RULE_CHARS} characters.`));
 
 const Profile = z.string().min(1).max(64);
@@ -100,6 +103,13 @@ export function removeAdapterFiles(): void {
   for (const path of [configPath(), pinsPath(), copiedPath(), seenPath(), logPath(), ticketPath()]) rmSync(path, { force: true });
   rmSync(ownAccountsDirectory(), { recursive: true, force: true });
   if (existsSync(adapterDirectory()) && readdirSync(adapterDirectory()).length === 0) rmdirSync(adapterDirectory());
+}
+
+/** Keeps the end of a long log. The login service appends to the file, so this may cut it while it is open. */
+export function shortenLog(): void {
+  if (!existsSync(logPath()) || statSync(logPath()).size <= MAX_LOG_BYTES) return;
+  const text = readFileSync(logPath(), "utf8");
+  writeFileSync(logPath(), text.slice(text.indexOf("\n", text.length / 2) + 1));
 }
 
 /** All sign-ins that the settings use. */

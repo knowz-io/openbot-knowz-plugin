@@ -15,6 +15,7 @@ import {
   protectVault,
   removeAdapterFiles,
   saveConfig,
+  shortenLog,
   VaultName,
 } from "./config.ts";
 import { apiUrlOf, expectPerson, forgetSignIn, keychainWaits, profiles } from "./credentials.ts";
@@ -442,6 +443,7 @@ function renameVault(config: AdapterConfig, from: string, to: string): void {
 async function serve(): Promise<void> {
   const readConfig = configReader();
   const config = readConfig();
+  shortenLog();
   const memory = new MemoryService(apiFor);
   const log = (line: string) => print(`${new Date().toISOString()} ${line}`);
   const mac = process.platform === "darwin" ? { openLink: (link: string) => void openInBrowser(link) } : {};
@@ -457,7 +459,7 @@ async function serve(): Promise<void> {
     (error: unknown) => log(`new vaults failed:${toMemoryError(error).kind}`),
   );
   void look();
-  const looking = setInterval(look, NEW_VAULTS_MS);
+  const looking = setInterval(() => (shortenLog(), look()), NEW_VAULTS_MS);
   const stop = () => {
     clearInterval(looking);
     server.close();
