@@ -2,12 +2,13 @@ import { randomBytes } from "node:crypto";
 import { statSync } from "node:fs";
 import { join } from "node:path";
 import { type AdapterConfig, loadConfig, profilesOf } from "./config.ts";
-import { serverOf } from "./credentials.ts";
+import { entryOf, serverOf } from "./credentials.ts";
 import { MemoryError, toMemoryError } from "./errors.ts";
 import { adapterDirectory } from "./files.ts";
 import { MemoryService } from "./memory.ts";
 import { type Access, accessOf } from "./scopes.ts";
 import { storeFor } from "./store.ts";
+import { checkEmbeddings } from "./store-local.ts";
 import { SERVER_NAME, VERSION } from "./tools.ts";
 
 export interface DoctorOptions {
@@ -49,7 +50,11 @@ export async function runDoctor(options: DoctorOptions): Promise<boolean> {
       check(`sign-in ${profile}`, async () => {
         const store = memory.api(profile);
         const { workspace, email } = await store.account();
-        if (store.route === "local") return { value: true, detail: "a file on this computer, without an account" };
+        if (store.route === "local") {
+          const { embeddings } = entryOf(profile);
+          if (embeddings) await checkEmbeddings(embeddings);
+          return { value: true, detail: `a file on this computer, without an account${embeddings ? `, searched by meaning with ${embeddings.model}` : ""}` };
+        }
         return { value: true, detail: `${serverOf(profile)} accepts it for ${email || workspace}${store.route === "mcp" ? ", by MCP" : ""}` };
       }),
     ),
