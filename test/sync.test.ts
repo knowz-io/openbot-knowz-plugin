@@ -89,7 +89,7 @@ test("a memory that says nearly the same as a note is shown with it, and a perso
     old("Bo", nine, "2026-03-01T10:00:00.000Z"),
     old("Bo", "Marisol is allergic to cashews."),
     old("Bo", "The harbor office opens at ten on weekdays."),
-    old("Bo", "Alex likes short answers."),
+    old("Bo", "Mia likes short answers."),
   ];
   const preview = await sync.preview(loadConfig(), list);
   assert.deepEqual(preview.map(({ state, like }) => [state, like]), [
