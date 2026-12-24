@@ -232,7 +232,16 @@ export class MemoryService {
       const existing = await this.#sameAmong(await api.wordSearch(scope.vaultId, titleOf(text), DUPLICATE_CANDIDATES), scope, text);
       if (existing) return { memory: existing, created: false };
       const id = await api.createItem(scope.vaultId, title, text, origin);
-      return { memory: await this.#confirm(id, scope, text), created: true };
+      const memory = await this.#read(id, scope).catch((error: unknown) => {
+        throw new MemoryError("unconfirmed", `Knowz accepted the memory, and then did not show it. ${toMemoryError(error).message}`, { cause: error });
+      });
+      if (!memory) throw new MemoryError("unconfirmed", "Knowz accepted the memory, and then did not show it.");
+      if (sameText(memory.text, text)) return { memory, created: true };
+      // Knowz leaves out some lines, such as "Page 2". Half a fact is worse than none, so it goes away again.
+      await this.#delete(id, scope).catch((error: unknown) => {
+        throw new MemoryError("unconfirmed", `Knowz has this memory now with a changed text, under the id ${id}.`, { cause: error });
+      });
+      throw new MemoryError("invalid", "Knowz does not keep this text as it is. It leaves out lines such as a page number alone. Write the fact in full sentences, without line breaks.");
     });
   }
 
@@ -413,7 +422,7 @@ function tidy(text: string): string {
     .normalize("NFC")
     .replace(/[\u201C\u201D]/gu, '"')
     .replace(/[\u2018\u2019]/gu, "'")
-    .replace(/[·○●▪▫◦‣⁃]/gu, "•")
+    .replace(/\s*[•·○●▪▫◦‣⁃]\s*/gu, "•")
     .replace(/\s*[-\u2013\u2014]\s*/gu, "-")
     .replace(/\s+/gu, " ")
     .trim();

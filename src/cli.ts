@@ -51,11 +51,13 @@ const USAGE = `knowz-openbot ${VERSION}: Knowz as the memory of OpenBot agents
   vault set <name> [--save <rule>] [--search <rule>] [--children | --no-children] [--protect | --no-protect] [--rename <name>]
                                          A protected vault can be read by agents, and never changed
   vault remove <name>                    The vault and its memories stay in Knowz
-  agent set <agent> [--main <vault>] [--also <vault>] [--read <vault>] [--drop <vault>]
+  agent set <agent>... | --all [--like <agent>] [--main <vault>] [--also <vault>] [--read <vault>] [--drop <vault>]
+                                         --also can write, --read cannot, --like copies the access of another agent
+    --new-vaults read | write | none [--account <account>]   Vaults that somebody makes later at the top of the account
   agent add <name> [--main <vault>]      Add an agent by hand, and make its key
   agent key <name>                       Make a new key; the old key stops working
   agent remove <name>
-  new-agents <vault> | private           The main vault of agents that you make later
+  new-agents [<vault> | private]         The main vault of agents that you make later. It takes the options of agent set too
 
   connect | disconnect                   Switch all OpenBot agents to Knowz, or back (macOS, restarts OpenBot)
   sync [--yes] [--similar] [--json]      Bring what OpenBot remembered before into Knowz, without duplicates (macOS, restarts OpenBot)
@@ -102,6 +104,9 @@ async function main(argv: string[]): Promise<void> {
       also: { type: "string", multiple: true, default: [] },
       read: { type: "string", multiple: true, default: [] },
       drop: { type: "string", multiple: true, default: [] },
+      all: { type: "boolean", default: false },
+      like: { type: "string" },
+      "new-vaults": { type: "string" },
       "read-only": { type: "boolean", default: false },
       similar: { type: "boolean", default: false },
       "print-key": { type: "boolean", default: false },
@@ -117,8 +122,13 @@ async function main(argv: string[]): Promise<void> {
   const grouped = GROUPS.includes(command);
   const name = grouped ? rest[1] : rest[0];
 
+  const route = grouped ? `${command} ${rest[0]}` : command;
+  // A word too many is a mistake, and a success message would hide it.
+  const words = route === "agent set" ? rest.length : command === "agent" || command === "vault" || route === "account renew" ? 2 : grouped || command === "new-agents" ? 1 : 0;
+  if (rest.length > words) throw usage(`"${rest[words]}" does not belong there. A name with a space needs quotes. See: knowz-openbot --help`);
+
   if (command !== "serve") expectPerson((line) => process.stderr.write(`${line}\n`));
-  switch (grouped ? `${command} ${rest[0]}` : command) {
+  switch (route) {
     case "start": {
       const code = continueInstalled(argv.includes("start") ? argv : ["start", ...argv], print);
       if (code !== null) process.exitCode = code;
@@ -205,17 +215,17 @@ async function main(argv: string[]): Promise<void> {
     case "agent set": {
       const before = loadConfig();
       const config = structuredClone(before);
-      const agent = agentNamed(config, required(name, "agent set <agent>"));
-      const [also, read, drop] = [values.also, values.read, values.drop].map((names) => names.map((entry) => vaultNamed(config, entry).name));
-      const main = values.main === undefined ? agent.main : vaultNamed(config, values.main).name;
-      if (drop!.includes(main)) throw usage(`"${main}" is the main vault of "${agent.name}". Choose another one with --main.`);
-      const named = [...also!.map((vault) => ({ vault, write: true })), ...read!.map((vault) => ({ vault, write: false }))];
-      const changed = new Set([main, ...named.map((entry) => entry.vault), ...drop!]);
-      agent.also = [...agent.also.filter((entry) => !changed.has(entry.vault)), ...named.filter((entry) => entry.vault !== main)];
-      agent.main = main;
+      if (!values.all) required(name, "agent set <agent>... | --all");
+      const agents = values.all ? config.agents : [...new Set(rest.slice(1).map((entry) => agentNamed(config, entry)))];
+      const wanted = await accessOf(config, values);
+      for (const agent of agents) {
+        const main = wanted.main ?? agent.main;
+        if (wanted.drop.includes(main)) throw usage(`"${main}" is the main vault of "${agent.name}". Choose another one with --main.`);
+        Object.assign(agent, changedAccess(agent, wanted, main));
+      }
       await checkVaults(before, config, apiFor);
       saveConfig(config);
-      return showAgent(agent);
+      return agents.forEach(showAgent);
     }
     case "agent add": {
       const config = loadConfig();
@@ -245,12 +255,14 @@ async function main(argv: string[]): Promise<void> {
       return print(`Removed "${agent.name}". Its key stops working. Its memories stay in Knowz. In OpenBot, set its Memory to OpenBot.`);
     }
     case "new-agents": {
-      const config = loadConfig();
-      const wanted = required(name, "new-agents <vault> | private");
-      const main = wanted === "private" ? null : vaultNamed(config, wanted).name;
-      config.newAgents = { ...config.newAgents, main, also: config.newAgents.also.filter((entry) => entry.vault !== main) };
+      const before = loadConfig();
+      const config = structuredClone(before);
+      if (name && name !== "private") values.main = name;
+      const wanted = await accessOf(config, values);
+      config.newAgents = changedAccess(config.newAgents, wanted, name === "private" ? null : (wanted.main ?? config.newAgents.main));
+      await checkVaults(before, config, apiFor);
       saveConfig(config);
-      return print(main === null ? "Each new agent gets its own new vault." : `New agents get "${main}" as their main vault.`);
+      return showAgent({ ...config.newAgents, name: "New agents", main: config.newAgents.main ?? "a new vault for each" });
     }
     case "connect":
       if (!(await connect(print))) process.exitCode = 1;
@@ -290,6 +302,49 @@ async function main(argv: string[]): Promise<void> {
     default:
       throw usage("Unknown command. Run: knowz-openbot --help");
   }
+}
+
+interface WantedAccess {
+  main: string | undefined;
+  /** The access of another agent, to begin with. */
+  like: Access | undefined;
+  also: Access["also"];
+  drop: string[];
+  later: { profile: string; level: string } | undefined;
+}
+type Access = Pick<AdapterConfig["agents"][number], "also" | "later">;
+interface AccessOptions {
+  account?: string | undefined;
+  main?: string | undefined;
+  like?: string | undefined;
+  also: string[];
+  read: string[];
+  drop: string[];
+  "new-vaults"?: string | undefined;
+}
+
+async function accessOf(config: AdapterConfig, values: AccessOptions): Promise<WantedAccess> {
+  const named = (names: string[]) => names.map((name) => vaultNamed(config, name).name);
+  const like = values.like === undefined ? undefined : agentNamed(config, values.like);
+  const level = values["new-vaults"];
+  if (level !== undefined && !["read", "write", "none"].includes(level)) throw usage("--new-vaults needs one of: read, write, none.");
+  return {
+    main: values.main === undefined ? like?.main : named([values.main])[0],
+    like: like && structuredClone({ also: like.also, later: like.later }),
+    also: [...named(values.also).map((vault) => ({ vault, write: true })), ...named(values.read).map((vault) => ({ vault, write: false }))],
+    drop: named(values.drop),
+    later: level === undefined ? undefined : { level, profile: values.account ? accountNamed(await listAccounts(profilesOf(config)), values.account) : config.profile },
+  };
+}
+
+function changedAccess<Main extends string | null>(old: Access, { like, also, drop, later }: WantedAccess, main: Main): Access & { main: Main } {
+  const from = structuredClone(like ?? old);
+  const changed = new Set([main, ...also.map((entry) => entry.vault), ...drop]);
+  return {
+    main,
+    also: [...from.also.filter((entry) => !changed.has(entry.vault)), ...also.filter((entry) => entry.vault !== main)],
+    later: later ? [...from.later.filter((entry) => entry.profile !== later.profile), ...(later.level === "none" ? [] : [{ profile: later.profile, write: later.level === "write" }])] : from.later,
+  };
 }
 
 function printRest({ broken, others }: Accounts): void {

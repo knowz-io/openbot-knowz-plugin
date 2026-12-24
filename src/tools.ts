@@ -320,9 +320,10 @@ function failureText(failure: MemoryError, onFailure: string): string {
     busy: "Try again in a minute. If it fails again, tell the user.",
     network: "Tell the user that Knowz is not reachable. You can try again later.",
     timeout: "Tell the user. You can try again: a repeated save does not make a second copy.",
+    unconfirmed: "Tell the user. You can try again in a minute: a repeated save does not make a second copy.",
     server: "Tell the user. You can try again later.",
   }[failure.kind];
-  return `${onFailure} ${failure.message} ${next}`;
+  return `${failure.kind === "unconfirmed" ? "The save is NOT confirmed." : onFailure} ${failure.message} ${next}`;
 }
 
 interface Shown extends Memory {

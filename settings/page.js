@@ -127,7 +127,7 @@ function vaultRow({ vault, depth }) {
     make("div", { className: "vault", depth },
       line?.protected ? lock() : null,
       button(vault.name, () => openVault(vault.id), { className: "plain", title: line ? `Agents call it "${line.name}"` : "Rules and protection", data: { key: `vault ${vault.id}` } }),
-      make("span", { className: "notes", title: count(vault.notes, "note") }, vault.notes.toLocaleString("en"))));
+      vault.notes === null ? null : make("span", { className: "notes", title: count(vault.notes, "note") }, vault.notes.toLocaleString("en"))));
   return make("tr", { className: levels.every((level) => level === "none") ? "idle" : "" }, head,
     ...columns().map((access) => {
       const { level } = rules.levelOf(draft, access, vault.id);
@@ -142,7 +142,7 @@ function vaultRow({ vault, depth }) {
 }
 
 /** Stands in for a vault that Knowz does not show now. */
-const lostVault = (line) => ({ id: line.vaultId, name: line.name, description: "", parentId: null, canRead: true, canWrite: true, notes: 0 });
+const lostVault = (line) => ({ id: line.vaultId, name: line.name, description: "", parentId: null, canRead: true, canWrite: true, notes: null });
 
 function lostRows() {
   const lines = rules.lostLines(draft);

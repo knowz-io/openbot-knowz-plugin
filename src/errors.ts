@@ -9,6 +9,8 @@ export type FailureKind =
   | "busy"
   | "network"
   | "timeout"
+  /** Knowz accepted a save, and then nobody could read it back. */
+  | "unconfirmed"
   | "server";
 
 export class MemoryError extends Error {

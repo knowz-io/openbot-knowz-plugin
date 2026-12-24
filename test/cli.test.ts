@@ -153,6 +153,44 @@ test("start without a terminal says what is missing, and makes nothing", async (
   assert.match((await run("start", "--manual", "--account", "bot")).out, /already has a vault "OpenBot memory".*--vault /u);
 });
 
+test("one command changes several agents, and a word too many is refused", async (t) => {
+  const { knowz, run, config } = await setUp(t);
+  await run("start", "--manual", "--account", "bot");
+  for (const name of ["Support", "Research", "Finance"]) await run("agent", "add", name);
+  for (const name of ["Acme", "Rules"]) await run("vault", "add", name.toLowerCase(), "--vault", knowz.addVault(name));
+  const access = () => Object.fromEntries([...config().agents, { ...config().newAgents, name: "new" }].map(({ name, main, also, later }) => [name, { main, also, later }]));
+  const shared = { main: "openbot-memory", also: [], later: [] };
+
+  assert.match((await run("agent", "set", "support", "Research", "--also", "acme", "--read", "rules", "--new-vaults", "read")).out, /Support: .*\n {2}Research: saves to openbot-memory, also uses acme, rules \(read only\), vaults made later in bot \(read only\)/u);
+  const wide = { ...shared, also: [{ vault: "acme", write: true }, { vault: "rules", write: false }], later: [{ profile: "bot", write: false }] };
+  assert.deepEqual(access(), { Support: wide, Research: wide, Finance: shared, new: shared });
+
+  await run("agent", "set", "Finance", "--like", "Support", "--drop", "acme", "--new-vaults", "none");
+  assert.deepEqual(access().Finance, { ...shared, also: [{ vault: "rules", write: false }] });
+  await run("new-agents", "--like", "Support");
+  await run("agent", "set", "--all", "--main", "acme");
+  assert.deepEqual(access(), {
+    Support: { ...wide, main: "acme", also: [{ vault: "rules", write: false }] },
+    Research: { ...wide, main: "acme", also: [{ vault: "rules", write: false }] },
+    Finance: { main: "acme", also: [{ vault: "rules", write: false }], later: [] },
+    new: wide,
+  });
+
+  const before = JSON.stringify(config());
+  for (const [args, message] of [
+    [["agent", "set", "Support", "Nobody", "--main", "rules"], /no agent "Nobody"/u],
+    [["agent", "set", "--main", "rules"], /agent set <agent>\.\.\. \| --all/u],
+    [["agent", "set", "Support", "--new-vaults", "maybe"], /read, write, none/u],
+    [["agent", "key", "Support", "Research"], /"Research" does not belong there/u],
+    [["doctor", "now"], /"now" does not belong there/u],
+  ] as const) {
+    const refused = await run(...args);
+    assert.equal(refused.code, 1, args.join(" "));
+    assert.match(refused.out, message);
+  }
+  assert.equal(JSON.stringify(config()), before);
+});
+
 test("commands bind agents to vaults and write the rules", async (t) => {
   const { knowz, run, config } = await setUp(t);
   await run("start", "--manual", "--account", "bot");
@@ -213,7 +251,7 @@ test("commands bind agents to vaults and write the rules", async (t) => {
   await run("vault", "remove", "rulings");
   assert.equal((await run("vault", "remove", "acme")).code, 0);
   assert.deepEqual(config().agents[0].also, []);
-  assert.match((await run("new-agents", "private")).out, /own new vault/u);
+  assert.match((await run("new-agents", "private")).out, /New agents: saves to a new vault for each/u);
 });
 
 test("an agent cannot be bound to a vault that its sign-in cannot write to", async (t) => {

@@ -77,9 +77,9 @@ tbody:last-child tr:last-child > * { border-bottom: 0; }
 thead th { position: sticky; top: 0; z-index: 2; background: var(--sheet); vertical-align: bottom; border-bottom: 2px solid var(--ink); }
 th:first-child { position: sticky; left: 0; z-index: 1; background: var(--sheet); min-width: 19rem; max-width: 24rem; }
 thead th:first-child { z-index: 3; }
-.agent { width: 5.4rem; }
+.agent { min-width: 5.4rem; width: 5.4rem; }
 .agent label { display: flex; flex-direction: column; align-items: center; justify-content: flex-end; gap: .35rem; min-height: 6rem; padding: .7rem .3rem .6rem; cursor: pointer; text-align: center; }
-.agent b { font: 600 1rem/1.15 "Avenir Next Condensed", "Avenir Next", "Arial Narrow", system-ui, sans-serif; overflow-wrap: anywhere; }
+.agent b { font: 600 1rem/1.15 "Avenir Next Condensed", "Avenir Next", "Arial Narrow", system-ui, sans-serif; overflow-wrap: break-word; }
 .agent small { font-size: .74rem; line-height: 1.2; color: var(--quiet); }
 .agent small.problem { color: var(--stop); font-weight: 600; }
 .agent.on, td.on { background: color-mix(in srgb, var(--key) 9%, var(--sheet)); }
