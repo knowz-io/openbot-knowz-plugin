@@ -46,7 +46,7 @@ ${table(({ result }) => (result === "fail" ? "**FAIL**" : result))}
 
 ## Time in ms, and requests to the server
 
-${table(({ ms, requests }) => `${ms}${requests === null ? "" : `, ${requests}`}`)}
+${table(({ result, ms, requests }) => result === "not tested here" ? "" : `${ms}${requests === null ? "" : `, ${requests}`}`)}
 
 A row has several operations, so compare the columns with each other only.
 
