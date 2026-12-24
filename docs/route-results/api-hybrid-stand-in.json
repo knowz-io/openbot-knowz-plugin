@@ -9,25 +9,25 @@
     {
       "row": "Save, then find and read it",
       "result": "pass",
-      "ms": 108,
+      "ms": 109,
       "requests": 13
     },
     {
       "row": "Save the same text again: one note",
       "result": "pass",
-      "ms": 30,
+      "ms": 32,
       "requests": 5
     },
     {
       "row": "Two agents save the same text at the same moment: one note",
       "result": "pass",
-      "ms": 35,
+      "ms": 48,
       "requests": 7
     },
     {
       "row": "Search by a word that is only at the end of a long text",
       "result": "pass",
-      "ms": 122,
+      "ms": 101,
       "requests": 12
     },
     {
@@ -40,49 +40,49 @@
     {
       "row": "Correct a short note, and one part of a long note",
       "result": "pass",
-      "ms": 66,
+      "ms": 61,
       "requests": 14
     },
     {
       "row": "Forget, and it is gone",
       "result": "pass",
-      "ms": 102,
+      "ms": 104,
       "requests": 16
     },
     {
       "row": "Move to another vault of the account",
       "result": "pass",
-      "ms": 34,
+      "ms": 32,
       "requests": 7
     },
     {
       "row": "Move to a vault of another account, and back",
       "result": "pass",
-      "ms": 68,
+      "ms": 70,
       "requests": 12
     },
     {
       "row": "List: the newest first, with the total",
       "result": "pass",
-      "ms": 100,
+      "ms": 107,
       "requests": 17
     },
     {
       "row": "Protected vault: reading works, and every change is refused",
       "result": "pass",
-      "ms": 40,
+      "ms": 35,
       "requests": 6
     },
     {
       "row": "Private to one agent: another agent does not see it",
       "result": "pass",
-      "ms": 159,
+      "ms": 155,
       "requests": 21
     },
     {
       "row": "Bring old memories of OpenBot twice: no second copy",
       "result": "pass",
-      "ms": 28,
+      "ms": 29,
       "requests": 10
     },
     {
@@ -95,7 +95,7 @@
     {
       "row": "The answer to a save is lost: the same save again makes no second note",
       "result": "pass",
-      "ms": 338,
+      "ms": 335,
       "requests": 8
     },
     {

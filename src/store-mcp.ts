@@ -2,28 +2,11 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import { type CallToolResult, ErrorCode, McpError } from "@modelcontextprotocol/sdk/types.js";
 import { checkedApiUrl, serverOf } from "./credentials.ts";
-import { MemoryError } from "./errors.ts";
-import {
-  type Account,
-  asList,
-  asRecord,
-  dataOf,
-  DEFAULT_TIMEOUT_MS,
-  type Hit,
-  type Item,
-  type ItemPage,
-  MAX_BUSY_WAIT_MS,
-  MAX_BUSY_WAITS,
-  type Origin,
-  parseJson,
-  pause,
-  type Reply,
-  requiredId,
-  type SemanticHits,
-  text,
-  type Vault,
-} from "./knowz-api.ts";
-import { beginMcpSignIn, fetchWhole, McpTokens } from "./mcp-oauth.ts";
+import { MemoryError, UNCHANGED } from "./errors.ts";
+import { asList, asRecord, parseJson, sameId, text } from "./helpers.ts";
+import { DEFAULT_TIMEOUT_MS, fetchWhole, OneAtATime, patientSend, type Reply, retryAfterMs } from "./http.ts";
+import { type Account, dataOf, type Hit, type Item, type ItemPage, type Origin, requiredId, type SemanticHits, type Vault } from "./knowz-api.ts";
+import { beginMcpSignIn, McpTokens } from "./mcp-oauth.ts";
 import type { BeginOptions, MemoryStore, OpenOptions, SignIn } from "./store.ts";
 
 /** Knowz over its MCP server, with a sign-in by OAuth. */
@@ -52,7 +35,7 @@ class KnowzMcp implements MemoryStore {
   readonly #timeoutMs: number;
   readonly #tokens: McpTokens;
   #session: Session | undefined;
-  #lastSearch: Promise<unknown> = Promise.resolve();
+  readonly #searches = new OneAtATime();
 
   constructor(profile: string, { timeoutMs = DEFAULT_TIMEOUT_MS }: OpenOptions) {
     this.#profile = profile;
@@ -62,18 +45,18 @@ class KnowzMcp implements MemoryStore {
 
   /** Knowz tells a program with this sign-in the user and the email, and not the workspace. A user is in one workspace only. */
   async account(): Promise<Account> {
-    const { issuer, client } = await this.#tokens.origin();
+    const { issuer } = await this.#tokens.origin();
     const about = asRecord(parseJson(await (await fetchWhole(`${issuer.replace(/\/$/u, "")}/.well-known/openid-configuration`, {}, this.#timeoutMs)).text()));
     if (typeof about?.userinfo_endpoint !== "string") throw unreadable();
     const url = checkedApiUrl(about.userinfo_endpoint);
+    if (new URL(url).origin !== new URL(issuer).origin) throw new MemoryError("signin", `${issuer} names another server for the name of the user.`);
     const reply = await this.#send(async (token) => {
       const response = await fetchWhole(url, { headers: { Authorization: `Bearer ${token}`, Accept: "application/json" } }, this.#timeoutMs);
       return { status: response.status, json: asRecord(parseJson(await response.text())), retryAfterMs: retryAfterMs(response) };
     });
     // Knowz took the token, and only does not name a person whose email is not verified. The memories work.
-    if (reply.status === 403) return { id: `${this.#address()} ${client}`, workspace: "Knowz", email: "" };
-    const user = goodAnswer(reply);
-    return { id: `${this.#address()} ${requiredId(user.sub)}`, workspace: "Knowz", email: text(user.email) };
+    if (reply.status === 403) return { workspace: "Knowz", email: "" };
+    return { workspace: "Knowz", email: text(goodAnswer(reply).email) };
   }
 
   async listVaults(): Promise<Vault[]> {
@@ -174,15 +157,12 @@ class KnowzMcp implements MemoryStore {
   }
 
   semanticSearch(vaultId: string, query: string, limit: number, children = false): Promise<SemanticHits> {
-    // Knowz runs two searches at a time for one account. One at a time leaves room for other programs.
-    const next = this.#lastSearch.then(async () => {
+    return this.#searches.run(async () => {
       const data = await this.#data("search_knowledge", { query, vaultId, includeChildVaults: children, limit });
       if (!Array.isArray(data.items)) throw unreadable();
       const hits = data.items.map(asRecord).map((item) => ({ id: requiredId(item?.id), start: text(item?.content) }));
       return { hits, complete: data.degraded !== true };
     });
-    this.#lastSearch = next.catch(() => undefined);
-    return next;
   }
 
   #address(): string {
@@ -197,28 +177,13 @@ class KnowzMcp implements MemoryStore {
     return this.#send((token) => this.#attempt(token, tool, args), once);
   }
 
-  /** Makes one more attempt after a lost connection, a timeout or a gateway error, waits when Knowz is busy, and renews the sign-in once. */
   async #send(attempt: (token: string) => Promise<Reply>, once = false): Promise<Reply> {
     let token = await this.#tokens.current();
-    let reply = await attempt(token).catch((error: unknown) => {
-      const passing = error instanceof MemoryError && (error.kind === "network" || error.kind === "timeout");
-      if (!passing || once) throw error;
-      return null;
-    });
-    if (reply === null || (!once && [502, 503, 504].includes(reply.status))) {
-      await pause(300);
-      reply = await attempt(token);
-    }
-    // Knowz did nothing with a request that it refused, so a repeat is safe, also for a save.
-    if (reply.status === 401) {
+    const renew = async () => {
       token = await this.#tokens.renew(token);
-      reply = await attempt(token);
-    }
-    for (let wait = 0; wait < MAX_BUSY_WAITS && reply.status === 429 && reply.retryAfterMs <= MAX_BUSY_WAIT_MS; wait += 1) {
-      await pause(reply.retryAfterMs);
-      reply = await attempt(token);
-    }
-    return reply;
+      return true;
+    };
+    return patientSend(() => attempt(token), { once, renew });
   }
 
   async #attempt(token: string, tool: string, args: Record<string, unknown>, again = true): Promise<Reply> {
@@ -276,12 +241,9 @@ class Refused extends Error {
   }
 }
 
-const UNCHANGED = "Nothing was changed.";
 /** In place of a 404 for the address or the tool, because a 404 here means that a note is gone. */
 const NO_TOOL = 501;
 const unreadable = () => new MemoryError("server", "Knowz sent an answer that the adapter cannot read.");
-const retryAfterMs = (response: Response) => Number(response.headers.get("Retry-After") ?? Number.NaN) * 1_000;
-const sameId = (left: string, right: string) => left.toLowerCase() === right.toLowerCase();
 const wordsOf = (line: string): string[] => line.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [];
 
 /**

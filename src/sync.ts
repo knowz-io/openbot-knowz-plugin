@@ -1,6 +1,7 @@
 import { type AdapterConfig, addCopied, readCopied } from "./config.ts";
 import type { OldMemory } from "./connect.ts";
 import { MemoryError, toMemoryError } from "./errors.ts";
+import { pause } from "./helpers.ts";
 import { type MemoryService, sameText } from "./memory.ts";
 import { accessOf, wordsOf } from "./scopes.ts";
 
@@ -74,7 +75,7 @@ export class Sync {
       const like = [...mates.map((entry) => entry.text), ...near.others].find((other) => similar(other, text));
       if (near.same) add("there");
       else add(like === undefined ? "new" : "similar", like);
-      await rest(this.#restMs);
+      await pause(this.#restMs);
     }
     return notes;
   }
@@ -103,7 +104,7 @@ export class Sync {
         result.failed.push({ id, agent, text, reason: failure.message });
         if (STOPS.has(failure.kind)) stopped = failure;
       }
-      await rest(this.#restMs);
+      await pause(this.#restMs);
     }
     return result;
   }
@@ -116,7 +117,7 @@ export class Sync {
       } catch (error) {
         if (!(error instanceof MemoryError && error.kind === "limit") || waits === LIMIT_WAITS) throw error;
       }
-      await rest(this.#limitWaitMs);
+      await pause(this.#limitWaitMs);
     }
   }
 }
@@ -125,5 +126,3 @@ function similar(left: string, right: string): boolean {
   const [short, long] = [new Set(wordsOf(left, 3)), new Set(wordsOf(right, 3))].sort((one, other) => one.size - other.size) as [Set<string>, Set<string>];
   return short.size >= LEAST_WORDS && [...short].filter((word) => long.has(word)).length / short.size >= SIMILAR;
 }
-
-const rest = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));

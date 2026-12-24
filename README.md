@@ -14,7 +14,7 @@ Tested with OpenBot 0.94.0 and 0.95.0. OpenBot shows this memory under the name 
 
 ## Install
 
-You need a Mac, Node.js 22.18 or later, and OpenBot 0.94.0 or later. A Knowz account is the usual way, and [without one](#where-the-memories-are) it also works.
+You need a Mac, Node.js 22.18 or later, and OpenBot 0.94.0 or later. Most people use it with a Knowz account. It also works [without one](#where-the-memories-are).
 
 ```bash
 npx --yes --allow-git=all github:knowz-io/openbot-knowz-plugin start
@@ -38,7 +38,7 @@ Try it: tell one agent "Remember that I drink oat milk", and then ask "What shou
 knowz-openbot settings
 ```
 
-This opens a page in your browser with all your vaults and all your agents. Click where a vault and an agent meet, and choose what the agent can do there:
+This opens a page in your browser with all your vaults and all your agents. You can also ask an agent to open it for you. Click where a vault and an agent meet, and choose what the agent can do there:
 
 | | |
 | --- | --- |
@@ -49,7 +49,7 @@ This opens a page in your browser with all your vaults and all your agents. Clic
 
 - **Many agents at once:** choose agents at the top of the chart, and one click changes all of them. "Copy access from" gives one agent the access of another.
 - **Vaults made later:** the row with this name says what an agent gets when somebody makes a new vault in that account. The column **New agents** says the same for agents that you connect later. Both begin with no access.
-- **Vaults below a vault:** switch on "Also search the vaults below it", and an agent has the same access to all of them, also to those made later. A vault below that has a setting of its own follows that instead.
+- **Vaults below a vault:** switch on "Include the vaults below it", and an agent has the same access to all of them, also to those made later. A vault below that has a setting of its own follows that instead.
 - **Two rules for each vault** tell the agent when to use it. Click the name of the vault to write them. "What belongs here" can be "Decisions, contacts and deadlines of the customer Acme", and "When to look here" can be "Anything about Acme or its rollout".
 
 Changes work from the next chat of an agent, without a restart.
@@ -106,7 +106,7 @@ Each account on this computer has one of three ways, and an agent can use vaults
 | | |
 | --- | --- |
 | **Knowz account** | The usual way. Everything works, and your other programs with Knowz see the memories too. |
-| **Knowz account by MCP** | The same vaults through the MCP server of Knowz. An agent cannot forget a memory there, because that server has no tool for it. |
+| **Knowz account by MCP** | The same vaults through the MCP server of Knowz, for testing. An agent cannot forget a memory there, because that server has no tool for it. |
 | **This computer only** | A file on this computer. It needs no account, no sign-in and no network. It finds memories by their words, or by meaning when you run a model for embeddings yourself. |
 
 ```bash
@@ -127,10 +127,10 @@ What OpenBot remembered before stays in OpenBot, and connected agents do not see
 knowz-openbot sync
 ```
 
-The settings page has the same under **Old memories of OpenBot**. OpenBot closes and opens again once, because only its own window can read its memories. Then you see the list, and nothing is copied before you say yes.
+The settings page has the same under **What OpenBot remembered before**. OpenBot closes and opens again once, because only its own window can read its memories. Then you see the list, and nothing is copied before you say yes.
 
 - Each memory goes to the main vault of its agent, with the date that it had in OpenBot. OpenBot keeps its own copy.
-- A memory that is in Knowz already is not copied again, however often you run it. That is also true for one that was corrected, moved or forgotten in Knowz after the copy, and for a fact that two agents of one vault share.
+- A memory that is in Knowz already is not copied again, however often you run it. That is also true for one that was corrected or moved in Knowz after the copy, and for a fact that two agents of one vault share. This computer also remembers what was forgotten in Knowz, until you run `uninstall`.
 - A memory that says nearly the same as a note is shown next to that note and left out. `--similar` copies these too.
 - Memories that you archived in OpenBot, and the memory of group channels, are not in the list.
 

@@ -16,13 +16,13 @@ import type { AuthorizationServerMetadata, OAuthTokens } from "@modelcontextprot
 import type { FetchLike } from "@modelcontextprotocol/sdk/shared/transport.js";
 import { freeName } from "./config.ts";
 import { checkedApiUrl, profiles, readSecret, saveAccount, saveSecret } from "./credentials.ts";
-import { MemoryError } from "./errors.ts";
+import { MemoryError, UNCHANGED } from "./errors.ts";
 import { ownAccountsDirectory } from "./files.ts";
-import { DEFAULT_TIMEOUT_MS, MAX_RESPONSE_BYTES, pause } from "./knowz-api.ts";
+import { pause } from "./helpers.ts";
+import { fetchWhole } from "./http.ts";
+import { CLIENT_NAME } from "./sign-in.ts";
 import type { SignIn } from "./store.ts";
 
-/** Knowz shows this name on its approval page. */
-const CLIENT_NAME = "Knowz memory for OpenBot";
 const MCP_URL = "https://mcp.knowz.io";
 /** The first two are only for the email that the settings show. */
 const SCOPE = "openid email mcp:read mcp:write";
@@ -34,7 +34,6 @@ const RENEWAL_MS = 20_000;
 const LOCK_MS = 60_000;
 /** The time until the next attempt, when a renewal failed and the old token still works. */
 const REST_MS = 5 * 60_000;
-const UNCHANGED = "Nothing was changed.";
 const ENDED = "Knowz did not accept the sign-in. It is expired or was revoked. To sign in again, run `knowz-openbot account renew` in a terminal.";
 
 /** What the keychain has for an account of this route, as one JSON text. */
@@ -320,21 +319,6 @@ const within =
     if (response.status === 429) throw new MemoryError("limit", "Knowz had too many requests from here. Try again in a few minutes.");
     return response;
   };
-
-/** Reads the whole answer too. So a connection that ends in the middle of it is a failure here, and nobody waits for the rest. */
-export async function fetchWhole(url: string | URL, init: RequestInit, timeoutMs = DEFAULT_TIMEOUT_MS): Promise<Response> {
-  try {
-    const timeout = AbortSignal.timeout(timeoutMs);
-    const response = await fetch(url, { ...init, redirect: "manual", signal: init.signal ? AbortSignal.any([init.signal, timeout]) : timeout });
-    const raw = await response.text();
-    if (raw.length > MAX_RESPONSE_BYTES) throw new MemoryError("server", "Knowz sent an answer that is too large.");
-    return new Response(raw || null, { status: response.status, headers: response.headers });
-  } catch (error) {
-    if (error instanceof MemoryError) throw error;
-    if (error instanceof Error && error.name === "TimeoutError") throw new MemoryError("timeout", "Knowz did not answer in time.", { cause: error });
-    throw new MemoryError("network", "Knowz cannot be reached.", { cause: error });
-  }
-}
 
 /** The errors of the sign-in have words of the server, which could name a token. So neither the words nor the error go on. */
 function notSignedIn(error: unknown): MemoryError {

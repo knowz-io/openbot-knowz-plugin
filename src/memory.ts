@@ -1,5 +1,7 @@
 import type { AdapterConfig, VaultConfig } from "./config.ts";
+import { versionOf } from "./credentials.ts";
 import { MemoryError, toMemoryError } from "./errors.ts";
+import { pause, sameId } from "./helpers.ts";
 import type { Hit, Item, Origin } from "./knowz-api.ts";
 import type { MemoryStore } from "./store.ts";
 import { type Access, type Scope, scopeForSave, scopeNamed, scopesForSearch, type Selection } from "./scopes.ts";
@@ -75,19 +77,23 @@ interface Owned {
 /** Memory operations for one authenticated agent. Each vault is in one store, and nothing is cached or queued here. */
 export class MemoryService {
   readonly #storeFor: (profile: string) => MemoryStore;
-  readonly #stores = new Map<string, MemoryStore>();
+  readonly #stores = new Map<string, { version: string; store: MemoryStore }>();
   readonly #vaultLocks = new Map<string, Promise<unknown>>();
   readonly #trees = new Map<string, { until: number; parents: Promise<Map<string, string | null>> }>();
 
-  /** `storeFor` opens the store of one account. It is called once for each. */
+  /** `storeFor` opens the store of one account. It is called again when the name belongs to another account. */
   constructor(storeFor: (profile: string) => MemoryStore) {
     this.#storeFor = storeFor;
   }
 
   api(profile: string): MemoryStore {
-    const known = this.#stores.get(profile) ?? this.#storeFor(profile);
-    this.#stores.set(profile, known);
-    return known;
+    const version = versionOf(profile);
+    const known = this.#stores.get(profile);
+    if (known?.version === version) return known.store;
+    const store = this.#storeFor(profile);
+    this.#stores.set(profile, { version, store });
+    this.#trees.delete(profile);
+    return store;
   }
 
   /** Saves to the named vault, else to the main vault of the agent. */
@@ -395,7 +401,7 @@ async function settled<T>(change: () => Promise<T>): Promise<T> {
     } catch (error) {
       if (!(error instanceof MemoryError && error.kind === "busy")) throw error;
     }
-    await new Promise((resolve) => setTimeout(resolve, waitMs));
+    await pause(waitMs);
   }
   return change();
 }
@@ -445,10 +451,6 @@ function tidy(text: string): string {
 
 export function sameText(left: string, right: string): boolean {
   return tidy(left) === tidy(right);
-}
-
-function sameId(left: string, right: string): boolean {
-  return left.toLowerCase() === right.toLowerCase();
 }
 
 /** An agent with a terminal looked for another way after a short refusal, so this one names it. */

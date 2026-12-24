@@ -8,19 +8,19 @@
     {
       "row": "Save, then find and read it",
       "result": "pass",
-      "ms": 115,
+      "ms": 47,
       "requests": null
     },
     {
       "row": "Save the same text again: one note",
       "result": "pass",
-      "ms": 15,
+      "ms": 9,
       "requests": null
     },
     {
       "row": "Two agents save the same text at the same moment: one note",
       "result": "pass",
-      "ms": 16,
+      "ms": 18,
       "requests": null
     },
     {
@@ -32,56 +32,56 @@
     {
       "row": "Search by meaning, with other words",
       "result": "cannot",
-      "ms": 12,
+      "ms": 15,
       "requests": null,
       "note": "The answer says that the vault is searched by words only."
     },
     {
       "row": "Correct a short note, and one part of a long note",
       "result": "pass",
-      "ms": 38,
+      "ms": 42,
       "requests": null
     },
     {
       "row": "Forget, and it is gone",
       "result": "pass",
-      "ms": 28,
+      "ms": 31,
       "requests": null
     },
     {
       "row": "Move to another vault of the account",
       "result": "pass",
-      "ms": 42,
+      "ms": 19,
       "requests": null
     },
     {
       "row": "Move to a vault of another account, and back",
       "result": "pass",
-      "ms": 80,
+      "ms": 43,
       "requests": null
     },
     {
       "row": "List: the newest first, with the total",
       "result": "pass",
-      "ms": 44,
+      "ms": 43,
       "requests": null
     },
     {
       "row": "Protected vault: reading works, and every change is refused",
       "result": "pass",
-      "ms": 23,
+      "ms": 18,
       "requests": null
     },
     {
       "row": "Private to one agent: another agent does not see it",
       "result": "pass",
-      "ms": 77,
+      "ms": 26,
       "requests": null
     },
     {
       "row": "Bring old memories of OpenBot twice: no second copy",
       "result": "pass",
-      "ms": 11,
+      "ms": 23,
       "requests": null
     },
     {
@@ -94,7 +94,7 @@
     {
       "row": "The answer to a save is lost: the same save again makes no second note",
       "result": "pass",
-      "ms": 16,
+      "ms": 13,
       "requests": null
     },
     {

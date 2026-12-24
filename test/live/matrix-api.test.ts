@@ -39,8 +39,8 @@ testRoute(
 async function signInFor(vaultId: string): Promise<KnowzSignIn> {
   const folder = mkdtempSync(join(tmpdir(), "knowz-openbot-sign-in-"));
   Object.assign(process.env, { KNOWZ_OPENBOT_DIR: folder, KNOWZ_FORCE_FILE_KEYSTORE: "1" });
+  const { code, done, cancel } = await beginSignIn(url);
   try {
-    const { code, done } = await beginSignIn(url);
     const page = new URL("/api/v1/auth/device/approve", url);
     const headers = { "Content-Type": "application/json", Authorization: `Bearer ${token}` };
     const shown = (await (await fetch(`${page}?user_code=${encodeURIComponent(code)}`, { headers })).json()) as { review?: object };
@@ -52,6 +52,9 @@ async function signInFor(vaultId: string): Promise<KnowzSignIn> {
     assert.ok(approved.ok, `HTTP ${approved.status}: ${await approved.text()}`);
     return await readSignIn(await done);
   } finally {
+    // After a failure, nothing may go on to ask Knowz for the answer.
+    done.catch(() => undefined);
+    cancel();
     rmSync(folder, { recursive: true, force: true });
   }
 }

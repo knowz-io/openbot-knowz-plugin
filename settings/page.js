@@ -512,7 +512,7 @@ function computer() {
   return make("section", { "aria-label": "This computer" },
     make("h2", {}, "This computer"),
     make("div", { className: "panel" }, make("dl", { className: "facts" },
-      make("dt", {}, "Accounts"), make("dd", {}, list(draft.accounts.map((account) => account.label)), ...draft.broken.map(({ profile, reason }) => make("div", { className: "row" }, make("p", { className: "problem" }, `The sign-in "${profile}" does not work. ${reason.split(" To sign in again")[0]}`), renewButton(profile))), ...others, signInPanel()),
+      make("dt", {}, "Accounts"), make("dd", {}, list(draft.accounts.map((account) => account.label)), ...draft.broken.map(({ profile, reason, used }) => make("div", { className: "row" }, make("p", { className: "problem" }, `The sign-in "${profile}" does not work. ${reason.split(" To sign in again")[0]}`), used ? renewButton(profile) : make("p", {}, "No agent uses it. To remove it, run ", command(`account remove ${profile}`), "."))), ...others, signInPanel()),
       make("dt", {}, "Agents"), make("dd", {}, `${count(draft.agents.length, "agent")} here. An agent that you made in OpenBot after the setup is not connected yet. `, draft.restarts ? button("Connect new agents", () => restart("Connect new agents", "Agents that are not here yet get what the column \"New agents\" says. The others keep what they have.", "Restart OpenBot and connect", "connect")) : command("agent add <name>")),
       make("dt", {}, "Memory program"), make("dd", {}, make("p", {}, `Version ${version}, running since ${new Date(since).toLocaleString("en", { dateStyle: "medium", timeStyle: "short" })}. To test everything, run `, command("doctor"), ".")))));
 }
@@ -535,7 +535,7 @@ function keepPlace(draw) {
 function health() {
   const failing = draft.agents.filter((agent) => statusOf(agent)?.use?.problem);
   const used = draft.agents.filter((agent) => statusOf(agent)?.use).sort((left, right) => statusOf(right).use.last - statusOf(left).use.last);
-  const broken = [...draft.broken.map((entry) => entry.profile), ...draft.accounts.filter((account) => account.problem).map((account) => account.label)];
+  const broken = [...draft.broken.filter((entry) => entry.used).map((entry) => entry.profile), ...draft.accounts.filter((account) => account.problem).map((account) => account.label)];
   $("health").className = failing.length + broken.length > 0 ? "bad" : "";
   $("health").textContent = broken.length > 0
     ? `This Knowz sign-in does not work: ${list(broken)}`

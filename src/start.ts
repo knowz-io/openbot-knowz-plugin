@@ -9,6 +9,7 @@ import { configExists, loadConfig, newConfig, profilesOf, saveConfig } from "./c
 import { routeOf } from "./credentials.ts";
 import { adapterState, runDoctor } from "./doctor.ts";
 import { MemoryError } from "./errors.ts";
+import { pause } from "./helpers.ts";
 import { addressOf, addVault, connect, type Print } from "./manage.ts";
 import { OpenBotBusy, requireOpenBot } from "./openbot-app.ts";
 import { installService } from "./service.ts";
@@ -169,7 +170,7 @@ async function untilReady(port: number): Promise<void> {
       return;
     } catch (error) {
       if (attempt === 40) throw error;
-      await new Promise((resolve) => setTimeout(resolve, 250));
+      await pause(250);
     }
   }
 }

@@ -84,13 +84,13 @@ test("an account is ready at once, and its file is readable only by its owner", 
   assert.deepEqual([signIn.page, signIn.code, await signIn.done], ["", "", "local"]);
   signIn.cancel();
   assert.equal(await (await begin({})).done, "local-2");
-  assert.deepEqual([routeOf("local"), entryOf("local")], ["local", { route: "local" }]);
+  assert.deepEqual([routeOf("local"), Object.keys(entryOf("local"))], ["local", ["made", "route"]]);
   const file = localFile("local");
   assert.equal(file, join(process.env.KNOWZ_OPENBOT_DIR!, "local", "local.db"));
   const store = storeFor("local");
   assert.deepEqual([store.route, store.lacks], ["local", ["meaning"]]);
-  assert.deepEqual(await store.account(), { id: `local ${file}`, workspace: "This computer", email: "" });
-  assert.notEqual((await storeFor("local-2").account()).id, (await store.account()).id);
+  assert.deepEqual(await store.account(), { workspace: "This computer", email: "" });
+  await storeFor("local-2").account();
   const { id } = await store.createVault("Home", "");
   await store.createItem(id, "a", "a");
   assert.deepEqual(readdirSync(dirname(file)).sort(), ["local-2.db", "local-2.db-shm", "local-2.db-wal", "local.db", "local.db-shm", "local.db-wal"]);

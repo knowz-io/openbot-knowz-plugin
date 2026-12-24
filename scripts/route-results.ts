@@ -37,7 +37,7 @@ const comparisons = readdirSync(folder)
   .map((name) => JSON.parse(readFileSync(new URL(name, folder), "utf8")) as Comparison)
   .sort((one, other) => other.far.first - one.far.first)
   .map(({ name, near, far, facts, saveMs, readyMs, searchMs, server, date }) =>
-    `| ${[name, `${near.first} / ${near.five} of ${facts}`, `${far.first} / ${far.five} of ${facts}`, saveMs, readyMs, searchMs, `${date.slice(0, 10)}${server ? `, ${server}` : ""}`].join(" | ")} |`,
+    `| ${[name, `${near.first} / ${near.five} of ${facts}`, `${far.first} / ${far.five} of ${facts}`, saveMs || "under 1", readyMs, searchMs, `${date.slice(0, 10)}${server ? `, ${server}` : ""}`].join(" | ")} |`,
   );
 
 function nameOf({ route, variant, level }: Run): string {

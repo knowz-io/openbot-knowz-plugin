@@ -9,81 +9,81 @@
     {
       "row": "Save, then find and read it",
       "result": "pass",
-      "ms": 12798,
+      "ms": 12535,
       "requests": 20
     },
     {
       "row": "Save the same text again: one note",
       "result": "pass",
-      "ms": 3611,
+      "ms": 3828,
       "requests": 5
     },
     {
       "row": "Two agents save the same text at the same moment: one note",
       "result": "pass",
-      "ms": 5364,
+      "ms": 6376,
       "requests": 8
     },
     {
       "row": "Search by a word that is only at the end of a long text",
       "result": "pass",
-      "ms": 8850,
+      "ms": 9828,
       "requests": 14
     },
     {
       "row": "Search by meaning, with other words",
       "result": "pass",
-      "ms": 12422,
+      "ms": 10685,
       "requests": 17
     },
     {
       "row": "Correct a short note, and one part of a long note",
       "result": "pass",
-      "ms": 12327,
+      "ms": 15792,
       "requests": 18
     },
     {
       "row": "Forget, and it is gone",
       "result": "cannot",
-      "ms": 3392,
+      "ms": 6432,
       "requests": 5,
       "note": "Refused, and the note is still there."
     },
     {
       "row": "Move to another vault of the account",
       "result": "pass",
-      "ms": 4668,
+      "ms": 4755,
       "requests": 7
     },
     {
       "row": "Move to a vault of another account, and back",
       "result": "cannot",
-      "ms": 6432,
+      "ms": 7302,
       "requests": 9,
       "note": "A move out is refused before anything is saved. A move in works."
     },
     {
       "row": "List: the newest first, with the total",
       "result": "pass",
-      "ms": 15911,
+      "ms": 16456,
       "requests": 18
     },
     {
       "row": "Protected vault: reading works, and every change is refused",
       "result": "pass",
-      "ms": 4030,
+      "ms": 4905,
       "requests": 6
     },
     {
       "row": "Private to one agent: another agent does not see it",
       "result": "pass",
-      "ms": 18829,
+      "ms": 18070,
       "requests": 27
     },
     {
       "row": "Bring old memories of OpenBot twice: no second copy",
       "result": "cannot",
-      "ms": 0,
+      "ms": 1,
       "requests": 0,
       "note": "Refused before the first one."
     },
@@ -97,13 +97,13 @@
     {
       "row": "The answer to a save is lost: the same save again makes no second note",
       "result": "pass",
-      "ms": 4020,
+      "ms": 4301,
       "requests": 6
     },
     {
       "row": "Without a network, a save fails and says so",
       "result": "pass",
-      "ms": 615,
+      "ms": 617,
       "requests": 11
     },
     {

@@ -9,14 +9,19 @@ import {
   newAgentKey,
   profilesOf,
   readPins,
+  readSeen,
   saveConfig,
   type VaultConfig,
+  writeSeen,
 } from "./config.ts";
 import { type Admission, connectAgents, disconnectAgents, type OldMemory, oldMemories, type OpenBotAgent } from "./connect.ts";
+import { forgetSignIn, profiles } from "./credentials.ts";
 import { adapterState } from "./doctor.ts";
 import { MemoryError } from "./errors.ts";
+import { sameId } from "./helpers.ts";
 import { OpenBotApp, openOpenBot, quitOpenBot, requireOpenBot } from "./openbot-app.ts";
 import { type MemoryStore, storeFor } from "./store.ts";
+import type { Vault } from "./knowz-api.ts";
 
 /** What the commands and the guided setup share. */
 
@@ -35,6 +40,7 @@ export interface NewVault {
   save?: string;
   search?: string;
   children?: boolean;
+  /** Without it, a vault below a protected one is protected too. */
   protected?: boolean;
 }
 
@@ -49,14 +55,17 @@ export async function addVault(config: AdapterConfig, wanted: NewVault, print: P
     vault = await api.createVault(title, wanted.description ?? "");
   }
   if (!vault.canRead) throw new MemoryError("forbidden", `The Knowz sign-in cannot read the vault "${vault.name}".`);
+  const guard = wanted.protected === undefined ? await protectedAbove(config, vault, api) : undefined;
+  if (guard) print(`"${vault.name}" is below "${guard.name}", which is protected, so it is protected too. To let agents change it, use --no-protect.`);
+  const closed = wanted.protected ?? guard !== undefined;
   const { total } = await api.listItems(vault.id, 1, 1);
-  if (total > 0 && !wanted.protected) print(`Note: the vault "${vault.name}" already has ${total} note(s). An agent that can write to it can also change and delete them.`);
+  if (total > 0 && !closed) print(`Note: the vault "${vault.name}" already has ${total} note(s). An agent that can write to it can also change and delete them.`);
   const entry: VaultConfig = {
     name: wanted.name ?? freeVaultName(config, vault.name),
     profile: wanted.profile,
     vaultId: vault.id,
     children: wanted.children ?? false,
-    protected: wanted.protected ?? false,
+    protected: closed,
     // A copy, so a later change in Knowz by somebody else does not steer the agents.
     save: wanted.save ?? vault.description.slice(0, MAX_RULE_CHARS),
     search: wanted.search ?? "",
@@ -65,17 +74,48 @@ export async function addVault(config: AdapterConfig, wanted: NewVault, print: P
   return entry;
 }
 
-/** Signs in again, and gives the new sign-in to every vault of the old one. Other programs keep their own. */
-export async function renewAccount(old: string | undefined, signIn: (old: string) => Promise<string>): Promise<string> {
+/** A vault with an entry of its own no longer follows the one above it, so the protection has to go into the entry. */
+async function protectedAbove({ vaults }: AdapterConfig, vault: Vault, api: MemoryStore): Promise<VaultConfig | undefined> {
+  if (vault.parentId === null || !vaults.some((entry) => entry.protected)) return undefined;
+  const all = await api.listVaults();
+  const above = new Set<string>();
+  for (let at: string | null = vault.parentId; at && !above.has(at); at = all.find(({ id }) => sameId(id, at!))?.parentId ?? null) above.add(at);
+  return vaults.find((entry) => entry.protected && [...above].some((id) => sameId(id, entry.vaultId)));
+}
+
+/** The account that a person wants to renew. It can be left out when there is only one. */
+export function accountToRenew(name?: string): string {
   const inUse = profilesOf(loadConfig());
-  const wanted = old ?? (inUse.length === 1 ? inUse[0] : undefined);
-  if (!wanted || !inUse.includes(wanted)) throw new MemoryError("invalid", `Name the account to renew. In use: ${inUse.join(", ")}.`);
+  const wanted = name ?? (inUse.length === 1 ? inUse[0] : undefined);
+  if (wanted && inUse.includes(wanted)) return wanted;
+  throw new MemoryError("invalid", `Name the account to renew. In use: ${inUse.join(", ")}.`);
+}
+
+/** Signs in again, and puts the new sign-in in the place of the old one everywhere. Other programs keep their own. */
+export async function renewAccount(old: string | undefined, signIn: (old: string) => Promise<string>): Promise<string> {
+  const wanted = accountToRenew(old);
   const profile = await signIn(wanted);
   const before = loadConfig();
   const next = (name: string) => (name === wanted ? profile : name);
-  const after = { ...before, profile: next(before.profile), vaults: before.vaults.map((vault) => ({ ...vault, profile: next(vault.profile) })) };
-  await checkVaults(before, after, storeFor);
-  saveConfig(after);
+  const renewed = <T extends { profile: string }>(entries: T[]) => entries.map((entry) => ({ ...entry, profile: next(entry.profile) }));
+  const after = {
+    ...before,
+    profile: next(before.profile),
+    vaults: renewed(before.vaults),
+    agents: before.agents.map((agent) => ({ ...agent, later: renewed(agent.later) })),
+    newAgents: { ...before.newAgents, later: renewed(before.newAgents.later) },
+  };
+  try {
+    await checkVaults(before, after, storeFor);
+    saveConfig(after);
+  } catch (error) {
+    // The old sign-in stays in its place, so this one has no use.
+    forgetSignIn(profile);
+    throw error;
+  }
+  writeSeen(Object.fromEntries(Object.entries(readSeen()).map(([name, vaults]) => [next(name), vaults])));
+  // Nothing uses the old sign-in now. One of another program stays.
+  if (profiles().some(({ name, own }) => own && name === wanted)) forgetSignIn(wanted);
   return profile;
 }
 

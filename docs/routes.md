@@ -27,7 +27,7 @@ knowz-openbot agent set "Chief of Staff" --also home
 
 ## Try it by hand
 
-`knowz-openbot try` saves and searches as an agent would, without OpenBot. It leaves your settings, agents and vaults alone, and at the end it deletes what you saved. By MCP it cannot delete, so there it names the vault for you.
+`knowz-openbot try` saves and searches as an agent would, without OpenBot. It leaves your settings, agents and vaults alone, and at the end it deletes the memories that you saved. In a Knowz account, the empty vault "OpenBot try-out" stays for the next time. By MCP it cannot delete anything, so there it names the vault for you.
 
 ```bash
 knowz-openbot try --route local --log docs/route-results/by-hand.md

@@ -8,13 +8,13 @@
     {
       "row": "Save, then find and read it",
       "result": "pass",
-      "ms": 248,
+      "ms": 154,
       "requests": 20
     },
     {
       "row": "Save the same text again: one note",
       "result": "pass",
-      "ms": 45,
+      "ms": 36,
       "requests": 5
     },
     {
@@ -26,26 +26,26 @@
     {
       "row": "Search by a word that is only at the end of a long text",
       "result": "pass",
-      "ms": 75,
+      "ms": 57,
       "requests": 14
     },
     {
       "row": "Search by meaning, with other words",
       "result": "not tested here",
-      "ms": 63,
+      "ms": 61,
       "requests": 17,
       "note": "The stand-in only finds words."
     },
     {
       "row": "Correct a short note, and one part of a long note",
       "result": "pass",
-      "ms": 134,
+      "ms": 122,
       "requests": 18
     },
     {
       "row": "Forget, and it is gone",
       "result": "cannot",
-      "ms": 50,
+      "ms": 34,
       "requests": 5,
       "note": "Refused, and the note is still there."
     },
@@ -58,26 +58,26 @@
     {
       "row": "Move to a vault of another account, and back",
       "result": "cannot",
-      "ms": 104,
+      "ms": 94,
       "requests": 9,
       "note": "A move out is refused before anything is saved. A move in works."
     },
     {
       "row": "List: the newest first, with the total",
       "result": "pass",
-      "ms": 122,
+      "ms": 125,
       "requests": 18
     },
     {
       "row": "Protected vault: reading works, and every change is refused",
       "result": "pass",
-      "ms": 42,
+      "ms": 40,
       "requests": 6
     },
     {
       "row": "Private to one agent: another agent does not see it",
       "result": "pass",
-      "ms": 77,
+      "ms": 71,
       "requests": 21
     },
     {
@@ -97,19 +97,19 @@
     {
       "row": "The answer to a save is lost: the same save again makes no second note",
       "result": "pass",
-      "ms": 10,
+      "ms": 11,
       "requests": 6
     },
     {
       "row": "Without a network, a save fails and says so",
       "result": "pass",
-      "ms": 621,
+      "ms": 615,
       "requests": 10
     },
     {
       "row": "The sign-in ended: the failure names the command",
       "result": "pass",
-      "ms": 212,
+      "ms": 210,
       "requests": 7
     }
   ]

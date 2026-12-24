@@ -5,6 +5,7 @@ import { type AdapterConfig, loadConfig, profilesOf } from "./config.ts";
 import { entryOf, serverOf } from "./credentials.ts";
 import { MemoryError, toMemoryError } from "./errors.ts";
 import { adapterDirectory } from "./files.ts";
+import { pause } from "./helpers.ts";
 import { MemoryService } from "./memory.ts";
 import { type Access, accessOf } from "./scopes.ts";
 import { storeFor } from "./store.ts";
@@ -118,7 +119,7 @@ async function saveAndRecall(
         const seconds = ((performance.now() - started) / 1_000).toFixed(1);
         return { value: true, detail: `saved, found by ${byWords ? "words" : "meaning"} and deleted again in ${seconds} s` };
       }
-      await new Promise((resolve) => setTimeout(resolve, 1_000));
+      await pause(1_000);
     }
     throw problem("The test memory was saved, but a search by meaning did not find it in 15 seconds.");
   } finally {

@@ -108,7 +108,7 @@ export class LocalStore implements MemoryStore {
   async account(): Promise<Account> {
     return this.#read((db) => {
       if (db.prepare("PRAGMA quick_check (1)").get()?.quick_check !== "ok") throw damaged(this.#file);
-      return { id: `local ${this.#file}`, workspace: "This computer", email: "" };
+      return { workspace: "This computer", email: "" };
     });
   }
 

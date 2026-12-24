@@ -2,87 +2,87 @@
   "route": "local",
   "level": "live",
   "variant": "real-model",
-  "server": "qwen3-embedding-4b",
-  "plugin": "0.5.0",
+  "server": "Qwen3-Embedding-4B",
+  "plugin": "0.6.0",
   "node": "v26.13.1",
   "date": "2026-12-24",
   "rows": [
     {
       "row": "Save, then find and read it",
       "result": "pass",
-      "ms": 578,
+      "ms": 56,
       "requests": null
     },
     {
       "row": "Save the same text again: one note",
       "result": "pass",
-      "ms": 36,
+      "ms": 8,
       "requests": null
     },
     {
       "row": "Two agents save the same text at the same moment: one note",
       "result": "pass",
-      "ms": 88,
+      "ms": 12,
       "requests": null
     },
     {
       "row": "Search by a word that is only at the end of a long text",
       "result": "pass",
-      "ms": 436,
+      "ms": 102,
       "requests": null
     },
     {
       "row": "Search by meaning, with other words",
       "result": "pass",
-      "ms": 126,
+      "ms": 42,
       "requests": null
     },
     {
       "row": "Correct a short note, and one part of a long note",
       "result": "pass",
-      "ms": 366,
+      "ms": 35,
       "requests": null
     },
     {
       "row": "Forget, and it is gone",
       "result": "pass",
-      "ms": 839,
+      "ms": 229,
       "requests": null
     },
     {
       "row": "Move to another vault of the account",
       "result": "pass",
-      "ms": 17,
+      "ms": 7,
       "requests": null
     },
     {
       "row": "Move to a vault of another account, and back",
       "result": "pass",
-      "ms": 2734,
+      "ms": 31,
       "requests": null
     },
     {
       "row": "List: the newest first, with the total",
       "result": "pass",
-      "ms": 67,
+      "ms": 37,
       "requests": null
     },
     {
       "row": "Protected vault: reading works, and every change is refused",
       "result": "pass",
-      "ms": 24,
+      "ms": 9,
       "requests": null
     },
     {
       "row": "Private to one agent: another agent does not see it",
       "result": "pass",
-      "ms": 2344,
+      "ms": 143,
       "requests": null
     },
     {
       "row": "Bring old memories of OpenBot twice: no second copy",
       "result": "pass",
-      "ms": 52,
+      "ms": 12,
       "requests": null
     },
     {
@@ -95,7 +95,7 @@
     {
       "row": "The answer to a save is lost: the same save again makes no second note",
       "result": "pass",
-      "ms": 30,
+      "ms": 12,
       "requests": null
     },
     {

@@ -302,15 +302,17 @@ test("account add signs in through the browser, without the Knowz command, and l
   assert.match((await run("vaults")).out, /account renew/u);
   assert.match((await run("account", "renew")).out, /cannot be used|did not accept/u);
   assert.equal(config().vaults[0].profile, "openbot");
+  assert.deepEqual(Object.keys(JSON.parse(readFileSync(join(own, "config.json"), "utf8")).profiles), ["openbot"], "a sign-in that failed leaves nothing");
   knowz.signIn.key = "ukz_new";
-  assert.match((await run("account", "renew", "openbot")).out, /The vaults use the account "openbot-\d"/u);
-  assert.match(config().vaults[0].profile, /^openbot-\d$/u);
-  assert.equal(config().profile, config().vaults[0].profile);
+  assert.match((await run("account", "renew", "openbot")).out, /The vaults use the account "openbot-2"/u);
+  assert.deepEqual([config().profile, config().vaults[0].profile], ["openbot-2", "openbot-2"]);
   assert.match((await run("vaults")).out, /OpenBot memory/u);
 
   const inUse = config().profile;
   assert.match((await run("account", "remove", inUse)).out, /The settings use the account/u);
   assert.match((await run("account", "remove", "bot")).out, /not a sign-in that knowz-openbot made/u);
+  assert.match((await run("account", "remove", "openbot")).out, /not a sign-in that knowz-openbot made/u, "the ended one is gone");
+  assert.match((await run("account", "add", "--api-url", knowz.address())).out, /Added the account "openbot"/u);
   assert.match((await run("account", "remove", "openbot")).out, /Removed the sign-in "openbot".*revoke/u);
   assert.match((await run("vaults")).out, /OpenBot memory/u);
   assert.match((await run("uninstall")).out, new RegExp(`Removed the Knowz sign-ins of this program: .*${inUse}`, "u"));
@@ -335,6 +337,12 @@ test("a sign-in that is refused or has no server changes nothing", async (t) => 
   assert.match((await run("account", "add", "--api-url", "http://127.0.0.1:1")).out, /Knowz cannot be reached/u);
   assert.match((await run("account", "add", "--api-url", "http://example.com")).out, /must use https/u);
   assert.equal(existsSync(join(home, ".knowz/openbot-memory/accounts")), false);
+});
+
+test("the entry for the marketplace starts the version that it names", () => {
+  const read = (name: string) => JSON.parse(readFileSync(new URL(`../${name}`, import.meta.url), "utf8"));
+  const [{ name, version }, plugin] = [read("package.json"), read("openbot/plugin.json")];
+  assert.deepEqual([plugin.version, plugin.apps[0].server.args[1]], [version, `${name}@${version}`]);
 });
 
 test("the guide for an AI agent names only commands that exist", async (t) => {

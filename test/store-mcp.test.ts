@@ -69,9 +69,10 @@ test("the sign-in: only the answer with the right state counts, and the settings
   await assert.rejects(fetch(callback), "the port is closed after one answer");
 
   const settings = readFileSync(join(folder, "accounts", "config.json"), "utf8");
-  assert.deepEqual(JSON.parse(settings).profiles.openbot, { route: "mcp", mcpUrl: server.address() });
+  const { made: _made, ...entry } = JSON.parse(settings).profiles.openbot;
+  assert.deepEqual(entry, { route: "mcp", mcpUrl: server.address() });
   for (const secret of server.secrets) assert.ok(!`${settings}${shown.text}`.includes(secret));
-  assert.deepEqual(await open(profile, {}).account(), { id: `${server.address()} ${server.person.sub}`, workspace: "Knowz", email: "bot@example.com" });
+  assert.deepEqual(await open(profile, {}).account(), { workspace: "Knowz", email: "bot@example.com" });
   assert.equal(await signInTo(server), "openbot-2");
 });
 
@@ -291,7 +292,10 @@ test("odd answers and failures of a tool get a kind, and no word of the server g
   assert.deepEqual(await store.listItems(vault, 1, 10), { items: [], total: 0 });
   // Knowz names no person whose email is not verified. The memories work all the same.
   server.faults = [failOnce("GET /oauth/userinfo", { status: 403, body: JSON.stringify({ error: "access_denied" }) })];
-  assert.deepEqual({ ...(await store.account()), id: "" }, { id: "", workspace: "Knowz", email: "" });
+  assert.deepEqual(await store.account(), { workspace: "Knowz", email: "" });
+  // The token goes to the server that gave it, and to no other one that it names.
+  server.userinfoAt = "https://evil.example";
+  assert.match((await failure(server, store.account())).message, /names another server/u);
 });
 
 test("a note is found by its title when the index has not seen it, and also when it is old", async (t) => {

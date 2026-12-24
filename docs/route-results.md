@@ -28,32 +28,32 @@
 
 | | Same words | Other words | Save, ms | Ready for a search by meaning, ms | Search, ms | |
 | --- | --- | --- | --- | --- | --- | --- |
-| local-meaning | 30 / 30 of 30 | 29 / 30 of 30 | 3 | 1820 | 40 | 2026-12-24, Qwen3-Embedding-4B on the same Mac |
+| local-meaning | 30 / 30 of 30 | 29 / 30 of 30 | under 1 | 376 | 14 | 2026-12-24, Qwen3-Embedding-4B on the same Mac |
 | api | 30 / 30 of 30 | 24 / 26 of 30 | 366 | 282 | 261 | 2026-12-24, a Knowz server on the same Mac, with Bedrock |
 | mcp | 30 / 30 of 30 | 24 / 26 of 30 | 368 | 268 | 256 | 2026-12-24, the same server, by its MCP server |
-| local-words | 30 / 30 of 30 | 2 / 6 of 30 | 3 | 5 | 2 | 2026-12-24 |
+| local-words | 30 / 30 of 30 | 2 / 6 of 30 | under 1 | 2 | 1 | 2026-12-24 |
 
 ## Time in ms, and requests to the server
 
 |  | api (live) | api (stand-in) | api, hybrid (stand-in) | mcp (live) | mcp (stand-in) | local (live) | local, hybrid (live) | local, real-model (live) | local, with-model (live) |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| Save, then find and read it | 1187 | 259, 13 | 108, 13 | 12798, 20 | 248, 20 | 115 | 39, 3 | 578 | 25, 2 |
-| Save the same text again: one note | 494 | 37, 5 | 30, 5 | 3611, 5 | 45, 5 | 15 | 8, 0 | 36 | 9, 0 |
-| Two agents save the same text at the same moment: one note | 610 | 40, 7 | 35, 7 | 5364, 8 | 44, 8 | 16 | 13, 0 | 88 | 35, 0 |
-| Search by a word that is only at the end of a long text | 1420 | 112, 12 | 122, 12 | 8850, 14 | 75, 14 | 13 | 31, 3 | 436 | 10, 4 |
-| Search by meaning, with other words | 1113 |  |  | 12422, 17 |  | 12 | 30, 3 | 126 |  |
-| Correct a short note, and one part of a long note | 2420 | 73, 14 | 66, 14 | 12327, 18 | 134, 18 | 38 | 30, 0 | 366 | 35, 0 |
-| Forget, and it is gone | 2043 | 121, 16 | 102, 16 | 3392, 5 | 50, 5 | 28 | 46, 3 | 839 | 49, 4 |
-| Move to another vault of the account | 1270 | 40, 7 | 34, 7 | 4668, 7 | 38, 7 | 42 | 16, 0 | 17 | 12, 0 |
-| Move to a vault of another account, and back | 2239 | 101, 12 | 68, 12 | 6432, 9 | 104, 9 | 80 | 53, 8 | 2734 | 70, 0 |
-| List: the newest first, with the total | 5635 | 120, 17 | 100, 17 | 15911, 18 | 122, 18 | 44 | 42, 0 | 67 | 48, 0 |
-| Protected vault: reading works, and every change is refused | 1114 | 45, 6 | 40, 6 | 4030, 6 | 42, 6 | 23 | 15, 0 | 24 | 21, 0 |
-| Private to one agent: another agent does not see it | 2672 | 165, 21 | 159, 21 | 18829, 27 | 77, 21 | 77 | 46, 3 | 2344 | 29, 9 |
-| Bring old memories of OpenBot twice: no second copy | 1932 | 32, 10 | 28, 10 | 0, 0 | 0, 0 | 11 | 12, 0 | 52 | 13, 0 |
-| Sign-in limited to one vault: the server refuses the others | 554 | 48, 5 |  |  |  |  |  |  |  |
-| The answer to a save is lost: the same save again makes no second note |  | 340, 8 | 338, 8 | 4020, 6 | 10, 6 | 16 | 13, 0 | 30 | 15, 0 |
-| Without a network, a save fails and says so |  | 619, 10 |  | 615, 11 | 621, 10 |  |  |  |  |
-| The sign-in ended: the failure names the command |  | 3, 2 |  |  | 212, 7 |  |  |  |  |
+| Save, then find and read it | 1159 | 148, 13 | 109, 13 | 12535, 20 | 154, 20 | 47 | 37, 3 | 56 | 23, 2 |
+| Save the same text again: one note | 455 | 38, 5 | 32, 5 | 3828, 5 | 36, 5 | 9 | 13, 0 | 8 | 6, 0 |
+| Two agents save the same text at the same moment: one note | 458 | 43, 7 | 48, 7 | 6376, 8 | 44, 8 | 18 | 10, 0 | 12 | 13, 0 |
+| Search by a word that is only at the end of a long text | 1114 | 105, 12 | 101, 12 | 9828, 14 | 57, 14 | 13 | 28, 3 | 102 | 9, 4 |
+| Search by meaning, with other words | 1131 |  |  | 10685, 17 |  | 15 | 32, 3 | 42 |  |
+| Correct a short note, and one part of a long note | 1615 | 67, 14 | 61, 14 | 15792, 18 | 122, 18 | 42 | 32, 0 | 35 | 38, 0 |
+| Forget, and it is gone | 1482 | 108, 16 | 104, 16 | 6432, 5 | 34, 5 | 31 | 46, 3 | 229 | 32, 4 |
+| Move to another vault of the account | 589 | 36, 7 | 32, 7 | 4755, 7 | 38, 7 | 19 | 11, 0 | 7 | 11, 0 |
+| Move to a vault of another account, and back | 1650 | 88, 12 | 70, 12 | 7302, 9 | 94, 9 | 43 | 52, 8 | 31 | 35, 0 |
+| List: the newest first, with the total | 6135 | 115, 17 | 107, 17 | 16456, 18 | 125, 18 | 43 | 37, 0 | 37 | 45, 0 |
+| Protected vault: reading works, and every change is refused | 428 | 39, 6 | 35, 6 | 4905, 6 | 40, 6 | 18 | 8, 0 | 9 | 17, 0 |
+| Private to one agent: another agent does not see it | 1842 | 159, 21 | 155, 21 | 18070, 27 | 71, 21 | 26 | 39, 3 | 143 | 26, 9 |
+| Bring old memories of OpenBot twice: no second copy | 2724 | 32, 10 | 29, 10 | 1, 0 | 0, 0 | 23 | 14, 0 | 12 | 13, 0 |
+| Sign-in limited to one vault: the server refuses the others | 382 | 48, 5 |  |  |  |  |  |  |  |
+| The answer to a save is lost: the same save again makes no second note |  | 339, 8 | 335, 8 | 4301, 6 | 11, 6 | 13 | 10, 0 | 12 | 12, 0 |
+| Without a network, a save fails and says so |  | 615, 10 |  | 617, 11 | 615, 10 |  |  |  |  |
+| The sign-in ended: the failure names the command |  | 5, 2 |  |  | 210, 7 |  |  |  |  |
 
 A row has several operations, so compare the columns with each other only.
 
@@ -102,5 +102,5 @@ A row has several operations, so compare the columns with each other only.
 - mcp (stand-in): version 0.6.0, Node v26.13.1, 2026-12-24
 - local (live): version 0.6.0, Node v26.13.1, 2026-12-24
 - local, hybrid (live): version 0.6.0, Node v26.13.1, 2026-12-24, stand-in for Knowz
-- local, real-model (live): version 0.5.0, Node v26.13.1, 2026-12-24, qwen3-embedding-4b
+- local, real-model (live): version 0.6.0, Node v26.13.1, 2026-12-24, Qwen3-Embedding-4B
 - local, with-model (live): version 0.6.0, Node v26.13.1, 2026-12-24

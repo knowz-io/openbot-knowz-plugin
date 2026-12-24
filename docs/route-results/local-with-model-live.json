@@ -9,74 +9,74 @@
     {
       "row": "Save, then find and read it",
       "result": "pass",
-      "ms": 25,
+      "ms": 23,
       "requests": 2
     },
     {
       "row": "Save the same text again: one note",
       "result": "pass",
-      "ms": 9,
+      "ms": 6,
       "requests": 0
     },
     {
       "row": "Two agents save the same text at the same moment: one note",
       "result": "pass",
-      "ms": 35,
+      "ms": 13,
       "requests": 0
     },
     {
       "row": "Search by a word that is only at the end of a long text",
       "result": "pass",
-      "ms": 10,
+      "ms": 9,
       "requests": 4
     },
     {
       "row": "Search by meaning, with other words",
       "result": "not tested here",
-      "ms": 31,
+      "ms": 11,
       "requests": 3,
       "note": "The stand-in only finds words."
     },
     {
       "row": "Correct a short note, and one part of a long note",
       "result": "pass",
-      "ms": 35,
+      "ms": 38,
       "requests": 0
     },
     {
       "row": "Forget, and it is gone",
       "result": "pass",
-      "ms": 49,
+      "ms": 32,
       "requests": 4
     },
     {
       "row": "Move to another vault of the account",
       "result": "pass",
-      "ms": 12,
+      "ms": 11,
       "requests": 0
     },
     {
       "row": "Move to a vault of another account, and back",
       "result": "pass",
-      "ms": 70,
+      "ms": 35,
       "requests": 0
     },
     {
       "row": "List: the newest first, with the total",
       "result": "pass",
-      "ms": 48,
+      "ms": 45,
       "requests": 0
     },
     {
       "row": "Protected vault: reading works, and every change is refused",
       "result": "pass",
-      "ms": 21,
+      "ms": 17,
       "requests": 0
     },
     {
       "row": "Private to one agent: another agent does not see it",
       "result": "pass",
-      "ms": 29,
+      "ms": 26,
       "requests": 9
     },
     {
@@ -95,7 +95,7 @@
     {
       "row": "The answer to a save is lost: the same save again makes no second note",
       "result": "pass",
-      "ms": 15,
+      "ms": 12,
       "requests": 0
     },
     {

@@ -112,9 +112,9 @@ export function shortenLog(): void {
   writeFileSync(logPath(), text.slice(text.indexOf("\n", text.length / 2) + 1));
 }
 
-/** All sign-ins that the settings use. */
+/** All sign-ins that the settings use, also one that agents get only later vaults from. */
 export function profilesOf(config: AdapterConfig): string[] {
-  return [...new Set([config.profile, ...config.vaults.map((vault) => vault.profile)])];
+  return [...new Set([config.profile, ...[...config.vaults, ...[...config.agents, config.newAgents].flatMap(({ later }) => later)].map(({ profile }) => profile)])];
 }
 
 export function configExists(): boolean {

@@ -1,6 +1,7 @@
 import { Agent, request } from "node:http";
 import type { Embeddings } from "./credentials.ts";
 import { MemoryError } from "./errors.ts";
+import { parseJson } from "./helpers.ts";
 
 /**
  * Search by meaning with a model server on this computer, such as LM Studio, Ollama, oMLX or llama.cpp.
@@ -90,12 +91,4 @@ function post(address: URL, body: object, timeoutMs: number, background: boolean
     if (signal.aborted) throw new MemoryError("timeout", `The model server at ${address.origin} did not answer in time.`, { cause: error });
     throw new MemoryError("network", `No model server answers at ${address.origin}. Start it, then try again.`, { cause: error });
   });
-}
-
-function parseJson(text: string): unknown {
-  try {
-    return JSON.parse(text);
-  } catch {
-    return null;
-  }
 }

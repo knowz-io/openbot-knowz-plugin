@@ -5,7 +5,7 @@ import { MemoryError } from "./errors.ts";
 import type { SignIn } from "./store.ts";
 
 /** Knowz shows this name on its approval page and in its list of keys, so a person knows which one to revoke. */
-const CLIENT_NAME = "Knowz memory for OpenBot";
+export const CLIENT_NAME = "Knowz memory for OpenBot";
 /** Knowz has no scope for this program. This one gives a key of the person who approves, for the vaults that they choose. */
 const SCOPE = "cli";
 const API_URL = "https://api.knowz.io";

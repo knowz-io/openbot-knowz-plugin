@@ -67,7 +67,7 @@ const USAGE = `knowz-openbot ${VERSION}: Knowz as the memory of OpenBot agents
   try [--route api|mcp|local]            Save and search by hand, without OpenBot. It leaves the settings alone
       [--account <account>] [--log <file>]     Use a sign-in of the Knowz CLI. Add a line about the try to a file
 
-  vault add <name> --account <account> (--vault <id> | --create <title>) [--save <rule>] [--search <rule>] [--children] [--protect]
+  vault add <name> [--account <account>] (--vault <id> | --create <title>) [--save <rule>] [--search <rule>] [--children] [--protect | --no-protect]
   vault set <name> [--save <rule>] [--search <rule>] [--children | --no-children] [--protect | --no-protect] [--rename <name>]
                                          A protected vault can be read by agents, and never changed
   vault remove <name>                    The vault and its memories stay in Knowz
@@ -229,7 +229,7 @@ async function main(argv: string[]): Promise<void> {
     case "account remove": {
       const wanted = required(rest[1], "account remove <account>");
       const used = configExists() ? profilesOf(loadConfig()) : [];
-      if (used.includes(wanted)) throw usage(`The settings use the account "${wanted}". Remove its vaults first, or run: knowz-openbot account renew ${wanted}`);
+      if (used.includes(wanted)) throw usage(`The settings use the account "${wanted}". First remove its vaults, and access to later vaults with --new-vaults none. For a new sign-in, run: knowz-openbot account renew ${wanted}`);
       const route = profiles().some(({ name }) => name === wanted) ? routeOf(wanted) : "api";
       const file = localFile(wanted);
       forgetSignIn(wanted);
@@ -542,10 +542,7 @@ async function serve(): Promise<void> {
     throw new MemoryError("config", `Port ${config.port} is in use. Stop the other program, or run start with --port.`);
   });
   log(`knowz-openbot ${VERSION} listens on http://127.0.0.1:${port}/mcp`);
-  const look = () => addNewVaults(memory).then(
-    (added) => added.length > 0 && log(`new vaults: ${added.join(", ")}`),
-    (error: unknown) => log(`new vaults failed:${toMemoryError(error).kind}`),
-  );
+  const look = () => addNewVaults(memory, log).catch((error: unknown) => log(`new vaults failed:${toMemoryError(error).kind}`));
   void look();
   const looking = setInterval(() => (shortenLog(), look()), NEW_VAULTS_MS);
   const stop = () => {

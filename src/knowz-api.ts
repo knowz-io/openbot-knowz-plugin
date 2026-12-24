@@ -1,6 +1,8 @@
 import { randomUUID } from "node:crypto";
 import type { KnowzSignIn } from "./credentials.ts";
 import { MemoryError } from "./errors.ts";
+import { asList, asRecord, parseJson, text } from "./helpers.ts";
+import { fetchWhole, OneAtATime, patientSend, type Reply, retryAfterMs } from "./http.ts";
 import type { MemoryStore } from "./store.ts";
 
 export interface Vault {
@@ -15,8 +17,6 @@ export interface Vault {
 }
 
 export interface Account {
-  /** Two sign-ins with the same value reach the same vaults. */
-  id: string;
   workspace: string;
   email: string;
 }
@@ -57,13 +57,8 @@ export interface KnowzApiOptions {
   timeoutMs?: number;
 }
 
-export const DEFAULT_TIMEOUT_MS = 20_000;
-export const MAX_RESPONSE_BYTES = 8 * 1024 * 1024;
 /** The folder of the notes that were memories of OpenBot. The rest of the path is the ID that OpenBot gave. */
 const ORIGINS = "openbot-memory/from-openbot";
-/** An agent waits for the answer, so a longer wait is reported as a limit. */
-export const MAX_BUSY_WAIT_MS = 3_000;
-export const MAX_BUSY_WAITS = 3;
 
 interface RequestOptions {
   body?: unknown;
@@ -72,21 +67,14 @@ interface RequestOptions {
   once?: boolean;
 }
 
-export interface Reply {
-  status: number;
-  json: Record<string, unknown> | null;
-  /** NaN when Knowz did not say how long to wait. */
-  retryAfterMs: number;
-}
-
-/** The part of the Knowz REST API that memory needs. It follows no redirect, so the key goes to one host only. */
+/** The part of the Knowz REST API that memory needs. */
 export class KnowzApi implements MemoryStore {
   readonly route = "api";
   readonly lacks = [];
   readonly #options: KnowzApiOptions;
   #signIn: KnowzSignIn | null = null;
   #semanticRoute: "search" | "query" = "search";
-  #lastSearch: Promise<unknown> = Promise.resolve();
+  readonly #searches = new OneAtATime();
 
   constructor(options: KnowzApiOptions) {
     this.#options = options;
@@ -100,8 +88,7 @@ export class KnowzApi implements MemoryStore {
     const data = asRecord(dataOf(reply.status === 400 ? { ...reply, status: 401 } : reply));
     const tenant = asRecord(data?.tenant);
     const user = asRecord(data?.user);
-    const id = `${signIn.apiUrl} ${requiredId(tenant?.tenantId)} ${text(user?.userId)}`;
-    return { id, workspace: text(tenant?.name), email: text(user?.email) || text(tenant?.email) };
+    return { workspace: text(tenant?.name), email: text(user?.email) || text(tenant?.email) };
   }
 
   async listVaults(): Promise<Vault[]> {
@@ -213,10 +200,7 @@ export class KnowzApi implements MemoryStore {
    * does not know `retrievalOnly`, and also writes an answer that nobody reads.
    */
   semanticSearch(vaultId: string, query: string, limit: number, children = false): Promise<SemanticHits> {
-    // Knowz runs two searches at a time for one account. One at a time leaves room for other programs.
-    const next = this.#lastSearch.then(() => this.#searchByMeaning(vaultId, query, limit, children));
-    this.#lastSearch = next.catch(() => undefined);
-    return next;
+    return this.#searches.run(() => this.#searchByMeaning(vaultId, query, limit, children));
   }
 
   async #searchByMeaning(vaultId: string, query: string, limit: number, children: boolean): Promise<SemanticHits> {
@@ -246,53 +230,22 @@ export class KnowzApi implements MemoryStore {
     return dataOf(await this.#send(method, path, options));
   }
 
-  /** Makes one more attempt after a lost connection, a timeout or a gateway error, and waits when Knowz is busy. */
-  async #send(method: string, path: string, options: RequestOptions = {}): Promise<Reply> {
-    let reply = await this.#attempt(method, path, options).catch((error: unknown) => {
-      const passing = error instanceof MemoryError && (error.kind === "network" || error.kind === "timeout");
-      if (!passing || options.once) throw error;
-      return null;
-    });
-    if (reply === null || (!options.once && [502, 503, 504].includes(reply.status))) {
-      await pause(300);
-      reply = await this.#attempt(method, path, options);
-    }
-    // Knowz did nothing with a request that it refused as too many, so a repeat is safe.
-    for (let wait = 0; wait < MAX_BUSY_WAITS && reply.status === 429 && reply.retryAfterMs <= MAX_BUSY_WAIT_MS; wait += 1) {
-      await pause(reply.retryAfterMs);
-      reply = await this.#attempt(method, path, options);
-    }
-    if (reply.status !== 401) return reply;
+  #send(method: string, path: string, options: RequestOptions = {}): Promise<Reply> {
     // The user can sign in again while the adapter runs. Use the new key without a restart.
-    const before = this.#signIn;
-    const now = (this.#signIn = await this.#options.signIn());
-    return before?.key === now.key ? reply : this.#attempt(method, path, options);
+    const renew = async () => {
+      const before = this.#signIn;
+      this.#signIn = await this.#options.signIn();
+      return before?.key !== this.#signIn.key;
+    };
+    return patientSend(() => this.#attempt(method, path, options), { once: options.once, renew });
   }
 
-  async #attempt(method: string, path: string, options: RequestOptions): Promise<Reply> {
+  async #attempt(method: string, path: string, { body, timeoutMs = this.#options.timeoutMs }: RequestOptions): Promise<Reply> {
     const signIn = (this.#signIn ??= await this.#options.signIn());
-    const timeoutMs = options.timeoutMs ?? this.#options.timeoutMs ?? DEFAULT_TIMEOUT_MS;
     const headers: Record<string, string> = { "X-Api-Key": signIn.key, Accept: "application/json" };
-    if (options.body !== undefined) headers["Content-Type"] = "application/json";
-    try {
-      const response = await fetch(signIn.apiUrl + path, {
-        method,
-        headers,
-        body: options.body === undefined ? undefined : JSON.stringify(options.body),
-        redirect: "manual",
-        signal: AbortSignal.timeout(timeoutMs),
-      });
-      const raw = await response.text();
-      if (raw.length > MAX_RESPONSE_BYTES) throw new MemoryError("server", "Knowz sent an answer that is too large.");
-      const retryAfterMs = Number(response.headers.get("Retry-After") ?? Number.NaN) * 1_000;
-      return { status: response.status, json: asRecord(parseJson(raw)), retryAfterMs };
-    } catch (error) {
-      if (error instanceof MemoryError) throw error;
-      if (error instanceof Error && error.name === "TimeoutError") {
-        throw new MemoryError("timeout", "Knowz did not answer in time.", { cause: error });
-      }
-      throw new MemoryError("network", "Knowz cannot be reached.", { cause: error });
-    }
+    if (body !== undefined) headers["Content-Type"] = "application/json";
+    const response = await fetchWhole(signIn.apiUrl + path, { method, headers, body: body === undefined ? undefined : JSON.stringify(body) }, timeoutMs);
+    return { status: response.status, json: asRecord(parseJson(await response.text())), retryAfterMs: retryAfterMs(response) };
   }
 }
 
@@ -357,30 +310,4 @@ function itemPath(id: string): string {
 export function requiredId(value: unknown): string {
   if (typeof value === "string" && value) return value;
   throw new MemoryError("server", "Knowz sent an answer without an ID.");
-}
-
-export function text(value: unknown): string {
-  return typeof value === "string" ? value : "";
-}
-
-export function asRecord(value: unknown): Record<string, unknown> | null {
-  return typeof value === "object" && value !== null && !Array.isArray(value)
-    ? (value as Record<string, unknown>)
-    : null;
-}
-
-export function asList(value: unknown): unknown[] {
-  return Array.isArray(value) ? value : [];
-}
-
-export function parseJson(raw: string): unknown {
-  try {
-    return JSON.parse(raw);
-  } catch {
-    return null;
-  }
-}
-
-export function pause(milliseconds: number): Promise<void> {
-  return new Promise((resolve) => setTimeout(resolve, milliseconds));
 }

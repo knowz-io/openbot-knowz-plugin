@@ -58,6 +58,8 @@ export class FakeMcp {
   /** False imitates an index that has not seen the newest notes yet. */
   indexed = true;
   vaultLimit = Number.POSITIVE_INFINITY;
+  /** Another server that this one names for the email of the person. */
+  userinfoAt: string | null = null;
   /** Arguments of the last call of each tool. */
   readonly last = new Map<string, Json>();
   sessions = new Set<string>();
@@ -159,7 +161,7 @@ export class FakeMcp {
       case "GET /.well-known/oauth-authorization-server":
         return send(200, server);
       case "GET /.well-known/openid-configuration":
-        return send(200, { ...server, userinfo_endpoint: `${base}/oauth/userinfo`, claims_supported: ["sub", "email", "email_verified"] });
+        return send(200, { ...server, userinfo_endpoint: `${this.userinfoAt ?? base}/oauth/userinfo`, claims_supported: ["sub", "email", "email_verified"] });
       case "POST /oauth/register": {
         const { client_name, redirect_uris, grant_types, response_types } = JSON.parse(raw) as Json;
         return send(201, { client_id: `mcp-${randomUUID().replaceAll("-", "")}`, client_name, redirect_uris, grant_types, response_types, token_endpoint_auth_method: "none", client_id_issued_at: Math.floor(Date.now() / 1_000), client_secret_expires_at: 0 });

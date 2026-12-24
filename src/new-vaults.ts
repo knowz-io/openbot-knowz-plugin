@@ -1,13 +1,24 @@
 import { freeVaultName, loadConfig, readSeen, saveConfig, writeSeen } from "./config.ts";
+import { toMemoryError } from "./errors.ts";
 import type { MemoryService } from "./memory.ts";
 
 /**
  * Gives agents the vaults that somebody makes in Knowz later, when the user chose that for the account.
- * It covers the vaults at the top. A vault below another one follows the vault above it.
+ * It covers the vaults at the top. A vault below another one follows the vault above it. An account that does not
+ * answer is only a line for the log, because the others go on, and the next look finds what came in between.
  */
-export async function addNewVaults(memory: MemoryService): Promise<string[]> {
+export async function addNewVaults(memory: MemoryService, log: (line: string) => void = () => undefined): Promise<string[]> {
   const chosen = () => [...loadConfig().agents, loadConfig().newAgents].flatMap((access) => access.later.map((entry) => entry.profile));
-  const lists = await Promise.all([...new Set(chosen())].map(async (profile) => ({ profile, vaults: await memory.api(profile).listVaults() })));
+  const lists = await Promise.all(
+    [...new Set(chosen())].map(async (profile) => {
+      try {
+        return { profile, vaults: await memory.api(profile).listVaults() };
+      } catch (error) {
+        log(`new vaults failed:${toMemoryError(error).kind}`);
+        return { profile, vaults: null };
+      }
+    }),
+  );
 
   // From here on nothing waits, so a change of the user cannot come in between.
   const config = loadConfig();
@@ -16,6 +27,10 @@ export async function addNewVaults(memory: MemoryService): Promise<string[]> {
   const added: string[] = [];
   for (const { profile, vaults } of lists) {
     const known = before[profile];
+    if (!vaults) {
+      if (known) seen[profile] = known;
+      continue;
+    }
     seen[profile] = vaults.map((vault) => vault.id);
     // The first look only notes what is there. The user gave access to what comes after it.
     if (!known) continue;
@@ -32,7 +47,10 @@ export async function addNewVaults(memory: MemoryService): Promise<string[]> {
       added.push(name);
     }
   }
-  if (added.length > 0) saveConfig(config);
+  if (added.length > 0) {
+    saveConfig(config);
+    log(`new vaults: ${added.join(", ")}`);
+  }
   if (JSON.stringify(seen) !== JSON.stringify(before)) writeSeen(seen);
   return added;
 }
