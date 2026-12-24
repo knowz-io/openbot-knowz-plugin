@@ -9,6 +9,8 @@ export interface Vault {
   parentId: string | null;
   canRead: boolean;
   canWrite: boolean;
+  /** How many notes it has, without the vaults below it. */
+  notes: number;
 }
 
 export interface Account {
@@ -26,8 +28,20 @@ export interface Item {
   updatedAt: string;
 }
 
+/** One result of a search. The text is the start of the note, or empty when Knowz sent none. */
+export interface Hit {
+  id: string;
+  start: string;
+}
+
+/** Where a note came from. Knowz keeps one note for one origin. */
+export interface Origin {
+  id: string;
+  writtenAt: string;
+}
+
 export interface SemanticHits {
-  ids: string[];
+  hits: Hit[];
   /** False when Knowz answered without its vector index, so near matches can be missing. */
   complete: boolean;
 }
@@ -44,6 +58,8 @@ export interface KnowzApiOptions {
 
 const DEFAULT_TIMEOUT_MS = 20_000;
 const MAX_RESPONSE_BYTES = 8 * 1024 * 1024;
+/** The folder of the notes that were memories of OpenBot. The rest of the path is the ID that OpenBot gave. */
+const ORIGINS = "openbot-memory/from-openbot";
 /** An agent waits for the answer, so a longer wait is reported as a limit. */
 const MAX_BUSY_WAIT_MS = 3_000;
 const MAX_BUSY_WAITS = 3;
@@ -96,23 +112,30 @@ export class KnowzApi {
   }
 
   async createVault(name: string, description: string): Promise<Vault> {
-    return toVault(await this.#data("POST", "/api/v1/vaults", { body: { name, description }, once: true }));
+    const reply = await this.#send("POST", "/api/v1/vaults", { body: { name, description }, once: true });
+    // A sign-in for chosen vaults gets the same answer here as one that ended.
+    if (reply.status === 401 && (await this.account().catch(() => null))) {
+      throw new MemoryError("forbidden", "This Knowz sign-in is limited to some vaults, so it cannot make a vault. Use one of its vaults, or sign in again and choose all vaults.");
+    }
+    return toVault(dataOf(reply));
   }
 
   /**
    * The unique path makes a second attempt safe: when the first answer was lost, Knowz returns
-   * the item that the first attempt made.
+   * the item that the first attempt made. A note with an origin has the same path in every run.
    */
-  async createItem(vaultId: string, title: string, content: string): Promise<string> {
-    const operation = randomUUID();
+  async createItem(vaultId: string, title: string, content: string, origin?: Origin): Promise<string> {
+    const operation = origin?.id ?? randomUUID();
     const body = {
       title,
       content,
       vaultId,
       type: "Note",
       enrichment: false,
-      filePath: `openbot-memory/${operation}`,
+      filePath: origin ? `${ORIGINS}/${operation}` : `openbot-memory/${operation}`,
       contentHash: operation,
+      // The day that Knowz shows, and the day that words like "tomorrow" in the text refer to.
+      ...(origin && { primaryDate: origin.writtenAt, temporalAnchorAt: origin.writtenAt }),
     };
     const data = asRecord(await this.#data("POST", "/api/v1/knowledge", { body }));
     return requiredId(data?.id);
@@ -162,12 +185,23 @@ export class KnowzApi {
     };
   }
 
+  /** The origins that have a note, in all vaults of the account, or only `id`. A note that was moved or corrected counts too. */
+  async listOrigins(id?: string): Promise<Map<string, string>> {
+    const found = new Map<string, string>();
+    for (let page = 1; ; page += 1) {
+      const query = new URLSearchParams({ pathPrefix: id ? `${ORIGINS}/${id}` : ORIGINS, pageNumber: String(page), pageSize: "100" });
+      const items = asList(asRecord(await this.#data("GET", `/api/v1/knowledge?${query}`))?.items).map(asRecord);
+      for (const item of items) found.set(text(item?.filePath).slice(ORIGINS.length + 1), requiredId(item?.id));
+      if (items.length < 100) return found;
+    }
+  }
+
   /** Word search. It sees an item at once, before Knowz has indexed it for search by meaning. */
-  async wordSearch(vaultId: string, words: string, limit: number, children = false): Promise<string[]> {
+  async wordSearch(vaultId: string, words: string, limit: number, children = false): Promise<Hit[]> {
     const query = new URLSearchParams({ query: words, vaultId, includeChildren: String(children), limit: String(limit) });
     const data = await this.#data("GET", `/api/v1/knowledge/search?${query}`);
     const list = Array.isArray(data) ? data : asList(asRecord(data)?.items);
-    return list.map((entry) => requiredId(asRecord(entry)?.id));
+    return list.map(toHit);
   }
 
   /**
@@ -202,7 +236,7 @@ export class KnowzApi {
         timeoutMs: 60_000,
       }),
     );
-    return { ids: asList(data?.sources).map((source) => requiredId(asRecord(source)?.id)), complete: true };
+    return { hits: asList(data?.sources).map(toHit), complete: true };
   }
 
   async #data(method: string, path: string, options: RequestOptions = {}): Promise<unknown> {
@@ -279,6 +313,11 @@ function dataOf(reply: Reply): unknown {
   }
 }
 
+function toHit(entry: unknown): Hit {
+  const item = asRecord(entry);
+  return { id: requiredId(item?.id), start: text(item?.content) };
+}
+
 function vectorHits(reply: Reply): SemanticHits {
   const { status, json } = reply;
   // This route answers in the MCP result shape, not in the usual Knowz envelope.
@@ -290,7 +329,7 @@ function vectorHits(reply: Reply): SemanticHits {
     throw new MemoryError("server", "Knowz sent a search answer that the adapter cannot read.");
   }
   return {
-    ids: payload.items.map((item) => requiredId(asRecord(item)?.id)),
+    hits: payload.items.map(toHit),
     complete: payload.degraded !== true,
   };
 }
@@ -304,6 +343,7 @@ function toVault(value: unknown): Vault {
     parentId: text(vault?.parentVaultId) || null,
     canRead: vault?.canRead !== false,
     canWrite: vault?.canWrite !== false,
+    notes: typeof vault?.knowledgeCount === "number" ? vault.knowledgeCount : 0,
   };
 }
 

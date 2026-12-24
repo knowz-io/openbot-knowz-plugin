@@ -11,22 +11,31 @@ import {
   loadConfig,
   newAgent,
   newAgentKey,
+  profilesOf,
   protectVault,
   removeAdapterFiles,
   saveConfig,
+  shortenLog,
   VaultName,
 } from "./config.ts";
-import { expectPerson, keychainWaits } from "./credentials.ts";
+import { apiUrlOf, expectPerson, forgetSignIn, keychainWaits, profiles } from "./credentials.ts";
 import { adapterState, runDoctor } from "./doctor.ts";
 import { MemoryError, toMemoryError } from "./errors.ts";
-import { addressOf, addVault, agentNamed, apiFor, connect, disconnect, privateVault, renewAccount, vaultNamed } from "./manage.ts";
+import { addressOf, addVault, agentNamed, apiFor, checkVaults, connect, disconnect, firstAccess, readOldMemories, renewAccount, vaultNamed } from "./manage.ts";
 import { MemoryService } from "./memory.ts";
+import { addNewVaults } from "./new-vaults.ts";
+import { openBotInstalled } from "./openbot-app.ts";
+import { OpenBotWork } from "./openbot-work.ts";
 import { createAdapterServer, listen } from "./server.ts";
 import { installService, uninstallService } from "./service.ts";
-import { checkVaults, newSettingsLink, profilesOf } from "./settings.ts";
+import { openInBrowser } from "./sign-in.ts";
+import { newSettingsLink } from "./settings.ts";
 import { installSkills, removeSkills, setupGuide } from "./skills.ts";
-import { continueInstalled, start } from "./start.ts";
+import { continueInstalled, Questions, start } from "./start.ts";
+import { type OldNote, Sync } from "./sync.ts";
 import { VERSION } from "./tools.ts";
+
+const REVOKE = "Its key still works until you revoke it in the settings of your Knowz account, where it is called \"Knowz memory for OpenBot\".";
 
 const USAGE = `knowz-openbot ${VERSION}: Knowz as the memory of OpenBot agents
 
@@ -41,19 +50,24 @@ const USAGE = `knowz-openbot ${VERSION}: Knowz as the memory of OpenBot agents
   accounts                               Show the Knowz accounts on this computer
   account add [--api-url <address>]      Sign in to one more account, in the browser
   account renew [<account>]              Sign in again when a sign-in ended, and keep its vaults
+  account remove <account>               Remove a sign-in that this program made
   vaults [--account <account>]           Show the Knowz vaults that an agent could use
 
   vault add <name> --account <account> (--vault <id> | --create <title>) [--save <rule>] [--search <rule>] [--children] [--protect]
   vault set <name> [--save <rule>] [--search <rule>] [--children | --no-children] [--protect | --no-protect] [--rename <name>]
                                          A protected vault can be read by agents, and never changed
   vault remove <name>                    The vault and its memories stay in Knowz
-  agent set <agent> [--main <vault>] [--also <vault>] [--read <vault>] [--drop <vault>]
+  agent set <agent>... | --all [--like <agent>] [--main <vault>] [--also <vault>] [--read <vault>] [--drop <vault>]
+                                         --also can write, --read cannot, --like copies the access of another agent
+    --new-vaults read | write | none [--account <account>]   Vaults that somebody makes later at the top of the account
   agent add <name> [--main <vault>]      Add an agent by hand, and make its key
   agent key <name>                       Make a new key; the old key stops working
   agent remove <name>
-  new-agents <vault> | private           The main vault of agents that you make later
+  new-agents [<vault> | private]         The main vault of agents that you make later. It takes the options of agent set too
 
   connect | disconnect                   Switch all OpenBot agents to Knowz, or back (macOS, restarts OpenBot)
+  sync [--yes] [--similar] [--json]      Bring what OpenBot remembered before into Knowz, without duplicates (macOS, restarts OpenBot)
+                                         It shows the list first. --similar also copies what is nearly the same as a note
   doctor [--read-only]                   Check everything, with one test memory
   service install | uninstall            Keep the adapter running (macOS)
   serve                                  Run the adapter in this terminal
@@ -68,6 +82,8 @@ const print = (line: string): void => {
   process.stdout.write(`${line}\n`);
 };
 
+/** How long a new vault in Knowz waits until the agents that may use later vaults have it. */
+const NEW_VAULTS_MS = 5 * 60_000;
 const GROUPS = ["account", "vault", "agent", "service", "skill"];
 
 async function main(argv: string[]): Promise<void> {
@@ -94,7 +110,11 @@ async function main(argv: string[]): Promise<void> {
       also: { type: "string", multiple: true, default: [] },
       read: { type: "string", multiple: true, default: [] },
       drop: { type: "string", multiple: true, default: [] },
+      all: { type: "boolean", default: false },
+      like: { type: "string" },
+      "new-vaults": { type: "string" },
       "read-only": { type: "boolean", default: false },
+      similar: { type: "boolean", default: false },
       "print-key": { type: "boolean", default: false },
       json: { type: "boolean", default: false },
       help: { type: "boolean", short: "h", default: false },
@@ -108,8 +128,13 @@ async function main(argv: string[]): Promise<void> {
   const grouped = GROUPS.includes(command);
   const name = grouped ? rest[1] : rest[0];
 
+  const route = grouped ? `${command} ${rest[0]}` : command;
+  // A word too many is a mistake, and a success message would hide it.
+  const words = route === "agent set" ? rest.length : command === "agent" || command === "vault" || route === "account renew" || route === "account remove" ? 2 : grouped || command === "new-agents" ? 1 : 0;
+  if (rest.length > words) throw usage(`"${rest[words]}" does not belong there. A name with a space needs quotes. See: knowz-openbot --help`);
+
   if (command !== "serve") expectPerson((line) => process.stderr.write(`${line}\n`));
-  switch (grouped ? `${command} ${rest[0]}` : command) {
+  switch (route) {
     case "start": {
       const code = continueInstalled(argv.includes("start") ? argv : ["start", ...argv], print);
       if (code !== null) process.exitCode = code;
@@ -120,8 +145,7 @@ async function main(argv: string[]): Promise<void> {
       const config = loadConfig();
       await adapterState(config);
       const link = newSettingsLink(config.port);
-      if (process.platform !== "darwin") return print(`Open this link in the next two minutes. It works once:\n${link}`);
-      execFileSync("open", [link]);
+      if (!openInBrowser(link)) return print(`Open this link in the next two minutes. It works once:\n${link}`);
       return print("The settings are open in your browser. The link works once. Run this again to open them again.");
     }
     case "show":
@@ -138,13 +162,22 @@ async function main(argv: string[]): Promise<void> {
       return;
     }
     case "account add": {
-      const profile = await addAccount(values["api-url"]);
-      const { workspace, email } = await apiFor(profile).account();
-      return print(`Added the account "${profile}": ${workspace}, ${email}. Use it with --account ${profile}, or on the settings page.`);
+      const profile = await addAccount(print, values["api-url"] ?? (configExists() ? apiUrlOf(loadConfig().profile) : undefined));
+      const [{ label }, vaults] = await Promise.all([openAccount(profile), apiFor(profile).listVaults()]);
+      print(`Added the account "${profile}": ${label}. It can open ${vaults.length === 1 ? "one vault" : `${vaults.length} vaults`}. Use it with --account ${profile}, or on the settings page.`);
+      if (vaults.length === 0) print("If the account has vaults, the sign-in was limited to none of them. Then run account add again, and choose the vaults on the Knowz page.");
+      return;
     }
     case "account renew": {
-      const profile = await renewAccount(rest[1], values["api-url"]);
+      const profile = await renewAccount(rest[1], (old) => addAccount(print, values["api-url"] ?? apiUrlOf(old)));
       return print(`Signed in again. The vaults use the account "${profile}" now, and no restart is needed.`);
+    }
+    case "account remove": {
+      const wanted = required(rest[1], "account remove <account>");
+      const used = configExists() ? profilesOf(loadConfig()) : [];
+      if (used.includes(wanted)) throw usage(`The settings use the account "${wanted}". Remove its vaults first, or run: knowz-openbot account renew ${wanted}`);
+      forgetSignIn(wanted);
+      return print(`Removed the sign-in "${wanted}" from this computer. ${REVOKE}`);
     }
     case "vaults": {
       const known = await listAccounts(configExists() ? profilesOf(loadConfig()) : []);
@@ -187,33 +220,33 @@ async function main(argv: string[]): Promise<void> {
       const vault = vaultNamed(config, required(name, "vault remove <name>"));
       const users = config.agents.filter((agent) => agent.main === vault.name).map((agent) => agent.name);
       if (users.length > 0) throw usage(`"${vault.name}" is the main vault of: ${users.join(", ")}. First give them another one with: knowz-openbot agent set <agent> --main <vault>`);
-      if (config.newAgents === vault.name) throw usage(`New agents get "${vault.name}". First run: knowz-openbot new-agents <vault> | private`);
+      if (config.newAgents.main === vault.name) throw usage(`New agents get "${vault.name}". First run: knowz-openbot new-agents <vault> | private`);
       config.vaults = config.vaults.filter((entry) => entry !== vault);
-      for (const agent of config.agents) agent.also = agent.also.filter((entry) => entry.vault !== vault.name);
+      for (const access of [...config.agents, config.newAgents]) access.also = access.also.filter((entry) => entry.vault !== vault.name);
       saveConfig(config);
       return print(`Removed "${vault.name}" from the list. The Knowz vault ${vault.vaultId} and its memories stay.`);
     }
     case "agent set": {
       const before = loadConfig();
       const config = structuredClone(before);
-      const agent = agentNamed(config, required(name, "agent set <agent>"));
-      const [also, read, drop] = [values.also, values.read, values.drop].map((names) => names.map((entry) => vaultNamed(config, entry).name));
-      const main = values.main === undefined ? agent.main : vaultNamed(config, values.main).name;
-      if (drop!.includes(main)) throw usage(`"${main}" is the main vault of "${agent.name}". Choose another one with --main.`);
-      const named = [...also!.map((vault) => ({ vault, write: true })), ...read!.map((vault) => ({ vault, write: false }))];
-      const changed = new Set([main, ...named.map((entry) => entry.vault), ...drop!]);
-      agent.also = [...agent.also.filter((entry) => !changed.has(entry.vault)), ...named.filter((entry) => entry.vault !== main)];
-      agent.main = main;
+      if (!values.all) required(name, "agent set <agent>... | --all");
+      const agents = values.all ? config.agents : [...new Set(rest.slice(1).map((entry) => agentNamed(config, entry)))];
+      const wanted = await accessOf(config, values);
+      for (const agent of agents) {
+        const main = wanted.main ?? agent.main;
+        if (wanted.drop.includes(main)) throw usage(`"${main}" is the main vault of "${agent.name}". Choose another one with --main.`);
+        Object.assign(agent, changedAccess(agent, wanted, main));
+      }
       await checkVaults(before, config, apiFor);
       saveConfig(config);
-      return showAgent(agent);
+      return agents.forEach(showAgent);
     }
     case "agent add": {
       const config = loadConfig();
       const wanted = checkedName(AgentName, name, "agent add <name>");
       if (config.agents.some((agent) => agent.name === wanted)) throw usage(`The agent name "${wanted}" is in use.`);
-      const main = values.main ?? config.newAgents ?? (await privateVault(config, wanted, print));
-      const { agent, key } = newAgent(wanted, vaultNamed(config, main).name);
+      const main = values.main && vaultNamed(config, values.main).name;
+      const { agent, key } = main ? newAgent(wanted, main) : await firstAccess(config, wanted, null, print);
       config.agents.push(agent);
       saveConfig(config);
       showAgent(agent);
@@ -236,17 +269,22 @@ async function main(argv: string[]): Promise<void> {
       return print(`Removed "${agent.name}". Its key stops working. Its memories stay in Knowz. In OpenBot, set its Memory to OpenBot.`);
     }
     case "new-agents": {
-      const config = loadConfig();
-      const wanted = required(name, "new-agents <vault> | private");
-      config.newAgents = wanted === "private" ? null : vaultNamed(config, wanted).name;
+      const before = loadConfig();
+      const config = structuredClone(before);
+      if (name && name !== "private") values.main = name;
+      const wanted = await accessOf(config, values);
+      config.newAgents = changedAccess(config.newAgents, wanted, name === "private" ? null : (wanted.main ?? config.newAgents.main));
+      await checkVaults(before, config, apiFor);
       saveConfig(config);
-      return print(config.newAgents === null ? "Each new agent gets its own new vault." : `New agents get "${config.newAgents}" as their main vault.`);
+      return showAgent({ ...config.newAgents, name: "New agents", main: config.newAgents.main ?? "a new vault for each" });
     }
     case "connect":
       if (!(await connect(print))) process.exitCode = 1;
       return;
     case "disconnect":
       return disconnect(print);
+    case "sync":
+      return syncMemories(values);
     case "service install":
       loadConfig();
       installService();
@@ -269,15 +307,63 @@ async function main(argv: string[]): Promise<void> {
     case "uninstall": {
       uninstallService();
       removeSkills();
-      const vaults = configExists() ? loadConfig().vaults : [];
+      const { vaults, agents } = configExists() ? loadConfig() : { vaults: [], agents: [] };
+      const own = profiles().filter((profile) => profile.own);
+      for (const profile of own) forgetSignIn(profile.name);
       removeAdapterFiles();
-      print("Removed the service, the skills, the settings and all agent keys. The Knowz sign-ins in the keychain were not changed.");
+      print("Removed the service, the skills, the settings and all agent keys. The sign-ins of your other Knowz programs were not changed.");
+      if (own.length > 0) print(`Removed the Knowz sign-ins of this program: ${own.map((profile) => profile.name).join(", ")}. ${REVOKE}`);
+      const connected = agents.filter((agent) => agent.openbotId !== null).map((agent) => agent.name);
+      if (connected.length > 0) print(`OpenBot still sends the memory of these agents here: ${connected.join(", ")}. In OpenBot, choose another memory in the settings of each one.`);
       for (const { name: vault, vaultId } of vaults) print(`The memories of "${vault}" stay in the Knowz vault ${vaultId}.`);
       return;
     }
     default:
       throw usage("Unknown command. Run: knowz-openbot --help");
   }
+}
+
+interface WantedAccess {
+  main: string | undefined;
+  /** The access of another agent, to begin with. */
+  like: Access | undefined;
+  also: Access["also"];
+  drop: string[];
+  later: { profile: string; level: string } | undefined;
+}
+type Access = Pick<AdapterConfig["agents"][number], "also" | "later">;
+interface AccessOptions {
+  account?: string | undefined;
+  main?: string | undefined;
+  like?: string | undefined;
+  also: string[];
+  read: string[];
+  drop: string[];
+  "new-vaults"?: string | undefined;
+}
+
+async function accessOf(config: AdapterConfig, values: AccessOptions): Promise<WantedAccess> {
+  const named = (names: string[]) => names.map((name) => vaultNamed(config, name).name);
+  const like = values.like === undefined ? undefined : agentNamed(config, values.like);
+  const level = values["new-vaults"];
+  if (level !== undefined && !["read", "write", "none"].includes(level)) throw usage("--new-vaults needs one of: read, write, none.");
+  return {
+    main: values.main === undefined ? like?.main : named([values.main])[0],
+    like: like && structuredClone({ also: like.also, later: like.later }),
+    also: [...named(values.also).map((vault) => ({ vault, write: true })), ...named(values.read).map((vault) => ({ vault, write: false }))],
+    drop: named(values.drop),
+    later: level === undefined ? undefined : { level, profile: values.account ? accountNamed(await listAccounts(profilesOf(config)), values.account) : config.profile },
+  };
+}
+
+function changedAccess<Main extends string | null>(old: Access, { like, also, drop, later }: WantedAccess, main: Main): Access & { main: Main } {
+  const from = structuredClone(like ?? old);
+  const changed = new Set([main, ...also.map((entry) => entry.vault), ...drop]);
+  return {
+    main,
+    also: [...from.also.filter((entry) => !changed.has(entry.vault)), ...also.filter((entry) => entry.vault !== main)],
+    later: later ? [...from.later.filter((entry) => entry.profile !== later.profile), ...(later.level === "none" ? [] : [{ profile: later.profile, write: later.level === "write" }])] : from.later,
+  };
 }
 
 function printRest({ broken, others }: Accounts): void {
@@ -288,8 +374,8 @@ function printRest({ broken, others }: Accounts): void {
 function show(config: AdapterConfig, json: boolean): void {
   if (json) {
     const { vaults, newAgents } = config;
-    const agents = config.agents.map(({ name, main, also }) => ({ name, main, also }));
-    return print(JSON.stringify({ new_vaults_in_account: config.profile, vaults: vaults.map(({ profile, ...vault }) => ({ ...vault, account: profile })), agents, new_agents: newAgents ?? "private" }, null, 2));
+    const agents = config.agents.map(({ name, main, also, later }) => ({ name, main, also, later }));
+    return print(JSON.stringify({ new_vaults_in_account: config.profile, vaults: vaults.map(({ profile, ...vault }) => ({ ...vault, account: profile })), agents, new_agents: { ...newAgents, main: newAgents.main ?? "private" } }, null, 2));
   }
   print("Vaults");
   for (const { name, profile, vaultId, children, protected: closed, save, search } of config.vaults) {
@@ -299,36 +385,85 @@ function show(config: AdapterConfig, json: boolean): void {
   }
   print("Agents");
   for (const agent of config.agents) showAgent(agent);
-  print(`New agents: ${config.newAgents ?? "a new vault for each"}`);
+  showAgent({ ...config.newAgents, name: "New agents", main: config.newAgents.main ?? "a new vault for each" });
 }
 
-function showAgent({ name, main, also }: AdapterConfig["agents"][number]): void {
+function showAgent({ name, main, also, later }: Omit<AdapterConfig["agents"][number], "id" | "keyHash" | "openbotId">): void {
   const others = also.map(({ vault, write }) => `${vault}${write ? "" : " (read only)"}`);
+  others.push(...later.map(({ profile, write }) => `vaults made later in ${profile}${write ? "" : " (read only)"}`));
   print(`  ${name}: saves to ${main}${others.length > 0 ? `, also uses ${others.join(", ")}` : ""}`);
+}
+
+/** Shows the list, and copies only after a yes. Without a person at the terminal, the yes is the option --yes. */
+async function syncMemories({ yes, similar, json }: { yes: boolean; similar: boolean; json: boolean }): Promise<void> {
+  const questions = process.stdin.isTTY && process.stdout.isTTY && !yes && !json ? new Questions() : null;
+  const say = (line: string) => void process.stderr.write(`${line}\n`);
+  try {
+    if (questions && !(await questions.yes("OpenBot closes and opens again, because only its own window can read its memories. Continue?"))) return;
+    const old = await readOldMemories();
+    const sync = new Sync(new MemoryService(apiFor));
+    const every = (doing: string, total: number) => (done: number) => void (done > 0 && done % 10 === 0 && say(`${doing} ${done} of ${total}`));
+    if (old.length > 0) say(`OpenBot is open again. Looking in Knowz for ${old.length} memories.`);
+    const notes = await sync.preview(loadConfig(), old, every("Looked for", old.length));
+    if (!json) printNotes(notes, similar);
+    const wanted = notes.filter((note) => note.state === "new" || (similar && note.state === "similar"));
+    const go = wanted.length > 0 && (yes || Boolean(questions && (await questions.yes(`\nCopy ${wanted.length} into Knowz? They also stay in OpenBot.`))));
+    const result = go ? await sync.copy(loadConfig(), wanted, every("Copied", wanted.length)) : null;
+    if (json) return print(JSON.stringify({ memories: notes, result }, null, 2));
+    if (!result) return print(wanted.length === 0 ? "Nothing to copy." : `Nothing was copied.${questions ? "" : " To copy them, run this again with --yes."}`);
+    print(`Copied ${result.copied}.${result.there > 0 ? ` ${result.there} were in Knowz in the meantime.` : ""}`);
+    for (const { agent, text, reason } of result.failed) print(`NOT COPIED: ${agent}: "${oneLine(text)}". ${reason}`);
+    if (result.failed.length === 0) return;
+    print("Run this again to copy the rest.");
+    process.exitCode = 1;
+  } finally {
+    questions?.close();
+  }
+}
+
+function printNotes(notes: OldNote[], similar: boolean): void {
+  const fresh = notes.filter((note) => note.state === "new");
+  const alike = notes.filter((note) => note.state === "similar");
+  print(`${notes.length} memories in OpenBot: ${fresh.length} new, ${notes.length - fresh.length - alike.length} already in Knowz, ${alike.length} nearly the same as a note.`);
+  for (const vault of new Set(fresh.map((note) => note.vault))) {
+    print(`\nNew, for "${vault}"`);
+    for (const { agent, text } of fresh.filter((note) => note.vault === vault)) print(`  ${agent}: ${oneLine(text)}`);
+  }
+  if (alike.length === 0) return;
+  print(`\nNearly the same as a note${similar ? "" : ". These are left out. To copy them too, use --similar"}`);
+  for (const { agent, text, like } of alike) print(`  ${agent}: ${oneLine(text)}\n    is like: ${oneLine(like ?? "")}`);
 }
 
 function renameVault(config: AdapterConfig, from: string, to: string): void {
   const renamed = (name: string) => (name === from ? to : name);
   for (const vault of config.vaults) vault.name = renamed(vault.name);
-  for (const agent of config.agents) {
-    agent.main = renamed(agent.main);
-    for (const entry of agent.also) entry.vault = renamed(entry.vault);
-  }
-  config.newAgents &&= renamed(config.newAgents);
+  for (const agent of config.agents) agent.main = renamed(agent.main);
+  if (config.newAgents.main !== null) config.newAgents.main = renamed(config.newAgents.main);
+  for (const { also } of [...config.agents, config.newAgents]) for (const entry of also) entry.vault = renamed(entry.vault);
 }
 
 async function serve(): Promise<void> {
   const readConfig = configReader();
   const config = readConfig();
+  shortenLog();
   const memory = new MemoryService(apiFor);
   const log = (line: string) => print(`${new Date().toISOString()} ${line}`);
-  const server = createAdapterServer({ readConfig, memory, log });
+  const mac = process.platform === "darwin" ? { openLink: (link: string) => void openInBrowser(link) } : {};
+  const work = openBotInstalled() ? { work: new OpenBotWork({ connect, readOldMemories }, memory) } : {};
+  const server = createAdapterServer({ readConfig, memory, log, ...mac, ...work });
   const port = await listen(server, config.port).catch((error: NodeJS.ErrnoException) => {
     if (error.code !== "EADDRINUSE") throw error;
     throw new MemoryError("config", `Port ${config.port} is in use. Stop the other program, or run start with --port.`);
   });
   log(`knowz-openbot ${VERSION} listens on http://127.0.0.1:${port}/mcp`);
+  const look = () => addNewVaults(memory).then(
+    (added) => added.length > 0 && log(`new vaults: ${added.join(", ")}`),
+    (error: unknown) => log(`new vaults failed:${toMemoryError(error).kind}`),
+  );
+  void look();
+  const looking = setInterval(() => (shortenLog(), look()), NEW_VAULTS_MS);
   const stop = () => {
+    clearInterval(looking);
     server.close();
     server.closeIdleConnections();
     setTimeout(() => server.closeAllConnections(), 5_000).unref();

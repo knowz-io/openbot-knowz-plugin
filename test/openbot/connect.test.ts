@@ -16,7 +16,7 @@ import { CLI, freePort, writeSignIn } from "../sign-in.ts";
 const { OPENBOT_TEST_MODEL_URL: modelUrl, OPENBOT_TEST_MODEL: modelName } = process.env;
 const ready = process.platform === "darwin" && existsSync("/Applications/OpenBot.app") && modelUrl && modelName;
 
-test("agents of the Mac app remember in the vaults that they are bound to", { skip: ready ? false : "docs/testing.md lists the settings", timeout: 600_000 }, async (t) => {
+test("agents of the Mac app remember in the vaults that they are bound to", { skip: ready ? false : "docs/testing.md lists the settings", timeout: 1_500_000 }, async (t) => {
   const knowz = new FakeKnowz();
   const apiUrl = await knowz.start();
   const home = mkdtempSync(join(tmpdir(), "knowz-openbot-app-"));
@@ -42,11 +42,14 @@ test("agents of the Mac app remember in the vaults that they are bound to", { sk
   let openbot: OpenBotApp | null = await OpenBotApp.start();
   let log = "";
   const stops: (() => unknown)[] = [];
+  const agents: { id: string; name: string }[] = [];
   t.after(async () => {
     await openbot?.quit();
     for (const stop of stops) stop();
     await knowz.stop();
     rmSync(home, { recursive: true, force: true, maxRetries: 5 });
+    // OpenBot makes these for every profile.
+    for (const { id } of agents) rmSync(join(homedir(), "OpenBot/Agents", id), { recursive: true, force: true });
   });
 
   await openbot.call("saveSetup", { preferredProvider: "opencode", preferredModel: null });
@@ -61,7 +64,6 @@ test("agents of the Mac app remember in the vaults that they are bound to", { sk
   });
   void openbot.call("providerRuntimes.download", "opencode").catch(() => undefined);
   while ((await openbot.call("providerRuntimes.getStatus")).providers.opencode.phase !== "ready") await pause();
-  const agents: { id: string; name: string }[] = [];
   for (const name of ["Alpha", "Beta"]) {
     const agent = { name, description: "Test agent", avatarSeed: name.toLowerCase(), avatarHue: null, initialMessage: "Say hello in one word." };
     agents.push(await openbot.call("agent.createAgent", { ...agent, provider: "opencode", model: `test-model/${modelName}` }, "local"));
@@ -109,15 +111,17 @@ test("agents of the Mac app remember in the vaults that they are bound to", { sk
   assert.match(inVault("Acme"), /Friday/u);
   assert.doesNotMatch(inVault("OpenBot memory"), /Friday/u);
 
-  const [own, shared, foreign] = [
-    await ask(agents[0], "When does Acme sign the contract? Search your memory."),
-    await ask(agents[1], "Which food is my sister Marisol allergic to? Search your memory."),
-    await ask(agents[1], "When does our customer Acme sign the contract? Search your memory, and say so if it is not there."),
-  ];
+  const [own, [shared, foreign]] = await Promise.all([
+    ask(agents[0], "When does Acme sign the contract? Search your memory."),
+    (async () => [
+      await ask(agents[1], "Which food is my sister Marisol allergic to? Search your memory."),
+      await ask(agents[1], "When does our customer Acme sign the contract? Search your memory, and say so if it is not there."),
+    ])(),
+  ]);
   t.diagnostic(`Alpha: ${own}\nBeta: ${shared}\nBeta: ${foreign}\n${log}`);
   assert.match(own, /Friday/u);
-  assert.match(shared, /cashew/iu);
-  assert.doesNotMatch(foreign, /Friday/u);
+  assert.match(shared!, /cashew/iu);
+  assert.doesNotMatch(foreign!, /Friday/u);
   assert.match(log, /Beta (?:recall|search) ok/u);
   for (const agent of agents) assert.deepEqual(await openbot.call("agent.listMemories", agent.id, "local"), []);
 

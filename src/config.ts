@@ -1,5 +1,5 @@
 import { createHash, randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
-import { existsSync, readdirSync, readFileSync, rmdirSync, rmSync, statSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, rmdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { z } from "zod";
 import { MemoryError } from "./errors.ts";
@@ -7,16 +7,19 @@ import { adapterDirectory, ownAccountsDirectory, writePrivateFile } from "./file
 
 export const DEFAULT_PORT = 8791;
 export const MAX_RULE_CHARS = 300;
+const MAX_LOG_BYTES = 4_000_000;
 
 /** The short name of a vault, which agents and people use. */
 export const VaultName = z
   .string()
   .regex(/^[a-z0-9][a-z0-9-]{0,47}$/u, "Use lowercase letters, digits and hyphens for a vault name, at most 48 characters.");
-export const AgentName = z.string().trim().min(1).max(120);
+const oneLine = (text: string) => text.replace(/\s+/gu, " ").trim();
+/** Goes into the log and into lists, so it is one line too. */
+export const AgentName = z.string().transform(oneLine).pipe(z.string().min(1).max(120));
 /** A rule goes to the model on one line of a list, so it cannot look like a new section. */
 export const Rule = z
   .string()
-  .transform((text) => text.replace(/\s+/gu, " ").trim())
+  .transform(oneLine)
   .pipe(z.string().max(MAX_RULE_CHARS, `A rule has at most ${MAX_RULE_CHARS} characters.`));
 
 const Profile = z.string().min(1).max(64);
@@ -42,9 +45,14 @@ export const ConfigParts = {
   ),
   /** Vaults that an agent uses besides its main vault. */
   also: z.array(z.strictObject({ vault: VaultName, write: z.boolean() })).default([]),
-  /** The main vault of an agent that `connect` sees for the first time. Null makes a new vault for each. */
-  newAgents: VaultName.nullable().default(null),
+  /** What an agent may do in vaults that somebody makes later in an account. Nothing for an account that is not here. */
+  later: z.array(z.strictObject({ profile: Profile, write: z.boolean() })).default([]),
 };
+
+/** What an agent gets that `connect` sees for the first time. Without a main vault, each one gets a new vault. */
+const NewAgents = z.strictObject({ main: VaultName.nullable().default(null), also: ConfigParts.also, later: ConfigParts.later });
+/** Before version 0.6, this was only the name of the main vault. */
+export const AnyNewAgents = z.preprocess((value) => (typeof value === "string" || value === null ? { main: value } : value), NewAgents);
 
 const Config = z.strictObject({
   version: z.literal(2),
@@ -63,9 +71,10 @@ const Config = z.strictObject({
       /** Where a save goes when the agent names no vault. */
       main: VaultName,
       also: ConfigParts.also,
+      later: ConfigParts.later,
     }),
   ),
-  newAgents: ConfigParts.newAgents,
+  newAgents: AnyNewAgents.default({ main: null, also: [], later: [] }),
 });
 
 export type AdapterConfig = z.infer<typeof Config>;
@@ -75,17 +84,37 @@ export type VaultConfig = AdapterConfig["vaults"][number];
 /** The bank that OpenBot chose for each key of `agent add`, by key hash. Only the server writes this file. */
 const Pins = z.record(z.string(), z.string());
 
+/** The Knowz vaults that were there when the user chose access to later ones, by account. */
+const Seen = z.record(z.string(), z.array(z.string()));
+
+/** The IDs of the OpenBot memories that were copied to Knowz, so one that was forgotten there does not come back. */
+const Copied = z.array(z.string());
+
 const configPath = () => join(adapterDirectory(), "config.json");
 const pinsPath = () => join(adapterDirectory(), "banks.json");
+const copiedPath = () => join(adapterDirectory(), "copied.json");
+const seenPath = () => join(adapterDirectory(), "vaults-seen.json");
 
 export const logPath = () => join(adapterDirectory(), "adapter.log");
 export const ticketPath = () => join(adapterDirectory(), "settings-ticket.json");
 
 /** Removes only the files of the adapter, because the user can choose a folder that has other files. */
 export function removeAdapterFiles(): void {
-  for (const path of [configPath(), pinsPath(), logPath(), ticketPath()]) rmSync(path, { force: true });
+  for (const path of [configPath(), pinsPath(), copiedPath(), seenPath(), logPath(), ticketPath()]) rmSync(path, { force: true });
   rmSync(ownAccountsDirectory(), { recursive: true, force: true });
   if (existsSync(adapterDirectory()) && readdirSync(adapterDirectory()).length === 0) rmdirSync(adapterDirectory());
+}
+
+/** Keeps the end of a long log. The login service appends to the file, so this may cut it while it is open. */
+export function shortenLog(): void {
+  if (!existsSync(logPath()) || statSync(logPath()).size <= MAX_LOG_BYTES) return;
+  const text = readFileSync(logPath(), "utf8");
+  writeFileSync(logPath(), text.slice(text.indexOf("\n", text.length / 2) + 1));
+}
+
+/** All sign-ins that the settings use. */
+export function profilesOf(config: AdapterConfig): string[] {
+  return [...new Set([config.profile, ...config.vaults.map((vault) => vault.profile)])];
 }
 
 export function configExists(): boolean {
@@ -93,7 +122,7 @@ export function configExists(): boolean {
 }
 
 export function newConfig(profile: string, port = DEFAULT_PORT): AdapterConfig {
-  return { version: 2, profile, port, allowedHosts: [], vaults: [], agents: [], newAgents: null };
+  return { version: 2, profile, port, allowedHosts: [], vaults: [], agents: [], newAgents: { main: null, also: [], later: [] } };
 }
 
 export function loadConfig(): AdapterConfig {
@@ -150,18 +179,18 @@ function mistakeIn(config: AdapterConfig): string | null {
   if (id) return `The Knowz vault ${id} is in the list twice.`;
   const agent = twice(config.agents.map((entry) => entry.name));
   if (agent) return `The agent name "${agent}" is used twice.`;
-  if (config.newAgents !== null && !vaults.has(config.newAgents)) return `New agents use the vault "${config.newAgents}", which is not in the list.`;
   const closed = new Set(config.vaults.filter((entry) => entry.protected).map((entry) => entry.name));
-  if (config.newAgents !== null && closed.has(config.newAgents)) return `New agents save to "${config.newAgents}", so it cannot be protected. First choose another vault for them.`;
-  for (const { name, main, also } of config.agents) {
-    const used = [main, ...also.map((entry) => entry.vault)];
+  const everyone = [...config.agents.map(({ name, ...access }) => ({ who: `the agent "${name}"`, ...access })), { who: "new agents", ...config.newAgents }];
+  for (const { who, main, also, later } of everyone) {
+    const used = [...(main === null ? [] : [main]), ...also.map((entry) => entry.vault)];
     const missing = used.find((entry) => !vaults.has(entry));
-    if (missing) return `The agent "${name}" uses the vault "${missing}", which is not in the list.`;
+    if (missing) return `The vault "${missing}" of ${who} is not in the list.`;
     const double = twice(used);
-    if (double) return `The agent "${name}" has the vault "${double}" twice.`;
-    if (closed.has(main)) return `The agent "${name}" saves to "${main}", so it cannot be protected. First give the agent another main vault.`;
+    if (double) return `The vault "${double}" is there twice for ${who}.`;
+    if (main !== null && closed.has(main)) return `"${main}" is the main vault of ${who}, so it cannot be protected. First choose another main vault.`;
     const open = also.find((entry) => entry.write && closed.has(entry.vault));
-    if (open) return `"${open.vault}" is protected, so the agent "${name}" can only read it.`;
+    if (open) return `"${open.vault}" is protected, so it is read only for ${who}.`;
+    if (twice(later.map((entry) => entry.profile))) return `The access to later vaults is there twice for ${who}.`;
   }
   return null;
 }
@@ -170,11 +199,11 @@ function mistakeIn(config: AdapterConfig): string | null {
 export function protectVault(config: AdapterConfig, vault: VaultConfig): string[] {
   vault.protected = true;
   const changed: string[] = [];
-  for (const agent of config.agents) {
-    const entry = agent.also.find((candidate) => candidate.vault === vault.name && candidate.write);
+  for (const { also, name } of [...config.agents, { ...config.newAgents, name: "new agents" }]) {
+    const entry = also.find((candidate) => candidate.vault === vault.name && candidate.write);
     if (!entry) continue;
     entry.write = false;
-    changed.push(agent.name);
+    changed.push(name);
   }
   return changed;
 }
@@ -186,7 +215,7 @@ export function newAgentKey(): { key: string; keyHash: string } {
 
 export function newAgent(name: string, main: string, openbotId: string | null = null): { agent: AgentConfig; key: string } {
   const { key, keyHash } = newAgentKey();
-  return { agent: { id: randomUUID(), name, openbotId, keyHash, main, also: [] }, key };
+  return { agent: { id: randomUUID(), name, openbotId, keyHash, main, also: [], later: [] }, key };
 }
 
 export function hashKey(key: string): string {
@@ -220,12 +249,22 @@ export function freeVaultName(config: AdapterConfig, text: string): string {
   return freeName(slugOf(text, 40) || "vault", config.vaults.map((vault) => vault.name));
 }
 
-export function readPins(): Record<string, string> {
-  if (!existsSync(pinsPath())) return {};
+export const readPins = (): Record<string, string> => readList(pinsPath(), Pins, {});
+export const readCopied = (): Set<string> => new Set(readList(copiedPath(), Copied, []));
+
+export const readSeen = (): Record<string, string[]> => readList(seenPath(), Seen, {});
+export const writeSeen = (seen: Record<string, string[]>): void => writePrivateFile(seenPath(), `${JSON.stringify(seen)}\n`);
+
+export function addCopied(id: string): void {
+  writePrivateFile(copiedPath(), `${JSON.stringify([...readCopied().add(id)])}\n`);
+}
+
+function readList<T>(path: string, schema: z.ZodType<T>, empty: T): T {
+  if (!existsSync(path)) return empty;
   try {
-    return Pins.parse(JSON.parse(readFileSync(pinsPath(), "utf8")));
+    return schema.parse(JSON.parse(readFileSync(path, "utf8")));
   } catch (error) {
-    throw new MemoryError("config", `${pinsPath()} is damaged. Delete it, then try again.`, { cause: error });
+    throw new MemoryError("config", `${path} is damaged. Delete it, then try again.`, { cause: error });
   }
 }
 

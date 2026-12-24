@@ -2,11 +2,13 @@ import { createServer, type IncomingMessage, type Server, type ServerResponse } 
 import type { AddressInfo } from "node:net";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
+import { Activity } from "./activity.ts";
 import { type AdapterConfig, agentForKey } from "./config.ts";
-import { toMemoryError } from "./errors.ts";
+import { MemoryError, toMemoryError } from "./errors.ts";
 import type { MemoryService } from "./memory.ts";
+import type { OpenBotWork } from "./openbot-work.ts";
 import { accessOf } from "./scopes.ts";
-import { SettingsPage } from "./settings.ts";
+import { newSettingsLink, SettingsPage } from "./settings.ts";
 import { addManagementTools, addMemoryTools, type AgentSession, SERVER_NAME, VERSION } from "./tools.ts";
 
 const MAX_BODY_BYTES = 256 * 1024;
@@ -16,7 +18,14 @@ export interface AdapterServerOptions {
   readConfig: () => AdapterConfig;
   memory: MemoryService;
   log: (line: string) => void;
+  /** Only where this program can restart the OpenBot app. */
+  work?: OpenBotWork;
+  /** Opens a link in the browser of the user. Only where this program can. */
+  openLink?: (link: string) => void;
 }
+
+/** An agent in a loop must not fill the screen with windows. */
+const SETTINGS_PAUSE_MS = 10_000;
 
 /**
  * Two MCP endpoints and a page on one loopback port:
@@ -25,9 +34,17 @@ export interface AdapterServerOptions {
  * `/settings` is the page where the user edits vaults, rules and agents.
  */
 export function createAdapterServer(options: AdapterServerOptions): Server {
-  const settings = new SettingsPage(options);
+  const activity = new Activity();
+  const settings = new SettingsPage({ ...options, activity, version: VERSION, work: options.work ?? null });
+  const { openLink } = options;
+  let opened = 0;
+  const showSettings = openLink && (() => {
+    if (Date.now() - opened < SETTINGS_PAUSE_MS) throw new MemoryError("invalid", "The settings were opened just now.");
+    opened = Date.now();
+    openLink(newSettingsLink((server.address() as AddressInfo).port));
+  });
   const server = createServer((request, response) => {
-    handle(options, settings, request, response).catch((error: unknown) => {
+    handle(options, { settings, activity, showSettings: showSettings ?? null }, request, response).catch((error: unknown) => {
       options.log(`request failed: ${toMemoryError(error).kind}`);
       if (!response.headersSent) sendError(response, 500, "The Knowz memory adapter had an internal error.");
       else response.destroy();
@@ -49,7 +66,7 @@ export function listen(server: Server, port: number): Promise<number> {
 
 async function handle(
   options: AdapterServerOptions,
-  settings: SettingsPage,
+  { settings, activity, showSettings }: { settings: SettingsPage } & Pick<AgentSession, "activity" | "showSettings">,
   request: IncomingMessage,
   response: ServerResponse,
 ): Promise<void> {
@@ -97,6 +114,8 @@ async function handle(
     memory: options.memory,
     pathBank: route[3] === undefined ? undefined : decodeBank(route[3]),
     log: options.log,
+    activity,
+    showSettings,
   };
   const mcp = new McpServer({ name: SERVER_NAME, title: "Knowz", version: VERSION, websiteUrl: "https://knowz.io" });
   if (route[1]) addManagementTools(mcp, session);

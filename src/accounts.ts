@@ -1,10 +1,7 @@
-import { spawn, spawnSync } from "node:child_process";
-import { mkdirSync } from "node:fs";
-import { freeName } from "./config.ts";
 import { isSignedIn, profiles, readSignIn } from "./credentials.ts";
 import { MemoryError, toMemoryError } from "./errors.ts";
-import { ownAccountsDirectory } from "./files.ts";
 import { type Account, KnowzApi } from "./knowz-api.ts";
+import { beginSignIn, openInBrowser } from "./sign-in.ts";
 
 /** A server that does not answer must not hold up the list of the others. */
 const TIMEOUT_MS = 6_000;
@@ -70,24 +67,10 @@ export function accountNamed({ accounts, others }: Accounts, wanted: string): st
   throw new MemoryError("signin", `${problem} ${list ? `This computer has: ${list}.` : ""} To add one, run: knowz-openbot account add`);
 }
 
-/**
- * Signs in with the Knowz command line, in the browser of the user. The sign-in goes to the keychain as usual.
- * Its profile goes to a folder of the adapter, because `knowz login` makes a new profile the active one,
- * and that would send the other work of the user to a different account.
- */
-export async function addAccount(apiUrl?: string): Promise<string> {
-  const profile = freeName("openbot", profiles().map(({ name }) => name));
-  mkdirSync(ownAccountsDirectory(), { recursive: true, mode: 0o700 });
-  const installed = spawnSync("knowz", ["--version"], { stdio: "ignore" }).status === 0;
-  const [program, first] = installed ? ["knowz", []] : ["npx", ["--yes", "@knowzai/cli"]];
-  const args = [...(first as string[]), "login", "--sso", "--profile", profile, ...(apiUrl ? ["--api-url", apiUrl] : [])];
-  const { KNOWZ_PROFILE: _profile, KNOWZ_API_URL: _url, ...env } = process.env;
-  const code = await new Promise<number | null>((resolve, reject) => {
-    const child = spawn(program as string, args, { stdio: "inherit", env: { ...env, KNOWZ_CONFIG_DIR: ownAccountsDirectory() } });
-    child.on("error", reject);
-    child.on("close", resolve);
-  });
-  if (code !== 0) throw new MemoryError("signin", "The Knowz sign-in did not finish. Nothing was changed.");
-  await readSignIn(profile);
-  return profile;
+/** Signs in to one more Knowz account in the browser. It does not change the account of other Knowz programs. */
+export async function addAccount(print: (line: string) => void, apiUrl?: string): Promise<string> {
+  const { page, code, done } = await beginSignIn(apiUrl);
+  print(`Approve the sign-in in your browser. The page says "Knowz CLI", because Knowz uses the same sign-in for both. The code is ${code}.`);
+  print(openInBrowser(page) ? `If no page opens: ${page}` : page);
+  return done;
 }

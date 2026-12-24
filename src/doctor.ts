@@ -1,14 +1,13 @@
 import { randomBytes } from "node:crypto";
 import { statSync } from "node:fs";
 import { join } from "node:path";
-import { type AdapterConfig, loadConfig } from "./config.ts";
+import { type AdapterConfig, loadConfig, profilesOf } from "./config.ts";
 import { readSignIn } from "./credentials.ts";
 import { MemoryError, toMemoryError } from "./errors.ts";
 import { adapterDirectory } from "./files.ts";
 import { KnowzApi } from "./knowz-api.ts";
 import { MemoryService } from "./memory.ts";
 import { type Access, accessOf } from "./scopes.ts";
-import { profilesOf } from "./settings.ts";
 import { SERVER_NAME, VERSION } from "./tools.ts";
 
 export interface DoctorOptions {

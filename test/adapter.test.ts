@@ -193,6 +193,32 @@ test("saves", async (t) => {
   });
 });
 
+test("a save that nobody can check is not confirmed, and a second try finds it", async (t) => {
+  const { knowz, vaults, retain } = await setUp(t);
+  const set = knowz.items.set.bind(knowz.items);
+  knowz.items.set = (id, item) => {
+    knowz.faults = [{ match: "GET /api/v1/knowledge/", times: 1, act: { status: 429, retryAfter: "60" } }];
+    return set(id, item);
+  };
+  const answer = await retain("The gate code is on the blue card.");
+  assert.equal(answer.isError, true);
+  assert.match(answer.text, /^The save is NOT confirmed\. Knowz accepted the memory/u);
+  assert.match((await retain("The gate code is on the blue card.")).text, /already saved/u);
+  assert.deepEqual(knowz.textsIn(vaults.alpha), ["The gate code is on the blue card."]);
+});
+
+test("a text that Knowz changes is not saved, and leaves nothing behind", async (t) => {
+  const { knowz, vaults, retain } = await setUp(t);
+  const set = knowz.items.set.bind(knowz.items);
+  // What Knowz does with a line that is only a page number, and with bullets.
+  knowz.items.set = (id, item) => set(id, { ...item, content: item.content.replace(/^\s*Page\s+\d+\s*$/gimu, "").replace(/^\s*[·•]\s*/gmu, "• ") });
+  const answer = await retain("The lease summary is on\nPage 2\nof the binder.");
+  assert.match(answer.text, /^NOT saved\..*Write the fact in full sentences/u);
+  assert.deepEqual(knowz.textsIn(vaults.alpha), []);
+  assert.equal((await retain("To buy:\n·milk\n  ·bread")).isError, false);
+  assert.equal(knowz.textsIn(vaults.alpha).length, 1);
+});
+
 test("correct and forget", async (t) => {
   await t.test("a corrected fact replaces the old one", async (t) => {
     const { knowz, vaults, retain, recall, manage } = await setUp(t);
@@ -248,7 +274,7 @@ test("failures", async (t) => {
     knowz.cutsText = true;
     const answer = await retain("The gate code is on the blue card.");
     assert.equal(answer.isError, true);
-    assert.match(answer.text, /did not return the memory as it was sent/u);
+    assert.match(answer.text, /does not keep this text as it is/u);
   });
   await t.test("a server that hangs gives a timeout, not a success", async (t) => {
     const { knowz, retain } = await setUp(t, { timeoutMs: 150 });

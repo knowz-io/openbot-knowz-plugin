@@ -7,8 +7,8 @@ import { fileURLToPath } from "node:url";
 
 export const CLI = fileURLToPath(new URL("../src/cli.ts", import.meta.url));
 
-/** Writes a sign-in the way the Knowz CLI does when the computer has no keychain. Older profiles stay, without a key. */
-export function writeSignIn(directory: string, profile: string, apiUrl: string, key: string): void {
+/** Writes a sign-in the way the Knowz CLI does when the computer has no keychain. Older profiles stay, and only those in `keys` keep a key. */
+export function writeSignIn(directory: string, profile: string, apiUrl: string, key: string, keys: Record<string, string> = {}): void {
   mkdirSync(directory, { recursive: true });
   const installSalt = randomBytes(32);
   const salt = randomBytes(16);
@@ -20,7 +20,7 @@ export function writeSignIn(directory: string, profile: string, apiUrl: string, 
     maxmem: 96 * 1024 * 1024,
   });
   const cipher = createCipheriv("aes-256-gcm", wrapping, nonce);
-  const ct = Buffer.concat([cipher.update(JSON.stringify({ [profile]: key }), "utf8"), cipher.final()]);
+  const ct = Buffer.concat([cipher.update(JSON.stringify({ ...keys, [profile]: key }), "utf8"), cipher.final()]);
   const base64 = (value: Buffer) => value.toString("base64");
   writeFileSync(join(directory, ".install-salt"), base64(installSalt));
   writeFileSync(join(directory, "credential-backend"), "encrypted-file");

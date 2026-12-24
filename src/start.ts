@@ -5,13 +5,12 @@ import { join, sep } from "node:path";
 import { createInterface, type Interface } from "node:readline/promises";
 import { fileURLToPath } from "node:url";
 import { accountNamed, addAccount, listAccounts, openAccount, type SavedAccount } from "./accounts.ts";
-import { configExists, loadConfig, newConfig, saveConfig } from "./config.ts";
+import { configExists, loadConfig, newConfig, profilesOf, saveConfig } from "./config.ts";
 import { adapterState, runDoctor } from "./doctor.ts";
 import { MemoryError } from "./errors.ts";
 import { addressOf, addVault, apiFor, connect, type Print } from "./manage.ts";
 import { OpenBotBusy, requireOpenBot } from "./openbot-app.ts";
 import { installService } from "./service.ts";
-import { profilesOf } from "./settings.ts";
 import { installSkills } from "./skills.ts";
 
 export interface StartOptions {
@@ -50,7 +49,7 @@ export async function start(options: StartOptions, print: Print): Promise<boolea
     if (!known || options.vault || options.private) {
       const vaultId = options.private ? null : (options.vault ?? (await chooseVault(config.profile, questions)));
       if (vaultId === null) {
-        config.newAgents = null;
+        config.newAgents.main = null;
         plan.push("Each agent gets its own new Knowz vault");
       } else {
         const listed = config.vaults.find((vault) => vault.vaultId.toLowerCase() === vaultId.toLowerCase());
@@ -58,7 +57,7 @@ export async function start(options: StartOptions, print: Print): Promise<boolea
         plan.push(`Agents without a vault use one Knowz memory together: ${title}`);
         makeVault = async () => {
           const wanted = { profile: config.profile, vaultId, title: SHARED_TITLE, description: "Memory that OpenBot agents use together." };
-          config.newAgents = (listed ?? (await addVault(config, wanted, print))).name;
+          config.newAgents.main = (listed ?? (await addVault(config, wanted, print))).name;
         };
       }
     } else {
@@ -66,6 +65,7 @@ export async function start(options: StartOptions, print: Print): Promise<boolea
     }
     if (!manual) {
       plan.push("The memory program of Knowz runs in the background and starts when you log in");
+      plan.push("Two skills go to ~/.agents/skills. They tell AI agents on this computer how to use this memory, and how to change it for you");
       plan.push("OpenBot restarts once. Chats, and memories that OpenBot has now, stay in OpenBot");
     }
     print("\nThis happens now:");
@@ -114,7 +114,7 @@ async function chooseAccount(wanted: string | undefined, inUse: string[], questi
     const name = names.length === 0 ? undefined : names[await questions.choose(question, [...texts, add])];
     if (!name) print("\nSign in to Knowz. The browser opens now.");
     try {
-      return await openAccount(name ?? (await questions.pause(() => addAccount())));
+      return await openAccount(name ?? (await questions.pause(() => addAccount(print))));
     } catch (error) {
       if (!name || !(error instanceof MemoryError)) throw error;
       print(`\nThe sign-in "${name}" does not work now. ${error.message}`);
@@ -141,6 +141,10 @@ async function chooseVault(profile: string, questions: Questions | null): Promis
     return chooseVault(profile, questions);
   }
   const writable = vaults.filter((vault) => vault.canRead && vault.canWrite);
+  if (writable.length === 0) {
+    process.stdout.write("This account has no vault that you can write to. Then choose one of the other two.\n");
+    return chooseVault(profile, questions);
+  }
   return writable[await questions.choose("Which vault?", writable.map((vault) => vault.name))]!.id;
 }
 
@@ -190,7 +194,8 @@ export function continueInstalled(args: string[], print: Print): number | null {
   return spawnSync(join(prefix, "bin", "knowz-openbot"), args, { stdio: "inherit" }).status ?? 1;
 }
 
-class Questions {
+/** Asks a person in the terminal. */
+export class Questions {
   #lines: Interface = this.#open();
 
   async choose(question: string, choices: string[]): Promise<number> {
