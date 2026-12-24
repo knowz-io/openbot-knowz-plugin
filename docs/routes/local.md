@@ -52,6 +52,7 @@ knowz-openbot account set local --embeddings http://127.0.0.1:1234/v1 --model <n
 knowz-openbot account set local     # back to words only
 ```
 
+- Tried with llama.cpp: `llama-server -m <model>.gguf --embeddings --pooling last --host 127.0.0.1 --port 1234`. The right `--pooling` is in the description of the model.
 - The address must be on this computer. Any other one is refused, and redirects and proxies are not followed.
 - A save never waits for the model. The first search after it does the missing work, for at most 8 seconds. The rest goes on in the background, and until it is done, the agent hears that something can be missing.
 - When the server does not answer, a search gives the matches by words and says so. Nothing is lost.
@@ -70,7 +71,9 @@ An M5 Ultra with 30 cores that was busy with other work (load 40 to 80), 5,050 s
 | Correct or forget | 15 to 41 ms | 24 to 33 ms |
 | Size of the file, with vectors | 25 MB | 25 MB |
 
-The time of the model comes on top. These numbers used a stand-in that answers at once. The results of the test list are in `docs/route-results/local-*.json`. **No real model was tried yet**, because this Mac had no model for embeddings.
+The time of the model comes on top. These numbers used a stand-in that answers at once.
+
+With a real model, Qwen3-Embedding-4B in llama-server on the same Mac, the whole test list passes. In a comparison with 30 made-up facts and questions in other words, the right fact came first for 29 of them. By words alone it was 2. See [route-results.md](../route-results.md).
 
 ## Try it, away from your own setup
 

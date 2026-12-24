@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.6.0
+
+- **You choose where memories are.** `account add --route local` keeps them in a file on this computer, without an account and without a network. `account add --route mcp` uses the MCP server of Knowz. The usual way has not changed. One agent can use vaults of all three.
+- **Search by meaning on this computer,** when you run a model for embeddings yourself: `account set local --embeddings <address> --model <name>`. Without one, a search finds words, and the agent is told so.
+- **`try`** lets you save, search, correct and forget by hand in any of the ways, without OpenBot and without a change to your settings.
+- An agent gets a clear answer when a way cannot do something, and then nothing is changed.
+- One list of tests runs for every way. [docs/route-results.md](docs/route-results.md) has the results.
+
 ## 0.5.0
 
 - **`sync` brings the old memories of OpenBot into Knowz.** It shows the list first. A second run adds only what is new, and does not bring back what was corrected, moved or forgotten in Knowz.

@@ -1,0 +1,19 @@
+{
+  "name": "local-meaning",
+  "server": "Qwen3-Embedding-4B on the same Mac",
+  "plugin": "0.5.0",
+  "node": "v26.13.1",
+  "date": "2026-12-24T19:10:17.028Z",
+  "facts": 30,
+  "near": {
+    "first": 30,
+    "five": 30
+  },
+  "far": {
+    "first": 29,
+    "five": 30
+  },
+  "saveMs": 3,
+  "readyMs": 1820,
+  "searchMs": 40
+}

@@ -15,6 +15,8 @@ Report a problem in private to security@knowz.io. Do not open a public issue for
 - The keychain gives a key to the program that saved it, and that program is `node`. So every script that runs with the same `node` as you can read it too. The same is true for the Knowz command line, and for its key after you choose **Always Allow**.
 - It reads only the sign-ins that you chose for your agents. It shows the names of other Knowz sign-ins on this computer, and reads the key of one only when you choose it.
 - It sends a Knowz key only to the address of its own sign-in, over HTTPS, and follows no redirects. Plain HTTP works only for a Knowz server on this computer.
+- By MCP, it sends the token of a sign-in only to the address of that sign-in, over HTTPS. The server limits that sign-in to its account and not to some vaults, so only the settings here limit the vaults.
+- Memories of an account on this computer are in a file that only your user account can read. It is not encrypted. Forgotten text is overwritten in it. A model server for a search by meaning must be on this computer, and any other address is refused.
 - The log has no memory text, search text or keys.
 - Recalled text goes to the agent as data inside JSON, with a note that it is not an instruction. A model can still be misled by text that somebody else can write, so choose with care who can write to a vault that your agents read.
 

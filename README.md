@@ -7,13 +7,14 @@
 - **You write the rules**, such as "Decisions and contacts of the customer Acme". The agent reads them before it saves or searches, so it goes to the right vault and does not have to search everything.
 - **You can protect a vault.** Agents read it, and none of them can change it.
 - **Several Knowz accounts** work side by side, for example one for work and one for home.
+- **You choose where memories are:** in your Knowz account, only on this computer without any account, or both. [The ways](#where-the-memories-are)
 - A failed save is reported as failed. Nothing is queued, and nothing is saved in OpenBot instead.
 
 Tested with OpenBot 0.94.0 and 0.95.0. OpenBot shows this memory under the name "Hindsight", because it has no place where a plugin can add a name of its own. No Hindsight account is used.
 
 ## Install
 
-You need a Mac, Node.js 22.18 or later, OpenBot 0.94.0 or later, and a Knowz account.
+You need a Mac, Node.js 22.18 or later, and OpenBot 0.94.0 or later. A Knowz account is the usual way, and [without one](#where-the-memories-are) it also works.
 
 ```bash
 npx --yes --allow-git=all github:knowz-io/openbot-knowz-plugin start
@@ -97,6 +98,26 @@ knowz-openbot account add
 This opens the browser, and the new account is then in the list on the settings page. That page can do it too. The Knowz page says "Knowz CLI", because Knowz uses the same sign-in for both, and you can limit the sign-in to some of your vaults there. It does not change the account that your other Knowz programs use, and you do not need the Knowz command line for it.
 
 `knowz-openbot account remove <account>` removes such a sign-in from this computer.
+
+### Where the memories are
+
+Each account on this computer has one of three ways, and an agent can use vaults of all of them at the same time:
+
+| | |
+| --- | --- |
+| **Knowz account** | The usual way. Everything works, and your other programs with Knowz see the memories too. |
+| **Knowz account by MCP** | The same vaults through the MCP server of Knowz. An agent cannot forget a memory there, because that server has no tool for it. |
+| **This computer only** | A file on this computer. It needs no account, no sign-in and no network. It finds memories by their words, or by meaning when you run a model for embeddings yourself. |
+
+```bash
+knowz-openbot account add --route local
+knowz-openbot vault add home --account local --create "Home" --save "Private things that must not leave this computer"
+knowz-openbot agent set Shopper --also home
+```
+
+The settings page has the same under **Add an account**. A vault is always in one place. Nothing is copied between the ways, and an agent can move a memory from one to another. What an agent finds still goes to the model that runs the agent.
+
+To try a way by hand, without OpenBot and without a change to your settings, run `knowz-openbot try --route local`. [docs/routes.md](docs/routes.md) compares the ways and has steps for this, and [docs/route-results.md](docs/route-results.md) has the results of the tests.
 
 ### Bring the old memories of OpenBot
 
@@ -187,6 +208,7 @@ knowz-openbot serve
 - `skills/knowz-memory/`: tells an agent when to search, save, correct, forget and move, and how to choose a vault.
 - `skills/knowz-memory-setup/`: tells an AI agent how to install this and how to change vaults and rules for you.
 - `openbot/plugin.json`: an entry for the OpenBot marketplace. It is not published, and it needs this package on npm.
+- `docs/routes.md`: where memories can be, with a page for each way and the results of the tests.
 - `docs/testing.md`: how to run the tests, also against a real Knowz server and a real OpenBot.
 
 MIT license, © Rapid Venture Group LLC, which makes Knowz. This project is not part of OpenBot or Hindsight, and neither of them has checked or approved it. OpenBot has its own license, PolyForm Noncommercial when this was written. Read it before you use OpenBot at work.
