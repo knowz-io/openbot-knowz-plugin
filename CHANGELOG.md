@@ -11,6 +11,7 @@
 - OpenBot shows the memory server of an agent as "Knowz memory of <agent>".
 - A save that Knowz took but did not confirm is reported as not confirmed. A text that Knowz would change is refused, and no part of it stays.
 - When `connect` fails in the middle, the old keys of the agents go on working.
+- `connect` and `sync` do not wait without an end when OpenBot does not answer. They ask again while it starts, and close it when it stays silent.
 - A save looks for the same text with fewer requests to Knowz.
 
 ## 0.4.1
