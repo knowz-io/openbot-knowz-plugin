@@ -9,6 +9,15 @@ export interface OpenBotAgent {
   name: string;
 }
 
+/** A memory in OpenBot's own database. */
+export interface OldMemory {
+  id: string;
+  agentId: string;
+  text: string;
+  /** The last change in OpenBot. */
+  writtenAt: string;
+}
+
 interface MemoryChoice {
   memory: string;
   account: { mcpServerId: string; url?: string } | null;
@@ -54,23 +63,29 @@ export async function connectAgents(
       result.left.push({ name: agent.name, memory: now.memory });
       continue;
     }
+    let undo: (() => void) | null = null;
     try {
-      const { key, vault, undo } = await admit(agent);
+      const admission = await admit(agent);
+      const { key, vault } = admission;
+      undo = admission.undo;
       const id = `memory-hindsight-${agent.id}`;
-      const config = server(id, `Hindsight ${agent.name}`, `${address}/mcp#account-memory-${agent.id}`, key);
-      const error = await openbot.call("agent.testMcpServer", { config }, LOCAL).then((tested) => tested.error, reasonOf);
-      if (error) {
-        undo();
-        keepsOldKey.push(agent.id);
-        throw new Error(error);
-      }
+      // The name shows in the lists of OpenBot, where somebody could take an unknown one for unused and remove it.
+      const config = server(id, `Knowz memory of ${agent.name}`, `${address}/mcp#account-memory-${agent.id}`, key);
+      const { error } = await openbot.call("agent.testMcpServer", { config }, LOCAL);
+      if (error) throw new Error(error);
       await openbot.call("agent.saveMcpServer", { config }, LOCAL);
+      // From here on, OpenBot has the new key.
+      undo = null;
       await openbot.call("agent.updateAgentMemorySource", { agentId: agent.id, memory: "hindsight", mcpServerId: id }, LOCAL);
       if (!isOurs(await memoryOf(openbot, agent), address)) throw new Error("OpenBot did not keep the setting.");
       keys.set(agent, key);
       result.connected.push({ name: agent.name, vault });
       result.olderMemories += (await openbot.call("agent.listMemories", agent.id, LOCAL)).length;
     } catch (error) {
+      if (undo) {
+        undo();
+        keepsOldKey.push(agent.id);
+      }
       result.failed.push({ name: agent.name, reason: reasonOf(error) });
     }
   }
@@ -99,6 +114,17 @@ export async function disconnectAgents(openbot: OpenBotCalls, address: string): 
   }
   await removeTools(openbot, address);
   return changed;
+}
+
+/** What OpenBot saved itself for the agents that remember in Knowz now. OpenBot keeps it, and does not show it to them. */
+export async function oldMemories(openbot: OpenBotCalls, address: string): Promise<OldMemory[]> {
+  const found: OldMemory[] = [];
+  for (const agent of await agents(openbot)) {
+    if (!isOurs(await memoryOf(openbot, agent), address)) continue;
+    const list: { id: string; text: string; updatedAt: string }[] = await openbot.call("agent.listMemories", agent.id, LOCAL);
+    found.push(...list.map(({ id, text, updatedAt }) => ({ id, agentId: agent.id, text, writtenAt: updatedAt })));
+  }
+  return found;
 }
 
 /** OpenBot opens a new server to every agent, so it stays off until it is limited to the one that owns the key. */

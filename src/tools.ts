@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import { z } from "zod";
+import type { Activity } from "./activity.ts";
 import type { AdapterConfig } from "./config.ts";
 import { type MemoryError, toMemoryError } from "./errors.ts";
 import { LIST_PAGE_SIZE, MAX_MEMORY_CHARS, type Memory, type MemoryService, type RecallResult, type SaveResult, WHOLE_NOTE_CHARS } from "./memory.ts";
@@ -31,6 +32,9 @@ export interface AgentSession {
   /** The bank in the address, for a client that leaves out bank_id. */
   pathBank: string | undefined;
   log: (line: string) => void;
+  activity: Activity;
+  /** Opens the settings page on the screen of the user. Null where this program cannot do it. */
+  showSettings: (() => void) | null;
 }
 
 const Content = z.string().max(MAX_MEMORY_CHARS);
@@ -148,8 +152,25 @@ export function addManagementTools(server: McpServer, session: AgentSession): vo
         agent: access.agent.name,
         main_vault: access.agent.main,
         vaults: await memory.status(access),
-        to_change: "The user can change your vaults and rules with: knowz-openbot settings",
+        to_change: `Only the user can change your vaults and rules. ${session.showSettings ? "knowz_memory_settings opens the page for that." : "The command is: knowz-openbot settings"}`,
       })),
+  );
+  const { showSettings } = session;
+  if (!showSettings) return;
+  server.registerTool(
+    "knowz_memory_settings",
+    {
+      title: "Open the memory settings",
+      description:
+        "Open the Knowz memory settings in the browser of the user. There the user chooses the vaults and rules of each agent, and brings in what OpenBot remembered before. Use it only when the user asks to see or change this.",
+      inputSchema: {},
+      annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true },
+    },
+    () =>
+      answer(session, "settings", "The settings were NOT opened.", async () => {
+        showSettings();
+        return { status: "opened", say: "Tell the user that the page is open in the browser on the computer where OpenBot runs. You cannot see or change it." };
+      }),
   );
 }
 
@@ -226,6 +247,9 @@ function foundAnswer(access: Access, query: string, result: RecallResult): Recor
   const where = {
     ...(access.scopes.length > 1 ? { searched } : {}),
     ...(failed.length > 0 ? { could_not_search: failed, say: "Tell the user which vaults could not be searched." } : {}),
+    ...(result.byWords.length > 0
+      ? { by_words_only: result.byWords, hint: "A memory there that uses other words is not found. Search again with other words before you say that nothing is saved." }
+      : {}),
     ...(left.length > 0
       ? {
           not_searched: left.slice(0, 20).map(({ name, search }) => ({ vault: name, look_here_for: search || "no rule" })),
@@ -234,13 +258,13 @@ function foundAnswer(access: Access, query: string, result: RecallResult): Recor
       : {}),
   };
   // A search by meaning always gives the nearest memories, so no result means an empty memory.
-  if (memories.length === 0 && complete) {
+  if (memories.length === 0 && complete && result.byWords.length === 0) {
     const notice = left.length + failed.length > 0 ? "The searched vaults are empty." : "Nothing is saved yet, so another search finds nothing either.";
     return { source: "Knowz", memories: [], notice, ...where };
   }
   const answer = {
     source: "Knowz",
-    notice: `${DATA_NOTICE} The nearest matches come first, and some can be unrelated to the question.`,
+    notice: memories.length === 0 ? "Nothing was found." : `${DATA_NOTICE} The nearest matches come first, and some can be unrelated to the question.`,
     to_change: CHANGE_HINT,
     ...(memories.some((memory) => memory.shortened) ? { to_read_more: SHORTENED } : {}),
     ...(complete ? {} : { warning: "Knowz could not search by meaning just now, so saved memories can be missing here." }),
@@ -273,15 +297,17 @@ async function answer(
   run: () => Promise<Record<string, unknown>>,
 ): Promise<CallToolResult> {
   const started = performance.now();
-  const note = (outcome: string) =>
-    session.log(`${session.access.agent.name} ${operation} ${outcome} ${Math.round(performance.now() - started)}ms`);
+  const note = (failure: MemoryError | null) => {
+    session.log(`${session.access.agent.name} ${operation} ${failure ? `failed:${failure.kind}` : "ok"} ${Math.round(performance.now() - started)}ms`);
+    session.activity.add(session.access.agent.id, operation, failure);
+  };
   try {
     const result = await run();
-    note("ok");
+    note(null);
     return { content: [{ type: "text", text: JSON.stringify(result) }] };
   } catch (error) {
     const failure = toMemoryError(error);
-    note(`failed:${failure.kind}`);
+    note(failure);
     return { isError: true, content: [{ type: "text", text: failureText(failure, onFailure) }] };
   }
 }
@@ -297,9 +323,11 @@ function failureText(failure: MemoryError, onFailure: string): string {
     busy: "Try again in a minute. If it fails again, tell the user.",
     network: "Tell the user that Knowz is not reachable. You can try again later.",
     timeout: "Tell the user. You can try again: a repeated save does not make a second copy.",
+    unconfirmed: "Tell the user. You can try again in a minute: a repeated save does not make a second copy.",
+    unsupported: "Tell the user. Do not try again.",
     server: "Tell the user. You can try again later.",
   }[failure.kind];
-  return `${onFailure} ${failure.message} ${next}`;
+  return `${failure.kind === "unconfirmed" ? "The save is NOT confirmed." : onFailure} ${failure.message} ${next}`;
 }
 
 interface Shown extends Memory {

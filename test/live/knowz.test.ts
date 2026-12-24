@@ -118,7 +118,7 @@ test("a revoked key gives a failed save", options, async (t) => {
 
 test("a rule sends a fact to its vault, and a search reaches the vaults below it", options, async (t) => {
   const { adapter, api, vaultId, alpha } = await setUp(t);
-  assert.match((await api.account()).id, /[0-9a-f-]{36}/u);
+  assert.notEqual((await api.account()).workspace, "");
   const response = await fetch(new URL("/api/v1/vaults", apiUrl), {
     method: "POST",
     headers: { "Content-Type": "application/json", "X-Api-Key": key! },
@@ -135,12 +135,14 @@ test("a rule sends a fact to its vault, and a search reaches the vaults below it
   assert.equal(saved.json.vault, "rollout");
   assert.equal((await api.listItems(below, 1, 1)).total, 1);
 
-  // Without its own entry, the lower vault is found through the upper one, and only when that is switched on.
+  // A vault with an entry of its own follows that entry, also when it gives this agent nothing.
   adapter.config.agents[0]!.also.pop();
+  adapter.config.vaults[0]!.children = true;
   adapter.save();
   const ask = () => alpha.recall("where do we launch first?");
   assert.deepEqual((await ask()).json.memories, []);
-  adapter.config.vaults[0]!.children = true;
+  // Without one, it follows the vault above it.
+  adapter.config.vaults = adapter.config.vaults.filter((vault) => vault.name !== "rollout");
   adapter.save();
   assert.match(texts(await eventually(ask, (found) => found.json.memories.length > 0))[0]!, /Norway/u);
 });

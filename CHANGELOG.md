@@ -1,12 +1,37 @@
 # Changelog
 
+## 0.7.0
+
+- **One file for any AI agent:** say "go to this repository and follow SETUP.md". The agent installs the plugin, asks where your agents should remember, connects them and checks the result. For a new sign-in, it shows you the address and the code in the chat, and only you approve. `guide` prints the same file.
+- **An OpenBot agent can do the setup too.** The restart waits in the background, for up to two hours, until you quit OpenBot or its agents have been idle for a while. `doctor` says how it ended. `start` does this by itself when an agent works. For later use there are `connect --later` and `connect --cancel`.
+- OpenBot is not closed while an agent thinks or waits for a long command. Before, only a write to OpenBot's database in the last minute counted as work. Now OpenBot must also have ended the programs that run its agents, which it does 10 minutes after the last use (30 with Codex). This is true for `connect`, `disconnect`, `sync` and the settings page.
+- New command `install`, which installs or updates the command and changes nothing else.
+
+## 0.6.0
+
+- **You choose where memories are.** `account add --route local` keeps them in a file on this computer, without an account and without a network. `account add --route mcp` uses the MCP server of Knowz. The usual way has not changed. One agent can use vaults of all three.
+- **Search by meaning on this computer,** when you run a model for embeddings yourself: `account set local --embeddings <address> --model <name>`. Without one, a search finds words, and the agent is told so.
+- **`try`** lets you save, search, correct and forget by hand in any of the ways, without OpenBot and without a change to your settings.
+- An agent gets a clear answer when a way cannot do something, and then nothing is changed.
+- After `account renew`, the sign-in that ended is gone, and access to vaults made later goes on with the new one.
+- An account keeps its way and its server when the Knowz command line gets a sign-in with the same name later.
+- `vault add` protects a vault that is below a protected one. Use `--no-protect` for one that agents may change.
+- The settings page no longer reports a saved change as failed when an account does not answer.
+- One list of tests runs for every way. [docs/route-results.md](docs/route-results.md) has the results.
+
 ## 0.5.0
 
-- **One file for any AI agent:** say "go to this repository and follow SETUP.md". The agent installs the plugin, lets you sign in and choose, connects your agents and checks the result. `guide` prints the same file.
-- **An OpenBot agent can do the setup too.** The restart waits in the background, for up to two hours, until you quit OpenBot or its agents have been idle for a while. `doctor` says how it ended. `start` does this by itself when an agent works. For later use there are `connect --later` and `connect --cancel`.
-- OpenBot is not closed while an agent thinks or waits for a long command. Before, only a write to OpenBot's database in the last minute counted as work. Now OpenBot must also have ended the programs that run its agents, which it does 10 minutes after the last use (30 with Codex).
-- After a restart, OpenBot opens again also when a second copy of it runs with another profile.
-- New command `install`, which installs or updates the command and changes nothing else.
+- **`sync` brings the old memories of OpenBot into Knowz.** It shows the list first. A second run adds only what is new, and does not bring back what was corrected, moved or forgotten in Knowz.
+- **A new settings page.** It shows all vaults and all agents in one chart, and one click gives an agent no access, read, or read and write. You can change many agents at once, copy the access of an agent, make a vault, bring the old memories, connect new agents and sign in to an account. An agent can open the page for you when you ask for it.
+- **Access to vaults that somebody makes later,** for each agent and for new agents: none, read, or read and write.
+- A vault below another one can have a setting of its own, which then counts, also when it says no access. Before, an agent with the vault above kept its access.
+- `agent set` takes several agents or `--all`, and has `--like`, `--new-vaults` and `--drop`. A word too many is refused.
+- **The Knowz command line is not needed.** `account add` has its own sign-in in the browser, and `account remove` removes one. `uninstall` removes them all, and names the agents that are still connected.
+- OpenBot shows the memory server of an agent as "Knowz memory of <agent>".
+- A save that Knowz took but did not confirm is reported as not confirmed. A text that Knowz would change is refused, and no part of it stays.
+- When `connect` fails in the middle, the old keys of the agents go on working.
+- `connect` and `sync` do not wait without an end when OpenBot does not answer. They ask again while it starts, and close it when it stays silent.
+- A save looks for the same text with fewer requests to Knowz.
 
 ## 0.4.1
 

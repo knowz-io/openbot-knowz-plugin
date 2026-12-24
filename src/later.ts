@@ -1,8 +1,8 @@
 import { existsSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
-import { setTimeout as sleep } from "node:timers/promises";
 import { MemoryError, toMemoryError } from "./errors.ts";
 import { adapterDirectory, writePrivateFile } from "./files.ts";
+import { pause } from "./helpers.ts";
 import type { Print } from "./manage.ts";
 import { OpenBotBusy } from "./openbot-app.ts";
 import { removeJob, startJob } from "./service.ts";
@@ -43,7 +43,7 @@ export async function connectLater(): Promise<string> {
   for (let attempt = 0; attempt < 40; attempt += 1) {
     const result = readResult();
     if (result) return clock(result.time);
-    await sleep(250);
+    await pause(250);
   }
   throw new MemoryError("config", "The background step did not start. When no agent works, run in a terminal: knowz-openbot connect");
 }
@@ -70,7 +70,7 @@ export async function connectWhenQuiet({ busy, connect, limitMs = LIMIT_MS, paus
       }
       save("waiting", until);
     }
-    await sleep(pauseMs);
+    await pause(pauseMs);
     if (!readResult()) return;
   }
 }

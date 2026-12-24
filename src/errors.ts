@@ -9,6 +9,10 @@ export type FailureKind =
   | "busy"
   | "network"
   | "timeout"
+  /** Knowz accepted a save, and then nobody could read it back. */
+  | "unconfirmed"
+  /** The place of this vault cannot do it at all, so another attempt does not help. */
+  | "unsupported"
   | "server";
 
 export class MemoryError extends Error {
@@ -24,6 +28,9 @@ export function toMemoryError(error: unknown): MemoryError {
   if (error instanceof MemoryError) return error;
   return new MemoryError("server", "The Knowz memory adapter had an internal error.", { cause: error });
 }
+
+/** The end of a message about something that did not happen. */
+export const UNCHANGED = "Nothing was changed.";
 
 /** Waits for a promise that depends on a person, and gives up with `late` after a while. */
 export async function patiently<T>(promise: Promise<T>, patienceMs: number, late: () => Error): Promise<T> {

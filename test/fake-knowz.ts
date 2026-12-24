@@ -14,6 +14,9 @@ interface StoredItem {
   content: string;
   vaultId: string;
   filePath: string | null;
+  contentHash?: string;
+  /** The day that Knowz shows for the note. */
+  primaryDate?: string;
   updatedAt: string;
 }
 
@@ -42,14 +45,16 @@ export class FakeKnowz {
   faults: Fault[] = [];
   /** False imitates a Knowz server whose vector index does not answer. */
   vectorSearch = true;
-  /** True imitates a sign-in that is limited to some vaults: the plain search route refuses it. */
+  /** True imitates a sign-in that is limited to some vaults: only some addresses know it, and the others answer as for an ended one. */
   vaultLimitedKey = false;
+  /** A second key that reaches only these vaults. */
+  limited: { key: string; vaults: string[] } | null = null;
   /** True imitates a server that keeps only the start of a text. */
   cutsText = false;
+  /** The sign-in in the browser: the person did nothing yet, refused it, or approved it and got this key. */
+  signIn: { answer: "wait" | "denied" | "approved"; key: string } = { answer: "wait", key: "ukz_test" };
   /** Search still returns these although the item is changed or gone, like an index that is behind. */
   readonly staleIndex = new Map<string, string>();
-  /** The sign-in of the Knowz command line in the browser. `approve` is what the person does on the page. */
-  readonly signIns = new Map<string, { deviceCode: string; opened: boolean; approved: boolean }>();
   /** Searches that came while two others ran. */
   refused = 0;
   #searches = 0;
@@ -124,40 +129,34 @@ export class FakeKnowz {
     return vault.id;
   }
 
-  approve(userCode: string): void {
-    this.signIns.get(userCode)!.approved = true;
-  }
-
   textsIn(vaultId: string): string[] {
     return [...this.items.values()].filter((item) => item.vaultId === vaultId).map((item) => item.content);
   }
 
   #answer(method: string, url: URL, key: string | undefined, body: any): { status: number; body: unknown } {
-    const ok = (data: unknown) => ({ status: 200, body: { success: true, data, errors: [], timestamp: new Date().toISOString() } });
+    const ok = (data: unknown) => ({ status: 200, body: { success: true, data } });
     const fail = (status: number) => ({ status, body: { success: false, errors: ["secret internal detail"] } });
     const path = url.pathname;
+    if (path === "/api/v1/auth/validate-key") return [this.key, this.limited?.key].includes(body.apiKey) ? ok({ isValid: true, ...this.account }) : fail(400);
     if (path === "/api/v1/auth/device/code") {
-      const [userCode, deviceCode] = [`TEST-${String(1000 + this.signIns.size)}`, randomUUID()];
-      this.signIns.set(userCode, { deviceCode, opened: false, approved: false });
+      if (body.scope !== "cli" || !body.installationName) return { status: 400, body: { error: "invalid_request" } };
       const page = `${this.address()}/link`;
-      const answer = { device_code: deviceCode, user_code: userCode, verification_uri: page, verification_uri_complete: `${page}?user_code=${userCode}`, expires_in: 900, interval: 1 };
-      return { status: 200, body: answer };
-    }
-    if (path === "/link") {
-      const signIn = this.signIns.get(url.searchParams.get("user_code") ?? "");
-      if (signIn) signIn.opened = true;
-      return { status: signIn ? 200 : 404, body: "Approve a device" };
+      return { status: 200, body: { device_code: "device", user_code: "ABCD-EFGH", verification_uri: page, verification_uri_complete: `${page}?user_code=ABCD-EFGH`, expires_in: 600, interval: 1 } };
     }
     if (path === "/api/v1/auth/device/token") {
-      const signIn = [...this.signIns.values()].find((entry) => entry.deviceCode === body.device_code);
-      if (!signIn?.approved) return { status: 400, body: { error: signIn ? "authorization_pending" : "invalid_grant", interval: 1 } };
-      return { status: 200, body: { credential: this.key, credentialIssued: true, account: { displayName: this.account.user.email } } };
+      if (body.device_code !== "device") return { status: 400, body: { error: "expired_token" } };
+      if (this.signIn.answer === "wait") return { status: 400, body: { error: "authorization_pending", interval: 1 } };
+      if (this.signIn.answer === "denied") return { status: 400, body: { error: "access_denied" } };
+      return { status: 200, body: { credential: this.signIn.key, credentialIssued: true, account: { displayName: "Test workspace" } } };
     }
-    if (path === "/api/v1/auth/validate-key") return body.apiKey === this.key ? ok({ isValid: true, ...this.account }) : fail(400);
-    if (key !== this.key) return fail(401);
+    const limited = this.limited?.key === key ? this.limited : null;
+    if (key !== this.key && !limited) return fail(401);
+    if (limited && path === "/api/v1/vaults" && method === "POST") return fail(401);
+    if (limited && body?.vaultId && !limited?.vaults.includes(body.vaultId)) return fail(403);
     const id = /^\/api\/v1\/knowledge\/([0-9a-f-]{36})$/u.exec(path)?.[1];
 
-    if (path === "/api/v1/vaults" && method === "GET") return ok([...this.vaults.values()]);
+    if (path === "/api/v1/vaults" && method === "GET") return ok([...this.vaults.values()].map((vault) => ({ ...vault, knowledgeCount: this.textsIn(vault.id).length })));
+    if (path === "/api/v1/vaults" && method === "POST" && this.vaultLimitedKey) return fail(401);
     if (path === "/api/v1/vaults" && method === "POST" && [...this.vaults.values()].some((vault) => vault.name === body.name)) {
       return fail(400);
     }
@@ -169,13 +168,17 @@ export class FakeKnowz {
     if (path === "/api/v1/knowledge" && method === "POST") {
       if (!this.vaults.has(body.vaultId)) return fail(404);
       const same = [...this.items.values()].find((item) => item.filePath === body.filePath && item.vaultId === body.vaultId);
-      const item = same ?? { ...this.#stored(body), id: randomUUID() };
+      // A second save with the same path changes nothing, unless the note was changed since: then the old text comes back.
+      const item = same?.contentHash === body.contentHash && same ? same : { ...this.#stored(body), id: same?.id ?? randomUUID() };
       this.items.set(item.id, item);
       return ok({ id: item.id });
     }
     if (path === "/api/v1/knowledge" && method === "GET") {
-      const vaults = this.#reach(url.searchParams.get("vaultId") ?? "", url.searchParams.get("includeDescendants") === "true");
-      const all = [...this.items.values()].filter((item) => vaults.has(item.vaultId)).reverse();
+      const vaultId = url.searchParams.get("vaultId");
+      const vaults = vaultId ? this.#reach(vaultId, url.searchParams.get("includeDescendants") === "true") : new Set(this.vaults.keys());
+      const path = url.searchParams.get("pathPrefix");
+      const below = (item: StoredItem) => path === null || item.filePath === path || item.filePath?.startsWith(`${path}/`);
+      const all = [...this.items.values()].filter((item) => vaults.has(item.vaultId) && below(item)).reverse();
       const size = Number(url.searchParams.get("pageSize"));
       const start = (Number(url.searchParams.get("pageNumber")) - 1) * size;
       return ok({ items: all.slice(start, start + size).map(({ content: _, ...rest }) => rest), totalCount: all.length });
@@ -188,7 +191,7 @@ export class FakeKnowz {
       return ok({ answer: "unused", sources: this.#search(body.query, body.vaultId, body.includeDescendants).slice(0, body.maxResults) });
     }
     if (path === "/api/v1/mcp/tools/call") {
-      if (this.vaultLimitedKey) return fail(403);
+      if (this.vaultLimitedKey) return fail(401);
       const { query, vaultId, limit, includeChildVaults } = body.arguments;
       const stale = [...this.staleIndex].filter(([, vault]) => vault === vaultId).map(([staleId]) => ({ id: staleId, content: "old" }));
       const items = this.vectorSearch ? [...stale, ...this.#search(query, vaultId, includeChildVaults)].slice(0, limit) : [];
@@ -201,6 +204,7 @@ export class FakeKnowz {
       if (method === "DELETE") this.items.delete(id);
       if (method === "PUT") {
         for (const field of ["title", "content", "vaultId"] as const) if (body[field]) item[field] = body[field];
+        if (body.content) item.contentHash = randomUUID();
         item.updatedAt = new Date().toISOString();
       }
       return ok(item);
@@ -211,7 +215,8 @@ export class FakeKnowz {
   #stored(body: any): Omit<StoredItem, "id"> {
     // The real server also changes long dashes and repeated spaces.
     const content = String(body.content).replace(/\s*[\u2013\u2014]\s*/gu, " - ").replace(/ {3,}/gu, "  ").trim().slice(0, this.cutsText ? 10 : undefined);
-    return { title: body.title, content, vaultId: body.vaultId, filePath: body.filePath ?? null, updatedAt: new Date().toISOString() };
+    const { title, vaultId, filePath = null, contentHash, primaryDate } = body;
+    return { title, content, vaultId, filePath, contentHash, primaryDate, updatedAt: new Date().toISOString() };
   }
 
   /** The vault, and with `below` also the vaults under it. */

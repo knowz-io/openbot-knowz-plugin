@@ -3,7 +3,8 @@ import { existsSync, readlinkSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import type { Readable, Writable } from "node:stream";
-import { MemoryError, patiently } from "./errors.ts";
+import { MemoryError } from "./errors.ts";
+import { pause } from "./helpers.ts";
 
 /**
  * Starts the OpenBot Mac app and calls what its own window calls, for example `agent.listAgents`.
@@ -22,11 +23,20 @@ const profile = () => {
 const dataDirectory = () => profile() ?? join(homedir(), "Library", "Application Support", "OpenBot");
 const WINDOW = "openbot-app://app/index.html";
 const QUIET_MS = 60_000;
+const ANSWER_MS = 60_000;
+/** While its window loads, OpenBot can lose a question. Asking again is safe then. */
+const START_ANSWER_MS = 3_000;
 
 /** OpenBot can have agents that work, and a restart would stop them. */
 export class OpenBotBusy extends MemoryError {
   constructor() {
     super("config", "An agent of OpenBot works, or worked a short time ago, and a restart would stop it. When your agents are done, quit OpenBot yourself, then try again. To connect without waiting for it here: knowz-openbot connect --later");
+  }
+}
+
+class NoAnswer extends MemoryError {
+  constructor() {
+    super("config", "OpenBot is open, but it does not answer. Quit it, then try again.");
   }
 }
 
@@ -60,18 +70,22 @@ export class OpenBotApp {
     const args = ["--remote-debugging-pipe", ...(profile() ? [`--user-data-dir=${profile()}`] : [])];
     const opened = new OpenBotApp(spawn(program(), args, { stdio: ["ignore", "ignore", "ignore", "pipe", "pipe"] }));
     try {
-      const target = await until("the OpenBot window", async () => {
-        const { targetInfos } = await opened.#send("Target.getTargets");
-        return targetInfos.find((entry: { type: string; url: string }) => entry.type === "page" && entry.url.startsWith(WINDOW));
-      });
-      const { sessionId } = await opened.#send("Target.attachToTarget", { targetId: target.targetId, flatten: true });
-      opened.#session = sessionId;
-      await until("OpenBot", () => opened.#run("typeof openbot === 'object' && typeof openbot.agent === 'object'"));
+      await opened.#findWindow();
       return opened;
     } catch (error) {
+      // The user would not know why this OpenBot is open.
       await opened.quit().catch(() => undefined);
       throw error;
     }
+  }
+
+  async #findWindow(): Promise<void> {
+    this.#session = await until("the OpenBot window", async () => {
+      const { targetInfos } = await this.#send("Target.getTargets", {}, START_ANSWER_MS);
+      const target = targetInfos.find((entry: { type: string; url: string }) => entry.type === "page" && entry.url.startsWith(WINDOW));
+      return target && (await this.#send("Target.attachToTarget", { targetId: target.targetId, flatten: true }, START_ANSWER_MS)).sessionId;
+    });
+    await until("OpenBot", () => this.#run("typeof openbot === 'object' && typeof openbot.agent === 'object'", START_ANSWER_MS));
   }
 
   call(method: string, ...args: unknown[]): Promise<any> {
@@ -88,34 +102,42 @@ export class OpenBotApp {
     }
   }
 
-  async #run(expression: string): Promise<any> {
-    const answer = await this.#send("Runtime.evaluate", { expression, awaitPromise: true, returnByValue: true }, this.#session);
+  async #run(expression: string, limitMs = ANSWER_MS): Promise<any> {
+    const answer = await this.#send("Runtime.evaluate", { expression, awaitPromise: true, returnByValue: true }, limitMs);
     const failure = answer.exceptionDetails;
     // The expression can hold the memory key, so only the message of OpenBot is repeated.
     if (failure) throw problem(`OpenBot refused: ${String(failure.exception?.description ?? failure.text).split("\n")[0]}`);
     return answer.result.value;
   }
 
-  #send(method: string, params: object = {}, sessionId?: string): Promise<any> {
+  async #send(method: string, params: object, limitMs: number): Promise<any> {
     const id = (this.#sent += 1);
-    return new Promise((resolve, reject) => {
-      this.#waiting.set(id, { resolve, reject });
-      (this.#child.stdio[3] as Writable).write(`${JSON.stringify({ id, method, params, ...(sessionId ? { sessionId } : {}) })}\0`);
-    });
+    let timer: NodeJS.Timeout | undefined;
+    try {
+      return await new Promise((resolve, reject) => {
+        this.#waiting.set(id, { resolve, reject });
+        timer = setTimeout(() => reject(new NoAnswer()), limitMs);
+        (this.#child.stdio[3] as Writable).write(`${JSON.stringify({ id, method, params, ...(this.#session ? { sessionId: this.#session } : {}) })}\0`);
+      });
+    } finally {
+      clearTimeout(timer);
+      this.#waiting.delete(id);
+    }
   }
 
   #take(answer: { id?: number; result?: unknown; error?: { message: string } }): void {
     const call = answer.id === undefined ? undefined : this.#waiting.get(answer.id);
     if (!call) return;
-    this.#waiting.delete(answer.id!);
     if (answer.error) call.reject(problem(`OpenBot refused: ${answer.error.message}`));
     else call.resolve(answer.result);
   }
 }
 
+export const openBotInstalled = (): boolean => process.platform === "darwin" && existsSync(program());
+
 export function requireOpenBot(): void {
   if (process.platform !== "darwin") throw problem("This command is for OpenBot on macOS. The README says how to connect an agent by hand.");
-  if (!existsSync(program())) throw problem(`OpenBot is not installed at ${app()}.`);
+  if (!openBotInstalled()) throw problem(`OpenBot is not installed at ${app()}.`);
 }
 
 /**
@@ -152,7 +174,7 @@ export async function quitOpenBot(): Promise<void> {
 }
 
 export function openOpenBot(): void {
-  // Without `-n`, macOS only shows another copy of OpenBot that runs, for example one with a different profile.
+  // Without -n, macOS only shows another copy of OpenBot when one is open, and this one stays closed.
   if (!profile()) execFileSync("open", ["-n", "-a", app()], { stdio: "pipe" });
 }
 
@@ -170,14 +192,15 @@ function runningPid(): number | null {
 
 async function until<T>(what: string, attempt: () => Promise<T | null | undefined | false>, limitMs = 60_000): Promise<T> {
   const end = Date.now() + limitMs;
-  const late = () => problem(`Waited ${limitMs / 1_000} s for ${what}.`);
   while (Date.now() < end) {
-    // A question on the screen can hold up OpenBot, and then it does not answer at all.
-    const value = await patiently(attempt(), end - Date.now(), late);
+    const value = await attempt().catch((error: unknown) => {
+      if (error instanceof NoAnswer) return null;
+      throw error;
+    });
     if (value) return value;
-    await new Promise((resolve) => setTimeout(resolve, 300));
+    await pause(300);
   }
-  throw late();
+  throw problem(`Waited ${limitMs / 1_000} s for ${what}.`);
 }
 
 function problem(message: string): MemoryError {

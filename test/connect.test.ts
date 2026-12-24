@@ -170,6 +170,21 @@ test("an agent that cannot connect keeps its old key, and the others go on", asy
   assert.equal((await callTool(tools.url, openbot.keyOf(tools), "knowz_memory_status", {})).json.agent, "Bo");
 });
 
+test("an agent keeps a key that works, no matter where OpenBot fails", async (t) => {
+  const { adapter, admit, openbot } = await setUp(t);
+  await connectAgents(openbot, adapter.address, admit);
+  for (const method of ["agent.testMcpServer", "agent.saveMcpServer", "agent.updateAgentMemorySource"]) {
+    const call = async (name: string, ...args: any[]) => {
+      if (name === method && JSON.stringify(args).includes("agent-2")) throw new Error("OpenBot is closing.");
+      return openbot.call(name, ...args);
+    };
+    const result = await connectAgents({ call } as any, adapter.address, admit);
+    assert.deepEqual([names(result), result.failed], [["Ada", "Cy"], [{ name: "Bo", reason: "OpenBot is closing." }]], method);
+    assert.equal((await openbot.use("agent-2", "recall", { query: "x" })).isError, false, method);
+  }
+  assert.equal(openbot.servers.get("memory-hindsight-agent-2").name, "Knowz memory of Bo");
+});
+
 test("disconnect gives every agent its OpenBot memory back and removes what connect added", async (t) => {
   const { knowz, adapter, ids, admit, openbot } = await setUp(t);
   await connectAgents(openbot, adapter.address, admit);

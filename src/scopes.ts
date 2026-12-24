@@ -77,7 +77,7 @@ export function scopesForSearch(config: AdapterConfig, access: Access, query: st
 }
 
 /** Short words in a rule are mostly glue. In a vault name they can be the name of a customer. */
-function wordsOf(text: string, shortest: number): string[] {
+export function wordsOf(text: string, shortest: number): string[] {
   return (text.normalize("NFKC").toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? []).filter((word) => word.length >= shortest);
 }
 

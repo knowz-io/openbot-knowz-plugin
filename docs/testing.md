@@ -3,8 +3,9 @@
 | Command | What it uses | Time |
 | --- | --- | --- |
 | `npm run check` | The real adapter and command line, with a stand-in for the Knowz server that can fail in chosen ways | 20 s |
-| `npm run test:live` | A real Knowz server | 15 s |
-| `npm run test:openbot` | OpenBot 0.94.0 in a container and the OpenBot app of this Mac (0.95.0), a real model, and a real Knowz server for the container | 10 min |
+| `npm run routes` | One list of tests for every way to a store, with stand-ins for the Knowz servers and real files on this computer. It writes [route-results.md](route-results.md) | 1 min |
+| `npm run test:live` | A real Knowz server | 1 min |
+| `npm run test:openbot` | OpenBot 0.94.0 in a container and the OpenBot app of this Mac (0.95.0), a real model, and a real Knowz server for the container | 15 min |
 
 The last two save made-up facts in new vaults. Use a test account, never your own. They delete no vaults.
 
@@ -14,7 +15,17 @@ export KNOWZ_TEST_API_KEY=...
 npm run test:live
 ```
 
-With `KNOWZ_TEST_API_KEY_2`, the key of a second account, one more test lets an agent use both accounts.
+With `KNOWZ_TEST_API_KEY_2`, the key of a second account, one more test lets an agent use both accounts. With `KNOWZ_TEST_USER_TOKEN`, a signed-in session of the first account, the test signs in for one vault only and checks that the server refuses the others. It approves that sign-in itself, so use this only with a test server.
+
+`ROUTE_RESULTS=1` before a run writes its results to `docs/route-results`, and `KNOWZ_TEST_SERVER_NAME` says there which server it was. Then `node scripts/route-results.ts` writes the page.
+
+`scripts/compare-search.ts` measures how well a way finds a memory, with made-up facts and questions in other words:
+
+```bash
+node scripts/compare-search.ts --name local-words
+node scripts/compare-search.ts --name local-meaning --embeddings http://127.0.0.1:1234/v1 --model <name of the model>
+node scripts/compare-search.ts --name api --api $KNOWZ_TEST_API_URL
+```
 
 `test:openbot` also needs Docker and a model with an OpenAI-compatible address. The address is used inside the container, so a model on this computer has the host name `host.docker.internal`.
 
@@ -33,17 +44,18 @@ These tests need a Mac with OpenBot and a model address with `127.0.0.1`. A stan
 ```bash
 export OPENBOT_TEST_MODEL_URL=http://127.0.0.1:8000/v1
 node --test test/openbot/connect.test.ts
+node --test test/openbot/sync.test.ts
 node --test test/openbot/setup.test.ts
 OPENBOT_TEST_SLOW=1 node --test --test-name-pattern "by itself" test/openbot/setup.test.ts
 ```
 
 They start OpenBot in a new profile that they remove at the end, also the folders that OpenBot makes for its agents in `~/OpenBot/Agents`. They have no access to your agents, and the plugin refuses to touch your OpenBot while a test runs.
 
-`setup.test.ts` gives an agent the sentence from the README and nothing else, once in a terminal (opencode) and once in OpenBot. The Mac of the test has an empty home folder, no Knowz command line and no Knowz sign-in. The agent has to read `SETUP.md`, install the plugin, ask the person, start the sign-in, connect the agents and say what happens next. At the end, an agent in a new chat must know a fact. The slow test waits until OpenBot has ended the program of an idle agent, which takes OpenBot 10 minutes.
+`setup.test.ts` gives an agent the sentence from the README and nothing else, once in a terminal (opencode) and once in OpenBot. The Mac of the test has an empty home folder, no Knowz command line and no Knowz sign-in. The agent has to read `SETUP.md`, install the plugin, ask the person, show the address and the code of the sign-in, connect the agents and say what happens next. At the end, an agent in a new chat must know a fact. The slow test waits until OpenBot has ended the program of an idle agent, which takes OpenBot 10 minutes.
 
 What the test plays:
 
-- **The person**: two short answers, the approval in the browser, and quitting OpenBot.
+- **The person**: a few short answers, and quitting OpenBot. The person approves the sign-in only after the address and the code are in the message of the agent.
 - **GitHub**: the current commit of this folder, because the repository is private.
 - **Knowz**: `test/fake-knowz.ts`, also for the sign-in.
 - **The keychain**: an encrypted file. So no test sees the question of macOS.

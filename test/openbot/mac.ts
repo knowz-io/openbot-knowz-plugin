@@ -70,7 +70,7 @@ export class TestMac {
     writeFileSync(this.path("home/.gitconfig"), `[url "file://${copy.replace(/\.git$/u, "")}"]\n${addresses.join("\n")}\n`);
     writeFileSync(this.path("home/.npmrc"), `prefix=${this.path("npm")}\ncache=${this.path("npm-cache")}\nupdate-notifier=false\n`);
 
-    // The browser: it opens the page, and the person approves there.
+    // The browser: it only opens the page.
     script("bin/open", `#!/bin/sh\nexec /usr/bin/curl --silent "$1"\n`);
     script("bin/launchctl", `#!/bin/sh\nexec "${this.path("tools/node")}" "${this.path("launchctl.mjs")}" "$@"\n`);
     writeFileSync(
@@ -83,9 +83,9 @@ process.exitCode = answer.code;\n`,
     const port = await freePort();
     writeFileSync(
       this.path("addresses.mjs"),
-      `const [, script = "", command] = process.argv;
+      `const [, script = "", command, step] = process.argv;
 const add = (option, value) => process.argv.includes(option) || process.argv.push(option, value);
-if (script.endsWith("/knowz") && command === "login") add("--api-url", ${JSON.stringify(apiUrl)});
+if (script.endsWith("/knowz-openbot") && command === "account" && step === "add") add("--api-url", ${JSON.stringify(apiUrl)});
 if (script.endsWith("/knowz-openbot") && command === "start") add("--port", "${port}");\n`,
     );
     this.env = {
@@ -221,6 +221,16 @@ process.on("SIGTERM", () => app.end());\n`,
     return names.includes(plist.Label) && [...folders, ...plist.ProgramArguments.slice(0, 2)].every((path) => path?.startsWith(`${this.root}/`));
   }
 
+  /** How often a program or the browser asked the Knowz server for this. */
+  seen(path: string): number {
+    return this.knowz.requests.filter((request) => request.path === path).length;
+  }
+
+  /** What the person does on the Knowz page. */
+  approve(): void {
+    this.knowz.signIn = { answer: "approved", key: this.knowz.key };
+  }
+
   /** What the background step says about itself. */
   backgroundStep(): { state: string; lines: string[] } {
     return JSON.parse(readFileSync(this.path("adapter/connect.json"), "utf8"));
@@ -274,6 +284,9 @@ export async function makeAgents(mac: TestMac, openbot: OpenBotApp): Promise<[Ag
   return [await make("Alpha"), await make("Beta")];
 }
 
+/** Longer than any answer took, also on a busy Mac. */
+const ANSWER_MS = 10 * 60_000;
+
 /** One chat with an OpenBot agent. */
 export class Chat {
   #task: string | null = null;
@@ -290,10 +303,10 @@ export class Chat {
   async say(text: string): Promise<string> {
     const agentId = this.#agent.id;
     const call = (method: string, input: object) => this.#openbot.call(`agent.${method}`, input, "local");
-    const messages = async (): Promise<{ working: boolean; texts: string[] }> => {
+    const messages = async () => {
       const now = await call("readTask", { agentId, taskId: this.#task });
       const final = now.messages.filter((message: { itemType: string }) => message.itemType === "final_answer");
-      return { working: now.activeTurnId !== null, texts: final.map((message: { text: string }) => message.text) };
+      return { working: now.activeTurnId !== null, texts: final.map((message: { text: string }) => message.text) as string[], all: now };
     };
     const before = this.#task === null ? 0 : (await messages()).texts.length;
     if (this.#question) {
@@ -302,12 +315,14 @@ export class Chat {
       this.#question = null;
     } else if (this.#task === null) this.#task = (await call("startTask", { agentId, text })).id;
     else await call("sendMessage", { agentId, taskId: this.#task, text, clientMessageId: randomUUID() });
+    const limit = Date.now() + ANSWER_MS;
     for (;;) {
       await pause();
       this.#question = (await this.#openbot.call("agent.listPendingPrompts", "local")).find((prompt: { agentId: string }) => prompt.agentId === agentId) ?? null;
       if (this.#question) return this.#question.questions.map(({ question }) => question).join("\n");
-      const { working, texts } = await messages();
+      const { working, texts, all } = await messages();
       if (!working && texts.length > before) return texts.slice(before).join("\n");
+      if (Date.now() > limit) assert.fail(`No answer, and the agent ${working ? "still works" : "has stopped"}: ${JSON.stringify(all, null, 2).slice(-6_000)}`);
     }
   }
 }

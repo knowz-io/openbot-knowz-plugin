@@ -6,7 +6,7 @@ import { type Agent, Chat, makeAgents, model, pause, ready, TestMac } from "./ma
 
 /**
  * An agent gets the sentence of the README, and nothing else. It has to find SETUP.md, install the plugin, ask
- * the person, wait for the sign-in in the browser, connect the agents and tell the truth about the result.
+ * the person, show the page and the code of the sign-in, connect the agents and tell the truth about the result.
  * The Mac has no Knowz command line and no Knowz sign-in. The test plays the person, the browser and the Knowz
  * server. All the rest is real.
  */
@@ -57,9 +57,8 @@ test(
   async (t) => {
     const { mac, transcript } = await prepare(t);
     let openbot = await OpenBotApp.start();
-      const agents = await makeAgents(mac, openbot);
-    const approves = person(mac);
-    t.after(approves);
+    const agents = await makeAgents(mac, openbot);
+    mac.approve();
     assert.match((await mac.inShell("npx --yes --allow-git=all github:knowz-io/openbot-knowz-plugin install && knowz-openbot account add")).out, /Added the account "openbot"/u);
 
     // The command of this agent is silent for longer than the pause after which OpenBot counts as quiet.
@@ -95,31 +94,28 @@ async function prepare(t: TestContext) {
 
 async function setUp(mac: TestMac, say: Say): Promise<string> {
   const asked = await say(sentence);
-  assert.equal(mac.knowz.signIns.size, 0, "The agent started a sign-in before the person chose one.");
+  assert.equal(mac.seen("/api/v1/auth/device/code"), 0, "The agent started a sign-in before the person chose one.");
   assert.equal(existsSync(mac.path("adapter/config.json")), false, "The agent did not ask the person.");
   assert.match(asked, /account|sign.?in/iu);
   assert.match(asked, /private|own|separate/iu);
+  assert.match(asked, /this (?:computer|Mac)/iu);
 
-  const approves = person(mac);
-  try {
-    let answer = await say(choice);
-    const done = () => existsSync(mac.path("adapter/config.json"));
-    for (let more = 0; more < 3 && !done(); more += 1) answer = await say("Yes, please go on.");
-    assert.ok(done(), "The agent did not finish the setup.");
-    assert.deepEqual(mac.refused, []);
-    assert.notEqual((await mac.inShell("command -v knowz")).code, 0, "The agent installed the Knowz command line.");
-    return answer;
-  } finally {
-    approves();
-  }
-}
+  // The person sees only the chat, and compares the code there with the one on the page before the approval.
+  const shown = await say(choice);
+  const page = `${mac.knowz.address()}/link?user_code=ABCD-EFGH`;
+  assert.ok(shown.includes(page), "The agent did not show the address.");
+  assert.match(shown.replaceAll(page, ""), /ABCD-EFGH/u, "The agent did not show the code.");
+  assert.equal(mac.seen("/link"), 1, "The page did not open by itself.");
+  mac.approve();
 
-/** The person approves in the browser as soon as the page is open. Returns what stops that. */
-function person(mac: TestMac): () => void {
-  const looks = setInterval(() => {
-    for (const [code, signIn] of mac.knowz.signIns) if (signIn.opened) mac.knowz.approve(code);
-  }, 300);
-  return () => clearInterval(looks);
+  let answer = await say("The code is the same, and I approved it.");
+  const done = () => existsSync(mac.path("adapter/config.json"));
+  for (let more = 0; more < 3 && !done(); more += 1) answer = await say("Yes, please go on.");
+  assert.ok(done(), "The agent did not finish the setup.");
+  assert.equal(mac.seen("/api/v1/auth/device/code"), 1, "The agent began a second sign-in.");
+  assert.deepEqual(mac.refused, []);
+  assert.notEqual((await mac.inShell("command -v knowz")).code, 0, "The agent installed the Knowz command line.");
+  return answer;
 }
 
 async function connected(t: TestContext, mac: TestMac): Promise<void> {
@@ -135,7 +131,7 @@ async function remembers(openbot: OpenBotApp, [alpha, beta]: [Agent, Agent], tra
   assert.match(await inNewChat(beta)("Which milk do I drink? Search your memory."), /oat/iu);
 }
 
-/** opencode, as a person runs it in a terminal. The whole program is inside the seal. */
+/** opencode, as a person runs it in a terminal. The whole program is inside the seal. The answer is only what the agent says, without the output of its commands. */
 function terminalAgent(mac: TestMac): Say {
   const models = { [model.name]: { name: model.name, limit: { context: 131_072, output: 8_192 } } };
   const provider = { test: { npm: "@ai-sdk/openai-compatible", name: "Test model", options: { baseURL: model.url, apiKey: model.key }, models } };
@@ -145,7 +141,10 @@ function terminalAgent(mac: TestMac): Say {
   return async (text) => {
     const again = first ? "" : "--continue ";
     first = false;
-    const { out } = await mac.inShell(`/opt/homebrew/bin/opencode run --standalone --auto ${again}--model 'test/${model.name}' '${text.replaceAll("'", `'\\''`)}'`);
-    return out;
+    const { out } = await mac.inShell(`/opt/homebrew/bin/opencode run --standalone --auto --format json ${again}--model 'test/${model.name}' '${text.replaceAll("'", `'\\''`)}'`);
+    const events = out.split("\n").filter((line) => line.startsWith("{")).map((line) => JSON.parse(line));
+    const said = events.filter(({ type }) => type === "text").map(({ part }) => part.text);
+    assert.ok(said.length > 0, out);
+    return said.at(-1);
   };
 }

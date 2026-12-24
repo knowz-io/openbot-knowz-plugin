@@ -28,6 +28,9 @@ To install it, to update it, or to begin again after an uninstall, run `knowz-op
 | Let agents read a vault, and never change it | `knowz-openbot vault set rulings --protect` |
 | Give an agent a main vault | `knowz-openbot agent set "Corporate" --main work` |
 | Let it also read and write, or only read | `knowz-openbot agent set "Corporate" --also acme --read handbook` |
+| Change several agents, or all | `knowz-openbot agent set "Corporate" "Support" --read handbook`, or `agent set --all --read handbook` |
+| Give an agent the same access as another | `knowz-openbot agent set "Support" --like "Corporate"` |
+| Give access to vaults that somebody makes later | `knowz-openbot agent set "Corporate" --new-vaults read --account <account>` |
 | Take a vault away | `knowz-openbot agent set "Corporate" --drop acme` |
 | Choose for agents that come later | `knowz-openbot new-agents work`, or `knowz-openbot new-agents private` |
 
@@ -51,5 +54,6 @@ The agent reads each rule before it saves or searches, and chooses the vault tha
 - Moving an agent to a different main vault does not move its memories. Keep the old vault with `--read` if the agent still needs them.
 - A new agent in OpenBot needs `knowz-openbot connect --later` once. It restarts OpenBot when no agent works, so ask the user first, and tell the user what the command says. If you are an OpenBot agent, end your turn after it. `knowz-openbot doctor` shows the result in a new chat.
 - An account that is new here can make macOS ask for permission, for example after `vaults --account <account>`. Tell the user before you run it.
-- To add an account, tell the user that a browser page opens for the sign-in, and run `knowz-openbot account add`. When a sign-in ended, run `knowz-openbot account renew` in the same way. Both wait for the user, for up to 15 minutes, so give them the longest time limit that your tools allow.
+- To add an account, do step 4 of `knowz-openbot guide`. When a sign-in ended, do the same with `knowz-openbot account renew`. The user must see the address and the code in the chat before the approval, and only the user approves. On the settings page, the user can do both without you.
+- `knowz-openbot sync` brings the old memories of OpenBot into Knowz. It closes and opens OpenBot, shows the list, and asks before it copies. Ask the user to run it in a terminal.
 - `knowz-openbot doctor` names what is broken. Never run `knowz login`, `knowz profile use` or `knowz logout` for this, because that changes the account of other programs.
