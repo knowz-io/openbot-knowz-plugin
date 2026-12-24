@@ -20,7 +20,7 @@ You need a Mac, Node.js 22.18 or later, and OpenBot 0.94.0 or later. A Knowz acc
 npx --yes --allow-git=all github:knowz-io/openbot-knowz-plugin start
 ```
 
-npm 12 needs `--allow-git=all`, because this package comes from GitHub and not from the npm registry. The command asks which Knowz account to use, and whether your agents share one memory or each have a private one. If you have no Knowz sign-in on this computer, it opens the browser for one. Then it installs itself, connects your agents and checks everything.
+npm 12 needs `--allow-git=all`, because this package comes from GitHub and not from the npm registry. The command asks where your agents should remember, in which Knowz account or only on this computer, and whether your agents share one memory or each have a private one. For a Knowz account that is not on this computer yet, it opens the browser. Then it installs itself, connects your agents and checks everything.
 
 - **It restarts OpenBot once**, because OpenBot has no command for this setting. It does not do that while an agent works.
 - Memories that OpenBot saved before stay in OpenBot, and connected agents do not use them. [You can copy them to Knowz](#bring-the-old-memories-of-openbot).

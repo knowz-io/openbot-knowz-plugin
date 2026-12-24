@@ -6,6 +6,7 @@ import { createInterface, type Interface } from "node:readline/promises";
 import { fileURLToPath } from "node:url";
 import { accountNamed, addAccount, listAccounts, openAccount, type SavedAccount } from "./accounts.ts";
 import { configExists, loadConfig, newConfig, profilesOf, saveConfig } from "./config.ts";
+import { routeOf } from "./credentials.ts";
 import { adapterState, runDoctor } from "./doctor.ts";
 import { MemoryError } from "./errors.ts";
 import { addressOf, addVault, connect, type Print } from "./manage.ts";
@@ -44,18 +45,18 @@ export async function start(options: StartOptions, print: Print): Promise<boolea
     if (!known || options.account) {
       const { profile, label } = await chooseAccount(options.account, known ? profilesOf(config) : [], questions, print);
       config.profile = profile;
-      plan.push(`Knowz account: ${label}`);
+      plan.push(routeOf(profile) === "local" ? "The memories are in a file on this computer. Nobody makes a backup of it" : `Knowz account: ${label}`);
     }
     let makeVault: (() => Promise<void>) | null = null;
     if (!known || options.vault || options.private) {
       const vaultId = options.private ? null : (options.vault ?? (await chooseVault(config.profile, questions)));
       if (vaultId === null) {
         config.newAgents.main = null;
-        plan.push("Each agent gets its own new Knowz vault");
+        plan.push("Each agent gets its own new vault");
       } else {
         const listed = config.vaults.find((vault) => vault.vaultId.toLowerCase() === vaultId.toLowerCase());
         const title = listed?.name ?? (vaultId === "" ? `new vault "${SHARED_TITLE}"` : `vault "${(await storeFor(config.profile).getVault(vaultId)).name}"`);
-        plan.push(`Agents without a vault use one Knowz memory together: ${title}`);
+        plan.push(`Agents without a vault use one memory together: ${title}`);
         makeVault = async () => {
           const wanted = { profile: config.profile, vaultId, title: SHARED_TITLE, description: "Memory that OpenBot agents use together." };
           config.newAgents.main = (listed ?? (await addVault(config, wanted, print))).name;
@@ -104,18 +105,19 @@ async function chooseAccount(wanted: string | undefined, inUse: string[], questi
       "signin",
       list.length > 0
         ? `Choose the Knowz account with one of these options:\n${list.join("\n")}\nTo sign in to another one, run: knowz-openbot account add`
-        : "This computer has no Knowz sign-in. Run this in a terminal, and approve it in the browser: knowz-openbot account add",
+        : "This computer has no Knowz sign-in. Run this in a terminal, and approve it in the browser: knowz-openbot account add\nFor memories on this computer only, without an account: knowz-openbot account add --route local",
     );
   }
   const names = [...accounts.map(({ profile }) => profile), ...others];
   const texts = [...accounts.map(({ label }) => label), ...others.map((name) => `The sign-in "${name}" of the Knowz command line`)];
   for (;;) {
-    const add = "Sign in to another Knowz account in the browser";
-    const question = "Which Knowz account should your agents use? You can add more for single agents later.";
-    const name = names.length === 0 ? undefined : names[await questions.choose(question, [...texts, add])];
-    if (!name) print("\nSign in to Knowz. The browser opens now.");
+    const add = [`Sign in to ${names.length > 0 ? "another" : "a"} Knowz account in the browser`, ...(accounts.some(({ route }) => route === "local") ? [] : ["No account. Keep the memories in a file on this computer"])];
+    const chosen = await questions.choose("Where should your agents remember? You can add more accounts for single agents later.", [...texts, ...add]);
+    const name = names[chosen];
+    const route = chosen > names.length ? "local" : "api";
+    if (!name && route === "api") print("\nSign in to Knowz. The browser opens now.");
     try {
-      return await openAccount(name ?? (await questions.pause(() => addAccount(print))));
+      return await openAccount(name ?? (await questions.pause(() => addAccount(print, route))));
     } catch (error) {
       if (!name || !(error instanceof MemoryError)) throw error;
       print(`\nThe sign-in "${name}" does not work now. ${error.message}`);
@@ -129,7 +131,7 @@ async function chooseVault(profile: string, questions: Questions | null): Promis
   const kinds = [
     "One memory for all agents. What one agent learns, the others know too",
     "A private memory for each agent",
-    "A Knowz vault that I already have, for all agents",
+    "A vault that I already have, for all agents",
   ];
   const kind = await questions.choose("How should your agents remember? You can change this for each agent later.", kinds);
   if (kind === 1) return null;
@@ -137,7 +139,7 @@ async function chooseVault(profile: string, questions: Questions | null): Promis
   if (kind === 0) {
     const old = vaults.find((vault) => vault.name.toLowerCase() === SHARED_TITLE.toLowerCase());
     if (!old) return "";
-    if (await questions.yes(`\nYou already have a Knowz vault "${old.name}". Use it again, with its memories?`)) return old.id;
+    if (await questions.yes(`\nYou already have a vault "${old.name}". Use it again, with its memories?`)) return old.id;
     process.stdout.write("Then choose one of the other two.\n");
     return chooseVault(profile, questions);
   }
