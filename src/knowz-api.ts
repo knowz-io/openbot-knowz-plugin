@@ -57,13 +57,13 @@ export interface KnowzApiOptions {
   timeoutMs?: number;
 }
 
-const DEFAULT_TIMEOUT_MS = 20_000;
-const MAX_RESPONSE_BYTES = 8 * 1024 * 1024;
+export const DEFAULT_TIMEOUT_MS = 20_000;
+export const MAX_RESPONSE_BYTES = 8 * 1024 * 1024;
 /** The folder of the notes that were memories of OpenBot. The rest of the path is the ID that OpenBot gave. */
 const ORIGINS = "openbot-memory/from-openbot";
 /** An agent waits for the answer, so a longer wait is reported as a limit. */
-const MAX_BUSY_WAIT_MS = 3_000;
-const MAX_BUSY_WAITS = 3;
+export const MAX_BUSY_WAIT_MS = 3_000;
+export const MAX_BUSY_WAITS = 3;
 
 interface RequestOptions {
   body?: unknown;
@@ -72,7 +72,7 @@ interface RequestOptions {
   once?: boolean;
 }
 
-interface Reply {
+export interface Reply {
   status: number;
   json: Record<string, unknown> | null;
   /** NaN when Knowz did not say how long to wait. */
@@ -296,7 +296,7 @@ export class KnowzApi implements MemoryStore {
   }
 }
 
-function dataOf(reply: Reply): unknown {
+export function dataOf(reply: Reply): unknown {
   const { status, json } = reply;
   if (status >= 200 && status < 300 && json && json.success !== false) return json.data;
   switch (status) {
@@ -354,26 +354,26 @@ function itemPath(id: string): string {
   return `/api/v1/knowledge/${encodeURIComponent(id)}`;
 }
 
-function requiredId(value: unknown): string {
+export function requiredId(value: unknown): string {
   if (typeof value === "string" && value) return value;
   throw new MemoryError("server", "Knowz sent an answer without an ID.");
 }
 
-function text(value: unknown): string {
+export function text(value: unknown): string {
   return typeof value === "string" ? value : "";
 }
 
-function asRecord(value: unknown): Record<string, unknown> | null {
+export function asRecord(value: unknown): Record<string, unknown> | null {
   return typeof value === "object" && value !== null && !Array.isArray(value)
     ? (value as Record<string, unknown>)
     : null;
 }
 
-function asList(value: unknown): unknown[] {
+export function asList(value: unknown): unknown[] {
   return Array.isArray(value) ? value : [];
 }
 
-function parseJson(raw: string): unknown {
+export function parseJson(raw: string): unknown {
   try {
     return JSON.parse(raw);
   } catch {
@@ -381,6 +381,6 @@ function parseJson(raw: string): unknown {
   }
 }
 
-function pause(milliseconds: number): Promise<void> {
+export function pause(milliseconds: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, milliseconds));
 }
