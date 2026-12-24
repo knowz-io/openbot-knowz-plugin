@@ -19,11 +19,9 @@ sw_vers -productVersion; node --version; ls -d /Applications/OpenBot.app; knowz-
 
 - The computer must be a Mac with OpenBot in `/Applications`. For OpenBot in a container or on another system, stop here, and point the user to the end of the README.
 - Node.js must be version 22.18 or later. If it is missing or older, ask the user to install it from https://nodejs.org, and wait. If the computer has Homebrew, you can offer to run `brew install node`.
-- It is normal when `knowz-openbot` is missing. The next step installs it.
+- It is normal when `knowz-openbot` is missing. The next step installs it. If it shows a version, the plugin is there already, and the next step updates it. Then ask the user first, and end your turn.
 
 ## 2. Install the plugin
-
-Run this also when `knowz-openbot` is there already, because it updates the plugin:
 
 ```bash
 npx --yes --allow-git=all github:knowz-io/openbot-knowz-plugin install
@@ -33,7 +31,7 @@ The last line but one says where `knowz-openbot` is. If your shell does not find
 
 ## 3. Ask the user
 
-Run `knowz-openbot show`. "Not set up" is the normal answer. If it lists agents instead, tell the user that the memory is set up already. Ask only if you may update it, tell them about the restart below, and go to step 5.
+Run `knowz-openbot show`. "Not set up" is the normal answer, also when the command ends with an error code. If it lists agents instead, tell the user that the memory is set up already. Ask only if you may connect the agents again, tell them about the restart below, and go to step 5.
 
 Run `knowz-openbot accounts --json`. `accounts` has the sign-ins that are in use here. `not_opened` has the names of sign-ins of the Knowz command line on this computer.
 
@@ -46,7 +44,9 @@ Then send **one message** with these two questions and the facts below, and **en
 
 Facts for the user:
 
-- OpenBot has to close and open again once. It does not do that while an agent works.
+- OpenBot has to restart. It opens, closes once more, and opens again, so the user waits for the second time. It does not close while an agent works.
+- A small program of Knowz starts at each login and runs in the background. The agents reach their memory through it.
+- Two skills go to `~/.agents/skills`. They tell agents how to use and change this memory, and other AI agents on this computer can read them too.
 - What OpenBot remembers now stays in OpenBot, and the agents do not see it any more. After the setup, the user can copy it with `knowz-openbot settings`, under **What OpenBot remembered before**. `knowz-openbot disconnect` brings the old memory back.
 - Only for a sign-in from `not_opened`: macOS can ask if `node` may use it. The user then enters the login password of the Mac and chooses **Always Allow**.
 
@@ -54,25 +54,25 @@ Facts for the user:
 
 **A sign-in that is in one of the lists:** go to step 5.
 
-**This computer only:** run `knowz-openbot account add --route local`. It asks nothing. The name of the account is in the output, such as `local`. Go to step 5, which also makes the vault.
+**This computer only:** run `knowz-openbot account add --route local`. It asks nothing. The name of the account is in the output, such as `local`. The output also names `vault add`. You do not need that here, because step 5 makes the vault.
 
-**A new sign-in:** the command prints the address of a page and a code. Then it waits for the user, for up to 15 minutes. You may see its output only when it ends, and that is too late for the user. So run it in the background, and read what it prints:
+**A new sign-in:** the command prints the address of a page and a code. Then it waits for the user, for up to 15 minutes. You may see its output only when it ends, and that is too late for the user. So run it in the background, and read what it prints. With `BROWSER=none`, no page opens before the user has seen the code:
 
 ```bash
 out="$(mktemp)"
-knowz-openbot account add > "$out" 2>&1 < /dev/null &
+BROWSER=none knowz-openbot account add > "$out" 2>&1 < /dev/null &
 sleep 5; echo "$out"; cat "$out"
 ```
 
 If the address is not there yet, read the file again. Then send the user a message with all of this, and **end your turn**, because a message in the middle of your work can stay hidden:
 
-- **The address and the code**, both as they are in the file. The page opens by itself. If it does not, the user opens the address.
+- **The address and the code**, both as they are in the file. The user opens the address.
 - The user signs in there, or makes an account, and compares the code on the page with the code in this chat. If they are not the same, the user must not approve.
 - The page says **Knowz CLI**. That is right, because Knowz uses the same sign-in for its command line and for this plugin.
 - Under **Vault access**, the user decides what this plugin can open. Say what each choice means: **All vaults** is every vault of the account, also later ones, and the plugin can make a new vault for the memory. With **Selected vaults**, Knowz refuses all others, and the agents remember in one that is there already. **No vaults** does not work here.
 - After **Approve device**, the user comes back to this chat and says so.
 
-When the user is back, read the file again. `Added the account` means that it worked, and the name of the sign-in is next to it, such as `openbot`. If it says that nobody approved in time, begin this step again, and show the new code. If the file still ends with the address, wait 10 seconds and read it once more. If nothing is new then, your tools have stopped the command, and the user has to run `knowz-openbot account add` in the Terminal app.
+When the user is back, read the file again. `Added the account` means that it worked, and the name of the sign-in is next to it, such as `openbot`. If it says that nobody approved in time, begin this step again, and show the new code. If the file still ends with the address, wait 10 seconds and read it once more. If nothing is new then, your tools have stopped the command, and the user has to run `knowz-openbot account add` in the Terminal app. There, the page opens by itself.
 
 ## 5. Connect the agents
 
@@ -90,15 +90,15 @@ A sign-in with **Selected vaults** needs the third one, because it cannot make a
 It ends in one of three ways:
 
 - **`NOT FINISHED YET`**: an agent works in OpenBot, or worked a short time ago. If you are an OpenBot agent, that is you, and this is normal. A program in the background does the last step. Tell the user what the message says: how to do it now, when it happens by itself, and how to see the result. Then **end your turn**. Do not wait, do not quit OpenBot yourself, and do not check the result in this chat.
-- **Lines with `ok`** and no `FAIL`: your agents are connected. Go to step 6.
+- **Lines with `ok`** and no `FAIL`: the agents are connected. Go to step 6. If it says that OpenBot stays open, tell the user that too.
 - **A line with `FAIL`**, or another message: show it to the user. It says what to do.
 
 ## 6. Check the result
 
 Run `knowz-openbot doctor`. This is also the first command when the user comes back in a new chat after the restart.
 
-- All lines begin with `ok`: tell the user that it works, and how to try it. In a chat with one agent: "Remember that I drink oat milk." Then in a new chat: "What should I order for coffee?"
-- `wait`: the background step is not done. Tell the user, and end your turn.
+- `ok` at the beginning of the lines, and no `FAIL` or `wait`: tell the user that it works, and how to try it. A line with `skip` is a check that is not possible here, and a line that is indented belongs to the one above it. In a chat with one agent: "Remember that I drink oat milk." Then in a new chat: "What should I order for coffee?"
+- `wait`: the background step is not done. Tell the user, and end your turn. OpenBot counts as busy while any other program runs below it, for example a server that an agent has started. That can hold the step up until it gives up after two hours. Then the user quits OpenBot.
 - `FAIL`: the line names the command that repairs it. If it restarts OpenBot, ask the user first.
 
 Never say that it works before the doctor says so.
