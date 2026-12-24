@@ -9,7 +9,7 @@
 - **Several Knowz accounts** work side by side, for example one for work and one for home.
 - A failed save is reported as failed. Nothing is queued, and nothing is saved in OpenBot instead.
 
-Tested with OpenBot 0.94.0. OpenBot shows this memory under the name "Hindsight", because it has no place where a plugin can add a name of its own. No Hindsight account is used.
+Tested with OpenBot 0.94.0 and 0.95.0. OpenBot shows this memory under the name "Hindsight", because it has no place where a plugin can add a name of its own. No Hindsight account is used.
 
 ## Install
 
@@ -115,14 +115,14 @@ The settings page has the same under **Old memories of OpenBot**. OpenBot closes
 
 ### New agents
 
-OpenBot has no setting for the memory of new agents. Run `knowz-openbot connect` after you make one. It restarts OpenBot. On the settings page, you choose which vault such agents get.
+OpenBot has no setting for the memory of new agents. After you make one, press "Connect new agents" on the settings page, or run `knowz-openbot connect`. Both close and open OpenBot. The column **New agents** on the page says which vaults such agents get.
 
 ## What happens by itself, and what does not
 
 | | |
 | --- | --- |
 | **Always** | A `remember` or `search_memories` call of a connected agent goes to Knowz and never to OpenBot's memory. |
-| **The model decides** | Whether to search or save at all, and in which of its vaults. OpenBot 0.94.0 loads nothing from an outside memory before a turn. |
+| **The model decides** | Whether to search or save at all, and in which of its vaults. OpenBot loads nothing from an outside memory before a turn. |
 | **Does not happen** | OpenBot's background memory review saves nothing while an outside memory is selected. |
 | **Stays in OpenBot** | Chats, and the memory of group channels. A forgotten fact can still be in an old chat, and OpenBot can search old chats. |
 

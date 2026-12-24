@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.6.0
+## 0.5.0
 
 - **`sync` brings the old memories of OpenBot into Knowz.** It shows the list first. A second run adds only what is new, and does not bring back what was corrected, moved or forgotten in Knowz.
 - **A new settings page.** It shows all vaults and all agents in one chart, and one click gives an agent no access, read, or read and write. You can change many agents at once, copy the access of an agent, make a vault, bring the old memories, connect new agents and sign in to an account.
