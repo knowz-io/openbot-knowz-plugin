@@ -67,8 +67,13 @@ test("a save goes to the vault that the agent names, and without a name to the m
   const plain = await memory("retain", { content: "Acme pays in euros." });
   assert.equal(plain.json.vault, "work");
   assert.deepEqual(plain.json.other_vaults, [{ vault: "acme", belongs_here: "Decisions, contacts and deadlines of Acme" }]);
+  // The words fit "acme", so the answer names the next step. A fact without such words gets the general advice.
+  assert.match(plain.json.next_step, /belong in "acme".*knowz_memory_move/u);
+  const other = await memory("retain", { content: "The printer is on the second floor." });
+  assert.equal(other.json.next_step, undefined);
+  assert.match(other.json.check, /If a rule below fits/u);
   assert.equal((await tool("move", { id: plain.json.id, vault: "acme" })).json.memory.vault, "acme");
-  assert.deepEqual(company.textsIn(ids.work), []);
+  assert.deepEqual(company.textsIn(ids.work), ["The printer is on the second floor."]);
 });
 
 test("no tool reaches a vault that the agent does not have, or writes to a read-only one", async (t) => {

@@ -23,6 +23,8 @@ export interface Selection {
 
 /** Each vault costs one search by meaning, and results of unrelated vaults hide the right one. */
 const MAX_SEARCHED = 4;
+/** The name of a vault says more than one word of its rule. */
+const NAME_WEIGHT = 3;
 
 export function accessOf(config: AdapterConfig, agent: AgentConfig): Access {
   const vault = (name: string, write: boolean): Scope => {
@@ -46,6 +48,21 @@ export function scopeForSave(config: AdapterConfig, access: Access, bankId: stri
   return bankScope(config, access, bankId) ?? access.scopes[0];
 }
 
+/** The vault for a saved fact when the words of the fact fit its name or rule clearly better than the vault that has it. */
+export function betterScope(access: Access, used: string, fact: string): Scope | undefined {
+  const fits = new Map(access.scopes.filter((scope) => scope.write || scope.name === used).map((scope) => [scope, fitOf(scope, fact)]));
+  const [best] = [...fits].sort(([, left], [, right]) => right - left);
+  const now = [...fits].find(([scope]) => scope.name === used)?.[1] ?? 0;
+  return best && best[1] >= NAME_WEIGHT && best[1] > now ? best[0] : undefined;
+}
+
+/** How many words of a text are in the name and the rules of a vault. */
+function fitOf(scope: Scope, text: string): number {
+  const words = new Set(wordsOf(text, 2));
+  const hits = (rule: string, shortest = 4) => [...new Set(wordsOf(rule, shortest))].filter((word) => words.has(word)).length;
+  return hits(scope.name, 2) * NAME_WEIGHT + hits(scope.search) + hits(scope.save);
+}
+
 /**
  * Where a search looks when the agent names no vault. With a few vaults: in all of them. With many:
  * in the main vault and in the ones whose name or rule fits the words of the question best.
@@ -53,10 +70,7 @@ export function scopeForSave(config: AdapterConfig, access: Access, bankId: stri
 export function scopesForSearch(config: AdapterConfig, access: Access, query: string, bankId: string | undefined): Selection {
   const only = bankScope(config, access, bankId);
   if (only) return { scopes: [only], left: [] };
-  const words = new Set(wordsOf(query, 2));
-  const hits = (text: string, shortest = 4) => [...new Set(wordsOf(text, shortest))].filter((word) => words.has(word)).length;
-  const [main, ...others] = access.scopes
-    .map((scope, order) => ({ scope, order, fit: hits(scope.name, 2) * 3 + hits(scope.search) + hits(scope.save) }));
+  const [main, ...others] = access.scopes.map((scope, order) => ({ scope, order, fit: fitOf(scope, query) }));
   const best = others.sort((left, right) => right.fit - left.fit || left.order - right.order);
   const searched = [main!, ...best.slice(0, MAX_SEARCHED - 1)].sort((left, right) => right.fit - left.fit || left.order - right.order);
   return { scopes: searched.map((entry) => entry.scope), left: best.slice(MAX_SEARCHED - 1).map((entry) => entry.scope) };

@@ -133,7 +133,7 @@ export class MemoryService {
   /** Replaces the whole text of a short memory, or the piece `old` of a note of any length. */
   async correct(access: Access, id: string, content: string, old?: string): Promise<Memory> {
     const { scope } = await this.#writable(access, id);
-    return this.#inVault(scope.vaultId, async () => {
+    const change = async () => {
       const api = this.api(scope.profile);
       // Read here, so two changes at the same moment do not undo each other.
       const item = await api.getItem(id);
@@ -145,7 +145,8 @@ export class MemoryService {
         changeReason: "Corrected by an OpenBot agent",
       });
       return this.#confirm(id, scope, text);
-    });
+    };
+    return this.#inVault(scope.vaultId, () => settled(change));
   }
 
   async forget(access: Access, id: string): Promise<Memory> {
@@ -160,7 +161,8 @@ export class MemoryService {
     const to = writable(scopeNamed(access, target));
     if (sameId(to.vaultId, from.vaultId)) return memory;
     if (to.profile === from.profile) {
-      await this.api(to.profile).updateItem(id, { vaultId: to.vaultId, changeReason: `Moved to ${to.name} by an OpenBot agent` });
+      const api = this.api(to.profile);
+      await settled(() => api.updateItem(id, { vaultId: to.vaultId, changeReason: `Moved to ${to.name} by an OpenBot agent` }));
       return this.#confirm(id, to, memory.text);
     }
     // Knowz cannot move between accounts. The old one goes only after the new one is confirmed.
@@ -205,7 +207,7 @@ export class MemoryService {
 
   async #delete(id: string, scope: Scope): Promise<void> {
     const api = this.api(scope.profile);
-    await api.deleteItem(id);
+    await settled(() => api.deleteItem(id));
     if (await api.getItem(id)) throw new MemoryError("server", "Knowz still has this memory. It is not deleted.");
   }
 
@@ -323,6 +325,19 @@ function checkedText(content: string): string {
     throw new MemoryError("invalid", `The memory text is longer than ${MAX_MEMORY_CHARS} characters. Save one short fact.`);
   }
   return text;
+}
+
+/** Knowz refuses a change while it still works on a note, for example just after the save. Nothing is changed then. */
+async function settled<T>(change: () => Promise<T>): Promise<T> {
+  for (const waitMs of [300, 600, 1_200, 2_400]) {
+    try {
+      return await change();
+    } catch (error) {
+      if (!(error instanceof MemoryError && error.kind === "busy")) throw error;
+    }
+    await new Promise((resolve) => setTimeout(resolve, waitMs));
+  }
+  return change();
 }
 
 /** A shortened note could come back without its end, so the whole text can only be replaced for a short one. */

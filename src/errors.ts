@@ -6,6 +6,7 @@ export type FailureKind =
   | "forbidden"
   | "not-found"
   | "limit"
+  | "busy"
   | "network"
   | "timeout"
   | "server";

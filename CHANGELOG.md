@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.4.1
+
+- A change just after a save works. Knowz can still work on the note then and refuses the change (HTTP 409), so the plugin now tries again for a few seconds.
+- After a plain `remember`, the answer names the better vault and the next step when the words of the fact fit another vault. Before, it gave general advice, and a small model could leave the fact in the main vault.
+
 ## 0.4.0
 
 - **Protected vaults:** agents can read them, and no agent can change them. Use the settings page, or `vault set <name> --protect`.
