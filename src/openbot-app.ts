@@ -1,8 +1,8 @@
 import { type ChildProcess, execFileSync, spawn } from "node:child_process";
-import { existsSync, readlinkSync, statSync } from "node:fs";
-import { homedir } from "node:os";
+import { closeSync, existsSync, mkdtempSync, openSync, readlinkSync, rmSync, statSync } from "node:fs";
+import { Socket } from "node:net";
+import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
-import type { Readable, Writable } from "node:stream";
 import { MemoryError } from "./errors.ts";
 import { pause } from "./helpers.ts";
 
@@ -26,11 +26,13 @@ const QUIET_MS = 60_000;
 const ANSWER_MS = 60_000;
 /** While its window loads, OpenBot can lose a question. Asking again is safe then. */
 const START_ANSWER_MS = 3_000;
+/** How long OpenBot may work before it stays open. */
+const CLOSE_MS = 2 * 60_000;
 
 /** OpenBot can have agents that work, and a restart would stop them. */
 export class OpenBotBusy extends MemoryError {
   constructor() {
-    super("config", "An agent of OpenBot works, or worked a short time ago, and a restart would stop it. When your agents are done, quit OpenBot yourself, then try again. To connect without waiting for it here: knowz-openbot connect --later");
+    super("config", "An agent of OpenBot works, or worked a short time ago, and a restart would stop it. When your agents are done, quit OpenBot yourself, then try again.");
   }
 }
 
@@ -42,14 +44,17 @@ class NoAnswer extends MemoryError {
 
 export class OpenBotApp {
   readonly #child: ChildProcess;
+  readonly #questions: Socket;
+  readonly #answers: Socket;
   readonly #waiting = new Map<number, { resolve: (value: any) => void; reject: (error: Error) => void }>();
   #sent = 0;
   #session = "";
 
-  private constructor(child: ChildProcess) {
+  private constructor(child: ChildProcess, questions: Socket, answers: Socket) {
     this.#child = child;
+    this.#questions = questions;
+    this.#answers = answers;
     let rest = "";
-    const answers = child.stdio[4] as Readable;
     answers.setEncoding("utf8");
     answers.on("data", (chunk: string) => {
       const parts = (rest + chunk).split("\0");
@@ -59,16 +64,20 @@ export class OpenBotApp {
     const lost = () => {
       for (const call of this.#waiting.values()) call.reject(problem("OpenBot closed before it was set up."));
       this.#waiting.clear();
+      this.#letGo();
     };
     child.on("exit", lost);
     child.on("error", lost);
     // Writing to a program that has ended is reported by the exit above.
-    (child.stdio[3] as Writable).on("error", () => undefined);
+    questions.on("error", () => undefined);
   }
 
   static async start(): Promise<OpenBotApp> {
     const args = ["--remote-debugging-pipe", ...(profile() ? [`--user-data-dir=${profile()}`] : [])];
-    const opened = new OpenBotApp(spawn(program(), args, { stdio: ["ignore", "ignore", "ignore", "pipe", "pipe"] }));
+    const { ends, questions, answers } = openPipes();
+    // In a group of its own, because launchd ends the programs in the group of a job together with the job.
+    const opened = new OpenBotApp(spawn(program(), args, { stdio: ["ignore", "ignore", "ignore", ...ends], detached: true }), questions, answers);
+    ends.forEach(closeSync);
     try {
       await opened.#findWindow();
       return opened;
@@ -92,14 +101,45 @@ export class OpenBotApp {
     return this.#run(`openbot.${method}(...${JSON.stringify(args)})`);
   }
 
+  /** Quits this OpenBot, but not while an agent works: somebody can have begun a chat in it. False when it stays open for that. */
+  async close(limitMs = CLOSE_MS): Promise<boolean> {
+    for (const end = Date.now() + limitMs; !this.#ended() && (await this.#agentWorks()); await pause(1_000)) {
+      if (Date.now() < end) continue;
+      this.#letGo();
+      return false;
+    }
+    await this.quit();
+    return true;
+  }
+
+  /**
+   * What OpenBot itself says. The programs below it do not show it here: after each start, OpenBot runs the program
+   * of every kind of agent to list its models, and some stay for minutes. Without an answer, an agent may work.
+   */
+  async #agentWorks(): Promise<boolean> {
+    const now = await this.call("agent.getRuntimeSnapshot", "local").catch(() => null);
+    if (!Array.isArray(now?.work) || !Array.isArray(now.activeTurns)) return true;
+    const running = now.work.filter((entry: { status: string }) => entry.status !== "failed");
+    return [running, now.activeTurns, now.subagentTurns, now.backgroundWork].some((list) => list?.length > 0);
+  }
+
+  /** From here on, OpenBot runs without this program. */
+  #letGo(): void {
+    this.#questions.destroy();
+    this.#answers.destroy();
+    this.#child.unref();
+  }
+
+  #ended(): boolean {
+    return this.#child.exitCode !== null || this.#child.signalCode !== null;
+  }
+
   async quit(): Promise<void> {
     const ended = new Promise((resolve) => this.#child.once("exit", resolve));
-    if (this.#child.exitCode !== null || this.#child.signalCode !== null) return;
+    if (this.#ended()) return;
     this.#child.kill("SIGTERM");
     await Promise.race([ended, new Promise((resolve) => setTimeout(resolve, 20_000).unref())]);
-    if (this.#child.exitCode === null && this.#child.signalCode === null) {
-      throw problem("OpenBot did not close. Quit it, then open it again.");
-    }
+    if (!this.#ended()) throw problem("OpenBot did not close. Quit it, then open it again.");
   }
 
   async #run(expression: string, limitMs = ANSWER_MS): Promise<any> {
@@ -117,7 +157,7 @@ export class OpenBotApp {
       return await new Promise((resolve, reject) => {
         this.#waiting.set(id, { resolve, reject });
         timer = setTimeout(() => reject(new NoAnswer()), limitMs);
-        (this.#child.stdio[3] as Writable).write(`${JSON.stringify({ id, method, params, ...(this.#session ? { sessionId: this.#session } : {}) })}\0`);
+        this.#questions.write(`${JSON.stringify({ id, method, params, ...(this.#session ? { sessionId: this.#session } : {}) })}\0`);
       });
     } finally {
       clearTimeout(timer);
@@ -130,6 +170,25 @@ export class OpenBotApp {
     if (!call) return;
     if (answer.error) call.reject(problem(`OpenBot refused: ${answer.error.message}`));
     else call.resolve(answer.result);
+  }
+}
+
+/**
+ * OpenBot quits when the pipe with the questions ends, also when an agent works. So it gets both ends of both pipes,
+ * and they never end. The pipes have a name for a moment only, in a folder that only this user can open.
+ */
+function openPipes(): { ends: number[]; questions: Socket; answers: Socket } {
+  const folder = mkdtempSync(join(tmpdir(), "knowz-openbot-"));
+  try {
+    const [first, second] = [join(folder, "questions"), join(folder, "answers")];
+    execFileSync("mkfifo", ["-m", "600", first, second], { stdio: "pipe" });
+    return {
+      ends: [openSync(first, "r+"), openSync(second, "r+")],
+      questions: new Socket({ fd: openSync(first, "w"), readable: false, writable: true }),
+      answers: new Socket({ fd: openSync(second, "r"), readable: true, writable: false }),
+    };
+  } finally {
+    rmSync(folder, { recursive: true });
   }
 }
 
@@ -152,16 +211,34 @@ export function openBotBusy(): boolean {
   // OpenBot sets this for the commands of its agents.
   if (process.env.OPENBOT_AGENT_PROCESS === "1") return true;
   const written = statSync(join(dataDirectory(), "openbot.db-wal"), { throwIfNoEntry: false })?.mtimeMs ?? 0;
-  return Date.now() - written < QUIET_MS || programsBelow(pid).some((path) => !OWN_PROGRAM.test(path));
+  return Date.now() - written < QUIET_MS || agentPrograms(pid).length > 0;
+}
+
+/**
+ * The same for the background step. When the command of an agent began it, and no program stayed after that command,
+ * the check above does not see this kind of agent. Then only a person can say that it is done, by quitting OpenBot.
+ */
+export function busyCheck(begunByAgent: boolean): () => boolean {
+  let unseen = begunByAgent;
+  let before: number[] = [];
+  return () => {
+    const pid = runningPid();
+    if (pid === null) return false;
+    const now = agentPrograms(pid);
+    if (now.some((id) => before.includes(id))) unseen = false;
+    before = now;
+    return unseen || openBotBusy();
+  };
 }
 
 const OWN_PROGRAM = /\/OpenBot\.app\/Contents\/|^\/usr\/bin\/caffeinate$/u;
 
-function programsBelow(pid: number): string[] {
+/** The process IDs. */
+function agentPrograms(pid: number): number[] {
   const all = execFileSync("ps", ["-axo", "pid=,ppid=,comm="], { stdio: "pipe" }).toString().matchAll(/^ *(\d+) +(\d+) +(.*)$/gmu);
   const programs = [...all].map(([, own, parent, path]) => ({ pid: Number(own), parent: Number(parent), path: path! }));
-  const below = (parent: number): string[] => programs.filter((entry) => entry.parent === parent).flatMap((entry) => [entry.path, ...below(entry.pid)]);
-  return below(pid);
+  const below = (parent: number): typeof programs => programs.filter((entry) => entry.parent === parent).flatMap((entry) => [entry, ...below(entry.pid)]);
+  return below(pid).flatMap((entry) => (OWN_PROGRAM.test(entry.path) ? [] : [entry.pid]));
 }
 
 /** Quits OpenBot in the clean way. That stops agents that work, and OpenBot asks nobody before a quit from outside. */
@@ -170,16 +247,25 @@ export async function quitOpenBot(): Promise<void> {
   if (pid === null) return;
   if (openBotBusy()) throw new OpenBotBusy();
   process.kill(pid, "SIGTERM");
-  await until("OpenBot to close", async () => runningPid() === null);
+  await until("OpenBot to close", async () => runningPid() === null).catch((error: unknown) => {
+    openOpenBot();
+    throw error;
+  });
 }
 
+/** When OpenBot is slow to close, a small program waits for that up to 10 minutes, because this one can end before. */
 export function openOpenBot(): void {
+  if (profile()) return;
   // Without -n, macOS only shows another copy of OpenBot when one is open, and this one stays closed.
-  if (!profile()) execFileSync("open", ["-n", "-a", app()], { stdio: "pipe" });
+  const args = ["-n", "-a", app()];
+  const pid = runningPid();
+  if (pid === null) execFileSync("open", args, { stdio: "pipe" });
+  else spawn("/bin/sh", ["-c", `for i in $(seq 600); do kill -0 ${pid} || exec open "$@"; sleep 1; done`, "sh", ...args], { detached: true, stdio: "ignore" }).unref();
 }
 
 /** OpenBot keeps a link with the name "<computer>-<process ID>" in its data folder while it runs. */
 function runningPid(): number | null {
+  // Not in the `try`, so that a test without its own profile fails here.
   const lock = join(dataDirectory(), "SingletonLock");
   try {
     const pid = Number(readlinkSync(lock).split("-").at(-1));

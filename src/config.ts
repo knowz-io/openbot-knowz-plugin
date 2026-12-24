@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { z } from "zod";
 import { MemoryError } from "./errors.ts";
 import { adapterDirectory, ownAccountsDirectory, writePrivateFile } from "./files.ts";
+import { oneLine } from "./helpers.ts";
 
 export const DEFAULT_PORT = 8791;
 export const MAX_RULE_CHARS = 300;
@@ -13,7 +14,6 @@ const MAX_LOG_BYTES = 4_000_000;
 export const VaultName = z
   .string()
   .regex(/^[a-z0-9][a-z0-9-]{0,47}$/u, "Use lowercase letters, digits and hyphens for a vault name, at most 48 characters.");
-const oneLine = (text: string) => text.replace(/\s+/gu, " ").trim();
 /** Goes into the log and into lists, so it is one line too. */
 export const AgentName = z.string().transform(oneLine).pipe(z.string().min(1).max(120));
 /** A rule goes to the model on one line of a list, so it cannot look like a new section. */

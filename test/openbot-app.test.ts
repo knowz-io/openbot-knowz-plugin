@@ -4,7 +4,7 @@ import { mkdirSync, mkdtempSync, rmSync, symlinkSync, utimesSync, writeFileSync 
 import { hostname, tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import { openBotBusy, openOpenBot, quitOpenBot } from "../src/openbot-app.ts";
+import { busyCheck, openBotBusy, openOpenBot, quitOpenBot } from "../src/openbot-app.ts";
 
 /** Stands in for the app: a helper of its own runs all the time, and the program of an agent until a line comes in. */
 const STAND_IN = `const { spawn } = require("node:child_process");
@@ -35,7 +35,11 @@ test("OpenBot is quit only when no agent works", { skip: process.platform !== "d
 
   writtenBefore(3_600);
   assert.equal(openBotBusy(), true, "an agent that thinks or waits for a long time writes nothing");
-  await assert.rejects(quitOpenBot(), /quit OpenBot yourself/u);
+  await assert.rejects(quitOpenBot(), (error: Error) => /quit OpenBot yourself/u.test(error.message) && !/--later/u.test(error.message));
+  const [seen, unseen] = [busyCheck(true), busyCheck(true)];
+  assert.equal(seen(), true);
+  assert.equal(seen(), true, "a program that is still there at the second look is not a command that ran for a moment");
+  assert.equal(unseen(), true);
   const released = says();
   openbot.stdin.write("\n");
   assert.equal(await released, "released");
@@ -48,9 +52,13 @@ test("OpenBot is quit only when no agent works", { skip: process.platform !== "d
   delete process.env.OPENBOT_AGENT_PROCESS;
 
   assert.equal(openBotBusy(), false);
+  assert.equal(seen(), false, "the program of the agent was there, and OpenBot has ended it");
+  assert.equal(unseen(), true, "an agent asked for the step, and no program of an agent was ever there");
+  assert.equal(busyCheck(false)(), false, "a person asked for it");
   await quitOpenBot();
   assert.equal(await ended, "SIGTERM");
   assert.equal(openBotBusy(), false, "closed");
+  assert.equal(unseen(), false, "closed by the person");
 });
 
 test("a test cannot reach the OpenBot of the user", async () => {

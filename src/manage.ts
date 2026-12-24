@@ -19,7 +19,7 @@ import { forgetSignIn, profiles } from "./credentials.ts";
 import { adapterState } from "./doctor.ts";
 import { MemoryError } from "./errors.ts";
 import { sameId } from "./helpers.ts";
-import { cancelLater } from "./later.ts";
+import { cancelLater, refuseWhileWaiting } from "./later.ts";
 import { OpenBotApp, OpenBotBusy, openBotBusy, openOpenBot, quitOpenBot, requireOpenBot } from "./openbot-app.ts";
 import { type MemoryStore, storeFor } from "./store.ts";
 import type { Vault } from "./knowz-api.ts";
@@ -196,7 +196,7 @@ export async function connect(print: Print, inBackground = false): Promise<boole
   const config = loadConfig();
   await adapterState(config);
   if (!inBackground) stopWaiting();
-  const result = await inOpenBot((openbot) => connectAgents(openbot, addressOf(config), (agent) => admit(agent, print)));
+  const result = await inOpenBot((openbot) => connectAgents(openbot, addressOf(config), (agent) => admit(agent, print)), print);
   for (const vault of new Set(result.connected.map((agent) => agent.vault))) {
     const names = result.connected.filter((agent) => agent.vault === vault).map((agent) => agent.name);
     print(`Main vault "${vault}": ${names.join(", ")}`);
@@ -220,7 +220,7 @@ export async function disconnect(print: Print): Promise<void> {
   requireOpenBot();
   const address = addressOf(loadConfig());
   stopWaiting();
-  const changed = await inOpenBot((openbot) => disconnectAgents(openbot, address));
+  const changed = await inOpenBot((openbot) => disconnectAgents(openbot, address), print);
   print(`OpenBot memory is back for: ${changed.join(", ") || "no agent"}. What was saved in Knowz stays in Knowz.`);
 }
 
@@ -231,23 +231,26 @@ function stopWaiting(): void {
 }
 
 /** OpenBot shows its own memories only to its window, so this restarts it too. */
-export async function readOldMemories(): Promise<OldMemory[]> {
+export async function readOldMemories(print: Print): Promise<OldMemory[]> {
   requireOpenBot();
+  refuseWhileWaiting();
   const address = addressOf(loadConfig());
-  return inOpenBot((openbot) => oldMemories(openbot, address));
+  return inOpenBot((openbot) => oldMemories(openbot, address), print);
 }
 
-/** Restarts OpenBot to change its settings, and always opens it again in the normal way. */
-async function inOpenBot<T>(run: (openbot: OpenBotApp) => Promise<T>): Promise<T> {
+/** Restarts OpenBot to change its settings, and opens it again in the normal way, or leaves it open for an agent that works. */
+async function inOpenBot<T>(run: (openbot: OpenBotApp) => Promise<T>, print: Print): Promise<T> {
   await quitOpenBot();
+  let closed = true;
   try {
     const openbot = await OpenBotApp.start();
     try {
       return await run(openbot);
     } finally {
-      await openbot.quit();
+      closed = await openbot.close();
+      if (!closed) print("OpenBot stays open, because an agent works in it. When the agent is done, quit OpenBot and open it again.");
     }
   } finally {
-    openOpenBot();
+    if (closed) openOpenBot();
   }
 }

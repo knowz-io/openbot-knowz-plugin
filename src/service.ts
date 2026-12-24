@@ -72,6 +72,7 @@ export function installService(): void {
 export function startJob(args: string[]): void {
   requireMac();
   writePrivateFile(jobPath(), servicePlist(jobLabel(), args, false));
+  stop(jobLabel());
   execFileSync("launchctl", ["bootstrap", domain(), jobPath()], { stdio: "pipe" });
 }
 

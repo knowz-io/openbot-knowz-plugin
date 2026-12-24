@@ -411,6 +411,7 @@ function oldMemories() {
     body.push(make("p", { role: "status" }, known ? `${work.message} ${work.done} of ${work.total}.` : work.message), make("progress", known ? { max: work.total, value: work.done, "aria-label": work.message } : { "aria-label": work.message }));
   } else {
     if (work?.state === "failed") body.push(make("p", { className: "problem", role: "alert" }, work.message));
+    else if (work?.message) body.push(make("p", { role: "status" }, work.message));
     if (work?.copied) {
       const { copied, there, failed } = work.copied;
       body.push(make("p", { role: "status" }, `Copied ${count(copied, "memory", "memories")}.${there > 0 ? ` ${there} ${there === 1 ? "was" : "were"} in Knowz already.` : ""}${failed.length > 0 ? ` ${failed.length} not copied: ${failed[0].reason}` : ""}`));

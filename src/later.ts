@@ -1,10 +1,12 @@
+import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
+import { z } from "zod";
 import { MemoryError, toMemoryError } from "./errors.ts";
 import { adapterDirectory, writePrivateFile } from "./files.ts";
-import { pause } from "./helpers.ts";
+import { oneLine, parseJson, pause } from "./helpers.ts";
 import type { Print } from "./manage.ts";
-import { OpenBotBusy } from "./openbot-app.ts";
+import { OpenBotBusy, openOpenBot } from "./openbot-app.ts";
 import { removeJob, startJob } from "./service.ts";
 
 /**
@@ -16,16 +18,18 @@ import { removeJob, startJob } from "./service.ts";
 const LIMIT_MS = 2 * 60 * 60_000;
 const PAUSE_MS = 5_000;
 
-export const WHEN = "To do it now, the user quits OpenBot when the agents are done, and it opens again by itself. Without that, it restarts about 10 minutes after the last agent has finished, or 30 minutes with Codex.";
+const AGAIN = "To try again: knowz-openbot connect --later";
+export const WHEN = "To do it now, the user quits OpenBot when the agents are done. Without that, it restarts about 10 minutes after the last agent has finished, or 30 minutes with some agents such as Codex. OpenBot opens, closes once more, and opens again. The user waits for the second time.";
 
-interface Result {
-  state: "waiting" | "connecting" | "done" | "failed";
+const Result = z.object({
+  state: z.enum(["waiting", "connecting", "done", "failed"]),
   /** The process that waits and connects. */
-  pid: number;
+  pid: z.number(),
   /** When it gives up, or when it ended. */
-  time: number;
-  lines: string[];
-}
+  time: z.number(),
+  lines: z.array(z.string()),
+});
+type Result = z.infer<typeof Result>;
 
 export interface Waiting {
   busy: () => boolean;
@@ -39,12 +43,13 @@ const resultPath = () => join(adapterDirectory(), "connect.json");
 /** Starts the background step, and returns when it gives up at the latest. */
 export async function connectLater(): Promise<string> {
   cancelLater();
-  startJob(["connect", "--wait"]);
+  startJob(["connect", "--wait", ...(process.env.OPENBOT_AGENT_PROCESS === "1" ? ["--begun-by-agent"] : [])]);
   for (let attempt = 0; attempt < 40; attempt += 1) {
     const result = readResult();
     if (result) return clock(result.time);
     await pause(250);
   }
+  removeJob();
   throw new MemoryError("config", "The background step did not start. When no agent works, run in a terminal: knowz-openbot connect");
 }
 
@@ -52,7 +57,11 @@ export async function connectLater(): Promise<string> {
 export async function connectWhenQuiet({ busy, connect, limitMs = LIMIT_MS, pauseMs = PAUSE_MS }: Waiting): Promise<void> {
   const until = Date.now() + limitMs;
   const lines: string[] = [];
-  const save = (state: Result["state"], time = Date.now()) => writeResult({ state, pid: process.pid, time, lines });
+  let saved = "";
+  const save = (state: Result["state"], time = Date.now()) => {
+    if (state !== saved) writePrivateFile(resultPath(), `${JSON.stringify({ state, pid: process.pid, time, lines } satisfies Result, null, 2)}\n`);
+    saved = state;
+  };
   save("waiting", until);
   for (;;) {
     try {
@@ -65,7 +74,7 @@ export async function connectWhenQuiet({ busy, connect, limitMs = LIMIT_MS, paus
         return save("failed");
       }
       if (Date.now() >= until) {
-        lines.push("Agents worked in OpenBot again and again, so it was not restarted and nothing was changed. To try again: knowz-openbot connect --later");
+        lines.push("Agents worked in OpenBot again and again, so it was not restarted and nothing was changed.");
         return save("failed");
       }
       save("waiting", until);
@@ -76,14 +85,25 @@ export async function connectWhenQuiet({ busy, connect, limitMs = LIMIT_MS, paus
 }
 
 /** Stops a background step that still waits, and forgets the result of an old one. */
-export function cancelLater(): boolean {
-  const result = readResult();
-  if (result?.state === "connecting" && isAlive(result)) {
+export function cancelLater(open = openOpenBot): boolean {
+  const state = runningState();
+  if (state === "connecting") {
     throw new MemoryError("config", "The background step is connecting your agents right now. Wait a minute, then run: knowz-openbot doctor");
   }
-  rmSync(resultPath(), { force: true });
   removeJob();
-  return result?.state === "waiting";
+  const begun = state === "waiting" && readResult()?.state === "connecting";
+  rmSync(resultPath(), { force: true });
+  if (begun) {
+    open();
+    throw new MemoryError("config", "The background step had just begun to connect your agents when it was stopped. OpenBot opens again if it was closed. Some agents may be connected. To see it: knowz-openbot doctor. To connect them all: knowz-openbot connect");
+  }
+  return state === "waiting";
+}
+
+/** For another step that restarts OpenBot: both at the same time would close it for each other. */
+export function refuseWhileWaiting(): void {
+  if (runningState() === null) return;
+  throw new MemoryError("config", "A background step is there to connect your agents, and it restarts OpenBot too. Wait until it is done. To see it: knowz-openbot doctor. To stop it while it waits: knowz-openbot connect --cancel");
 }
 
 /** What the doctor says about the background step. Null when there was none. */
@@ -91,12 +111,10 @@ export function laterReport(): { mark: "ok   " | "wait " | "FAIL "; text: string
   const result = readResult();
   if (!result) return null;
   const { state, time } = result;
-  const more = result.lines.map((line) => `\n      ${line}`).join("");
-  if (state === "done") return { mark: "ok   ", text: `OpenBot restarted, and your agents were connected at ${clock(time)}${more}` };
-  if (state === "failed") return { mark: "FAIL ", text: `The background step ended at ${clock(time)} without success${more}` };
-  if (!isAlive(result)) {
-    return { mark: "FAIL ", text: "The background step ended too early. To try again: knowz-openbot connect --later" };
-  }
+  const more = (state === "failed" ? [...result.lines, AGAIN] : result.lines).map((line) => `\n      ${oneLine(line)}`).join("");
+  if (state === "done") return { mark: "ok   ", text: `OpenBot restarted, and your agents were connected ${day(time)}${more}` };
+  if (state === "failed") return { mark: "FAIL ", text: `The background step ended ${day(time)} without success${more}` };
+  if (!isAlive(result)) return { mark: "FAIL ", text: `The background step ended too early. ${AGAIN}` };
   if (state === "connecting") return { mark: "wait ", text: "OpenBot restarts and gets its new memory right now. Look again in a minute" };
   return {
     mark: "wait ",
@@ -104,25 +122,29 @@ export function laterReport(): { mark: "ok   " | "wait " | "FAIL "; text: string
   };
 }
 
-function isAlive({ pid, time }: Result): boolean {
-  // After a restart of the computer, another program can have the same number.
-  if (Date.now() > time + 5 * 60_000) return false;
-  try {
-    process.kill(pid, 0);
-    return true;
-  } catch (error) {
-    return (error as NodeJS.ErrnoException).code === "EPERM";
-  }
+/** "waiting" or "connecting" while the step runs, else null. */
+function runningState(): Result["state"] | null {
+  const result = readResult();
+  return result && ["waiting", "connecting"].includes(result.state) && isAlive(result) ? result.state : null;
 }
 
+/** By its command, because another program can have the number of a step that has ended. */
+function isAlive({ pid }: Result): boolean {
+  return / connect --wait\b/u.test(String(spawnSync("ps", ["-ww", "-o", "command=", "-p", String(pid)]).stdout));
+}
+
+/** A file that cannot be read counts as a step that has ended: no program has the number 0. */
 function readResult(): Result | null {
-  return existsSync(resultPath()) ? (JSON.parse(readFileSync(resultPath(), "utf8")) as Result) : null;
-}
-
-function writeResult(result: Result): void {
-  writePrivateFile(resultPath(), `${JSON.stringify(result, null, 2)}\n`);
+  if (!existsSync(resultPath())) return null;
+  return Result.safeParse(parseJson(readFileSync(resultPath(), "utf8"))).data ?? { state: "waiting", pid: 0, time: 0, lines: [] };
 }
 
 function clock(time: number): string {
   return new Date(time).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" });
+}
+
+function day(time: number): string {
+  const date = new Date(time);
+  if (date.toDateString() === new Date().toDateString()) return `at ${clock(time)}`;
+  return `on ${date.toLocaleDateString("en-GB", { day: "numeric", month: "long" })} at ${clock(time)}`;
 }

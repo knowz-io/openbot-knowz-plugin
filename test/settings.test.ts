@@ -231,7 +231,9 @@ test("the page brings in the old memories, one step at a time, and shows what be
   assert.equal((await call("POST", "old-memories/copy", { notes: [{ id: "old-0", vault: "team" }] }, session)).status, 400);
 
   await call("POST", "old-memories", {}, session);
-  assert.match((await ended()).work.message, /An agent works in OpenBot, or worked a short time ago/u);
+  const { message } = (await ended()).work;
+  assert.match(message, /An agent of OpenBot works, or worked a short time ago/u);
+  assert.doesNotMatch(message, /--later/u, "that is for the terminal, and only for connect");
   busy = false;
   await call("POST", "old-memories", {}, session);
   assert.equal((await call("POST", "connect", {}, session)).status, 400, "one step at a time");

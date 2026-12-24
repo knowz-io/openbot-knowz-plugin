@@ -123,7 +123,7 @@ if (script.endsWith("/knowz-openbot") && command === "start") add("--port", "${p
       `import { connect, Socket } from "node:net";
 const app = connect(${port}, "127.0.0.1");
 new Socket({ fd: 3 }).pipe(app, { end: false });
-app.pipe(new Socket({ fd: 4 }));
+app.pipe(new Socket({ fd: 4, readable: false }));
 app.on("close", () => process.exit(0));
 process.on("SIGTERM", () => app.end());\n`,
     );
@@ -157,6 +157,7 @@ process.on("SIGTERM", () => app.end());\n`,
 (deny appleevent-send)
 (deny network-outbound (remote ip "localhost:8791") (literal "/var/run/docker.sock"))
 (deny signal (target others))
+(allow signal (target children))
 (deny process-exec (literal "/bin/launchctl") (literal "/usr/bin/open") (literal "/usr/bin/osascript") (literal "/usr/bin/security"))
 (allow process-exec (with no-sandbox) (literal "/bin/ps"))
 `;

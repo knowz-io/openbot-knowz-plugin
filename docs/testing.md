@@ -55,10 +55,10 @@ They start OpenBot in a new profile that they remove at the end, also the folder
 
 What the test plays:
 
-- **The person**: a few short answers, and quitting OpenBot. The person approves the sign-in only after the address and the code are in the message of the agent.
+- **The person**: a few short answers, and quitting OpenBot. The person opens the page and approves the sign-in only after the address and the code are in the message of the agent.
 - **GitHub**: the current commit of this folder, because the repository is private.
 - **Knowz**: `test/fake-knowz.ts`, also for the sign-in.
 - **The keychain**: an encrypted file. So no test sees the question of macOS.
-- **Opening OpenBot again**, because the plugin does not do that for a separate profile.
+- **Opening OpenBot again** at the end, because the plugin does not do that for a separate profile. So this last step, with `open`, is only checked by hand.
 
 The model decides what the agent runs, so its shell is sealed with `sandbox-exec`. It cannot read your home folder, use the keychain, or reach your own adapter. It starts login services only through a check that lets those of the test pass. The test tries all of that first, and stops if something is open.

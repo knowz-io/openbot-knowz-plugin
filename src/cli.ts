@@ -22,11 +22,12 @@ import {
 import { type Embeddings, entryOf, expectPerson, forgetSignIn, keychainWaits, profiles, type Route, routeOf, saveAccount, serverOf } from "./credentials.ts";
 import { adapterState, runDoctor } from "./doctor.ts";
 import { MemoryError, toMemoryError } from "./errors.ts";
+import { oneLine } from "./helpers.ts";
 import { cancelLater, connectWhenQuiet } from "./later.ts";
 import { addressOf, addVault, agentNamed, checkVaults, connect, disconnect, firstAccess, readOldMemories, renewAccount, vaultNamed } from "./manage.ts";
 import { MemoryService } from "./memory.ts";
 import { addNewVaults } from "./new-vaults.ts";
-import { openBotBusy, openBotInstalled } from "./openbot-app.ts";
+import { busyCheck, openBotInstalled, OpenBotBusy } from "./openbot-app.ts";
 import { OpenBotWork } from "./openbot-work.ts";
 import { createAdapterServer, listen } from "./server.ts";
 import { installService, removeJob, uninstallService } from "./service.ts";
@@ -138,6 +139,7 @@ async function main(argv: string[]): Promise<void> {
       later: { type: "boolean", default: false },
       cancel: { type: "boolean", default: false },
       wait: { type: "boolean", default: false },
+      "begun-by-agent": { type: "boolean", default: false },
       "read-only": { type: "boolean", default: false },
       similar: { type: "boolean", default: false },
       "print-key": { type: "boolean", default: false },
@@ -255,7 +257,7 @@ async function main(argv: string[]): Promise<void> {
       if (values.json) return print(JSON.stringify(lists.map(({ profile, vaults }) => ({ account: profile, vaults })), null, 2));
       for (const { profile, label, vaults } of lists) {
         print(`${label}, --account ${profile}`);
-        for (const vault of vaults) print(`  ${vault.id}  ${vault.name}${vault.canWrite ? "" : " (read only)"}${vault.description ? `: ${oneLine(vault.description)}` : ""}`);
+        for (const vault of vaults) print(`  ${vault.id}  ${oneLine(vault.name)}${vault.canWrite ? "" : " (read only)"}${vault.description ? `: ${short(vault.description)}` : ""}`);
       }
       if (!values.account) printRest(known);
       return;
@@ -350,8 +352,8 @@ async function main(argv: string[]): Promise<void> {
     case "connect":
       if (values.cancel) return print(cancelLater() ? "Stopped. OpenBot does not restart, and nothing was changed." : "No background step was waiting.");
       // This is the background step.
-      if (values.wait) return connectWhenQuiet({ busy: openBotBusy, connect: (line) => connect(line, true) }).then(removeJob);
-      if ((await (values.later ? connectOrLater(print) : connect(print))) === false) process.exitCode = 1;
+      if (values.wait) return connectWhenQuiet({ busy: busyCheck(values["begun-by-agent"]), connect: (line) => connect(line, true) }).then(removeJob);
+      if ((await (values.later ? connectOrLater(print) : connect(print).catch(nameLater))) === false) process.exitCode = 1;
       return;
     case "disconnect":
       return disconnect(print);
@@ -477,7 +479,7 @@ async function syncMemories({ yes, similar, json }: { yes: boolean; similar: boo
   const say = (line: string) => void process.stderr.write(`${line}\n`);
   try {
     if (questions && !(await questions.yes("OpenBot closes and opens again, because only its own window can read its memories. Continue?"))) return;
-    const old = await readOldMemories();
+    const old = await readOldMemories(say);
     const sync = new Sync(new MemoryService(storeFor));
     const every = (doing: string, total: number) => (done: number) => void (done > 0 && done % 10 === 0 && say(`${doing} ${done} of ${total}`));
     if (old.length > 0) say(`OpenBot is open again. Looking in Knowz for ${old.length} memories.`);
@@ -489,7 +491,7 @@ async function syncMemories({ yes, similar, json }: { yes: boolean; similar: boo
     if (json) return print(JSON.stringify({ memories: notes, result }, null, 2));
     if (!result) return print(wanted.length === 0 ? "Nothing to copy." : `Nothing was copied.${questions ? "" : " To copy them, run this again with --yes."}`);
     print(`Copied ${result.copied}.${result.there > 0 ? ` ${result.there} were in Knowz in the meantime.` : ""}`);
-    for (const { agent, text, reason } of result.failed) print(`NOT COPIED: ${agent}: "${oneLine(text)}". ${reason}`);
+    for (const { agent, text, reason } of result.failed) print(`NOT COPIED: ${agent}: "${short(text)}". ${reason}`);
     if (result.failed.length === 0) return;
     print("Run this again to copy the rest.");
     process.exitCode = 1;
@@ -504,11 +506,11 @@ function printNotes(notes: OldNote[], similar: boolean): void {
   print(`${notes.length} memories in OpenBot: ${fresh.length} new, ${notes.length - fresh.length - alike.length} already in Knowz, ${alike.length} nearly the same as a note.`);
   for (const vault of new Set(fresh.map((note) => note.vault))) {
     print(`\nNew, for "${vault}"`);
-    for (const { agent, text } of fresh.filter((note) => note.vault === vault)) print(`  ${agent}: ${oneLine(text)}`);
+    for (const { agent, text } of fresh.filter((note) => note.vault === vault)) print(`  ${agent}: ${short(text)}`);
   }
   if (alike.length === 0) return;
   print(`\nNearly the same as a note${similar ? "" : ". These are left out. To copy them too, use --similar"}`);
-  for (const { agent, text, like } of alike) print(`  ${agent}: ${oneLine(text)}\n    is like: ${oneLine(like ?? "")}`);
+  for (const { agent, text, like } of alike) print(`  ${agent}: ${short(text)}\n    is like: ${short(like ?? "")}`);
 }
 
 /** A person in a terminal is asked. A script or an AI agent that says nothing gets the usual route. */
@@ -593,8 +595,13 @@ function required(value: string | undefined, form: string): string {
   throw usage(`Use: knowz-openbot ${form}`);
 }
 
-function oneLine(text: string): string {
-  const line = text.replace(/\s+/gu, " ").trim();
+function nameLater(error: unknown): never {
+  if (error instanceof OpenBotBusy) error.message += " To connect without waiting for it here: knowz-openbot connect --later";
+  throw error;
+}
+
+function short(text: string): string {
+  const line = oneLine(text);
   return line.length > 100 ? `${line.slice(0, 99)}…` : line;
 }
 

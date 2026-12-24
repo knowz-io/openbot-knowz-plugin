@@ -2,9 +2,12 @@
 
 ## 0.7.0
 
-- **One file for any AI agent:** say "go to this repository and follow SETUP.md". The agent installs the plugin, asks where your agents should remember, connects them and checks the result. For a new sign-in, it shows you the address and the code in the chat, and only you approve. `guide` prints the same file.
+- **One file for any AI agent:** say "go to this repository and follow SETUP.md". The agent installs the plugin, asks where your agents should remember, connects them and checks the result. For a new sign-in, it shows you the address and the code in the chat. Only you open the page and approve. `guide` prints the same file.
 - **An OpenBot agent can do the setup too.** The restart waits in the background, for up to two hours, until you quit OpenBot or its agents have been idle for a while. `doctor` says how it ended. `start` does this by itself when an agent works. For later use there are `connect --later` and `connect --cancel`.
 - OpenBot is not closed while an agent thinks or waits for a long command. Before, only a write to OpenBot's database in the last minute counted as work. Now OpenBot must also have ended the programs that run its agents, which it does 10 minutes after the last use (30 with Codex). This is true for `connect`, `disconnect`, `sync` and the settings page.
+- OpenBot restarts in two steps, and somebody can begin a chat in between. Before, the second step stopped that agent. Now it waits for two minutes, and then OpenBot stays open. Ctrl+C and the end of the terminal do not close it any more either.
+- When OpenBot is slow to close, it opens again as soon as it has closed. Before, it stayed closed.
+- `sync` does not restart OpenBot while a background step is there to connect your agents.
 - New command `install`, which installs or updates the command and changes nothing else.
 
 ## 0.6.0
