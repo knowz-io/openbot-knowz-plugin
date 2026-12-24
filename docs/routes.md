@@ -30,18 +30,20 @@ knowz-openbot agent set "Chief of Staff" --also home
 `knowz-openbot try` saves and searches as an agent would, without OpenBot. It leaves your settings, agents and vaults alone, and at the end it deletes the memories that you saved. In a Knowz account, the empty vault "OpenBot try-out" stays for the next time. By MCP it cannot delete anything, so there it names the vault for you.
 
 ```bash
-knowz-openbot try --route local --log docs/route-results/by-hand.md
+knowz-openbot try --route local
 ```
+
+In a checkout of this repository, `node src/cli.ts try --route local` does the same. Use `api` or `mcp` in place of `local` for a Knowz account. The browser then opens for the sign-in.
 
 Do the same steps for each way, so that you can compare them:
 
 1. `save Marisol cannot eat cashews: they close up her throat.`
 2. `save The harbor ferry leaves at a quarter past nine.`
-3. `search which food allergies matter for dinner guests?` The first memory should come, although no word is the same.
+3. `search which food allergies matter for dinner guests?` The first memory should come, although no word is the same. On this computer that needs a model, with `--embeddings <address> --model <name>`. Without one, nothing is found, and the answer says why.
 4. `search ferry`
 5. `correct 2 The harbor ferry leaves at half past nine.` Then search again. The new time should come.
 6. `forget 1` Then search again. It should be gone.
 7. `add local`, or `add api`, for a second place. Then `move 2 <vault>` with the name that it shows, and `search ferry`.
 8. `end`
 
-With `--log`, one line with the times, the failures and your remark goes to the file. It has no text of a memory.
+With `--log <file>`, one line with the times, the failures and your remark goes to the file. It has no text of a memory.
