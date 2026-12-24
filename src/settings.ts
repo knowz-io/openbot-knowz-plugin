@@ -3,15 +3,16 @@ import { readFileSync, rmSync } from "node:fs";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { z } from "zod";
 import { listAccounts, openAccount } from "./accounts.ts";
-import { isSignedIn } from "./credentials.ts";
+import { apiUrlOf, isSignedIn } from "./credentials.ts";
 import type { Activity } from "./activity.ts";
-import { type AdapterConfig, AnyNewAgents, ConfigParts, loadConfig, saveConfig, ticketPath } from "./config.ts";
+import { type AdapterConfig, AnyNewAgents, ConfigParts, loadConfig, profilesOf, saveConfig, ticketPath } from "./config.ts";
 import { MemoryError, toMemoryError } from "./errors.ts";
 import { writePrivateFile } from "./files.ts";
-import type { KnowzApi } from "./knowz-api.ts";
+import { checkVaults, renewAccount } from "./manage.ts";
 import type { MemoryService } from "./memory.ts";
 import { addNewVaults } from "./new-vaults.ts";
 import type { OpenBotWork } from "./openbot-work.ts";
+import { beginSignIn } from "./sign-in.ts";
 
 /** The page itself has nothing private, so these need no session. */
 const FILES: Record<string, [name: string, type: string]> = {
@@ -34,6 +35,7 @@ const Change = z.strictObject({
   newAgents: AnyNewAgents,
 });
 const OneAccount = z.strictObject({ profile: ConfigParts.profile });
+const NewSignIn = z.strictObject({ renew: ConfigParts.profile.optional() });
 const NewVault = z.strictObject({ profile: ConfigParts.profile, title: z.string().trim().min(1).max(120), description: z.string().max(500) });
 const Copy = z.strictObject({ notes: z.array(z.strictObject({ id: z.string(), vault: ConfigParts.vaultName })).max(5_000) });
 
@@ -45,6 +47,15 @@ export function newSettingsLink(port: number): string {
   const ticket = randomBytes(32).toString("base64url");
   writePrivateFile(ticketPath(), JSON.stringify({ hash: hash(ticket), until: Date.now() + TICKET_MS }));
   return `http://127.0.0.1:${port}/settings#${ticket}`;
+}
+
+interface NewAccount {
+  state: "waiting" | "done" | "failed";
+  /** The Knowz page where the person approves the sign-in, and the code that it shows. */
+  page: string;
+  code: string;
+  account?: object;
+  error?: string;
 }
 
 export interface SettingsOptions {
@@ -60,6 +71,8 @@ export class SettingsPage {
   readonly #options: SettingsOptions;
   readonly #memory: MemoryService;
   readonly #sessions = new Map<string, number>();
+  #newAccount: NewAccount | null = null;
+  #stopSignIn: (() => void) | null = null;
 
   constructor(options: SettingsOptions) {
     this.#options = options;
@@ -92,6 +105,10 @@ export class SettingsPage {
           const { label } = await openAccount(profile);
           return send(response, 200, { profile, label, vaults: await this.#memory.api(profile).listVaults() });
         }
+        case "POST /api/sign-in":
+          return send(response, 200, await this.#signIn(parsed(NewSignIn, body).renew));
+        case "GET /api/sign-in":
+          return send(response, 200, this.#newAccount ?? { state: "none" });
         case "GET /api/work":
           return send(response, 200, this.#work().state());
         case "POST /api/connect":
@@ -127,6 +144,23 @@ export class SettingsPage {
     const session = randomBytes(32).toString("base64url");
     this.#sessions.set(hash(session), Date.now() + SESSION_MS);
     return session;
+  }
+
+  /** Begins a sign-in in the browser. The page asks for its state until it ends. A new one replaces the last. */
+  async #signIn(renew: string | undefined): Promise<NewAccount> {
+    this.#stopSignIn?.();
+    const signIn = await beginSignIn(apiUrlOf(renew ?? loadConfig().profile));
+    const work: NewAccount = { state: "waiting", page: signIn.page, code: signIn.code };
+    this.#newAccount = work;
+    this.#stopSignIn = signIn.cancel;
+    const finish = async () => {
+      const profile = renew === undefined ? await signIn.done : await renewAccount(renew, () => signIn.done);
+      const { label } = await openAccount(profile);
+      Object.assign(work, { state: "done", account: { profile, label, vaults: await this.#memory.api(profile).listVaults() } });
+      this.#options.log("signed in");
+    };
+    finish().catch((error: unknown) => Object.assign(work, { state: "failed", error: toMemoryError(error).message }));
+    return work;
   }
 
   #work(): OpenBotWork {
@@ -173,29 +207,6 @@ export class SettingsPage {
     await addNewVaults(this.#memory);
     return editable(loadConfig());
   }
-}
-
-export function profilesOf(config: AdapterConfig): string[] {
-  return [...new Set([config.profile, ...config.vaults.map((vault) => vault.profile)])];
-}
-
-/** Asks Knowz about a new account, and about each vault that is new or that an agent can write to for the first time. */
-export async function checkVaults(before: AdapterConfig, after: AdapterConfig, apiFor: (profile: string) => KnowzApi): Promise<void> {
-  const written = (config: AdapterConfig) =>
-    new Set([...config.agents, config.newAgents].flatMap((agent) => [agent.main, ...agent.also.filter((entry) => entry.write).map((entry) => entry.vault)]));
-  const key = (vault: AdapterConfig["vaults"][number], config: AdapterConfig) =>
-    `${vault.profile} ${vault.vaultId.toLowerCase()} ${written(config).has(vault.name)}`;
-  const known = new Set(before.vaults.map((vault) => key(vault, before)));
-  if (after.profile !== before.profile) await apiFor(after.profile).account();
-  await Promise.all(
-    after.vaults
-      .filter((vault) => !known.has(key(vault, after)))
-      .map(async (vault) => {
-        const { name, canRead, canWrite } = await apiFor(vault.profile).getVault(vault.vaultId);
-        const missing = !canRead ? "read" : written(after).has(vault.name) && !canWrite ? "write to" : null;
-        if (missing) throw new MemoryError("forbidden", `The Knowz sign-in cannot ${missing} the vault "${name}".`);
-      }),
-  );
 }
 
 function editable(config: AdapterConfig): object {

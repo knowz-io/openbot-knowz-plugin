@@ -7,18 +7,17 @@ import {
   MAX_RULE_CHARS,
   newAgent,
   newAgentKey,
+  profilesOf,
   readPins,
   saveConfig,
   type VaultConfig,
 } from "./config.ts";
-import { addAccount } from "./accounts.ts";
 import { type Admission, connectAgents, disconnectAgents, type OldMemory, oldMemories, type OpenBotAgent } from "./connect.ts";
 import { readSignIn } from "./credentials.ts";
 import { adapterState } from "./doctor.ts";
 import { MemoryError } from "./errors.ts";
 import { KnowzApi } from "./knowz-api.ts";
 import { OpenBotApp, openOpenBot, quitOpenBot, requireOpenBot } from "./openbot-app.ts";
-import { checkVaults, profilesOf } from "./settings.ts";
 
 /** What the commands and the guided setup share. */
 
@@ -69,17 +68,36 @@ export async function addVault(config: AdapterConfig, wanted: NewVault, print: P
 }
 
 /** Signs in again, and gives the new sign-in to every vault of the old one. Other programs keep their own. */
-export async function renewAccount(old: string | undefined, apiUrl: string | undefined): Promise<string> {
+export async function renewAccount(old: string | undefined, signIn: (old: string) => Promise<string>): Promise<string> {
   const inUse = profilesOf(loadConfig());
   const wanted = old ?? (inUse.length === 1 ? inUse[0] : undefined);
   if (!wanted || !inUse.includes(wanted)) throw new MemoryError("invalid", `Name the account to renew. In use: ${inUse.join(", ")}.`);
-  const profile = await addAccount(apiUrl);
+  const profile = await signIn(wanted);
   const before = loadConfig();
   const next = (name: string) => (name === wanted ? profile : name);
   const after = { ...before, profile: next(before.profile), vaults: before.vaults.map((vault) => ({ ...vault, profile: next(vault.profile) })) };
   await checkVaults(before, after, apiFor);
   saveConfig(after);
   return profile;
+}
+
+/** Asks Knowz about a new account, and about each vault that is new or that an agent can write to for the first time. */
+export async function checkVaults(before: AdapterConfig, after: AdapterConfig, apiFor: (profile: string) => KnowzApi): Promise<void> {
+  const written = (config: AdapterConfig) =>
+    new Set([...config.agents, config.newAgents].flatMap((agent) => [agent.main, ...agent.also.filter((entry) => entry.write).map((entry) => entry.vault)]));
+  const key = (vault: AdapterConfig["vaults"][number], config: AdapterConfig) =>
+    `${vault.profile} ${vault.vaultId.toLowerCase()} ${written(config).has(vault.name)}`;
+  const known = new Set(before.vaults.map((vault) => key(vault, before)));
+  if (after.profile !== before.profile) await apiFor(after.profile).account();
+  await Promise.all(
+    after.vaults
+      .filter((vault) => !known.has(key(vault, after)))
+      .map(async (vault) => {
+        const { name, canRead, canWrite } = await apiFor(vault.profile).getVault(vault.vaultId);
+        const missing = !canRead ? "read" : written(after).has(vault.name) && !canWrite ? "write to" : null;
+        if (missing) throw new MemoryError("forbidden", `The Knowz sign-in cannot ${missing} the vault "${name}".`);
+      }),
+  );
 }
 
 export function vaultNamed(config: AdapterConfig, name: string): VaultConfig {

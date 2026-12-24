@@ -5,13 +5,12 @@ import { join, sep } from "node:path";
 import { createInterface, type Interface } from "node:readline/promises";
 import { fileURLToPath } from "node:url";
 import { accountNamed, addAccount, listAccounts, openAccount, type SavedAccount } from "./accounts.ts";
-import { configExists, loadConfig, newConfig, saveConfig } from "./config.ts";
+import { configExists, loadConfig, newConfig, profilesOf, saveConfig } from "./config.ts";
 import { adapterState, runDoctor } from "./doctor.ts";
 import { MemoryError } from "./errors.ts";
 import { addressOf, addVault, apiFor, connect, type Print } from "./manage.ts";
 import { OpenBotBusy, requireOpenBot } from "./openbot-app.ts";
 import { installService } from "./service.ts";
-import { profilesOf } from "./settings.ts";
 import { installSkills } from "./skills.ts";
 
 export interface StartOptions {
@@ -114,7 +113,7 @@ async function chooseAccount(wanted: string | undefined, inUse: string[], questi
     const name = names.length === 0 ? undefined : names[await questions.choose(question, [...texts, add])];
     if (!name) print("\nSign in to Knowz. The browser opens now.");
     try {
-      return await openAccount(name ?? (await questions.pause(() => addAccount())));
+      return await openAccount(name ?? (await questions.pause(() => addAccount(print))));
     } catch (error) {
       if (!name || !(error instanceof MemoryError)) throw error;
       print(`\nThe sign-in "${name}" does not work now. ${error.message}`);
@@ -141,6 +140,10 @@ async function chooseVault(profile: string, questions: Questions | null): Promis
     return chooseVault(profile, questions);
   }
   const writable = vaults.filter((vault) => vault.canRead && vault.canWrite);
+  if (writable.length === 0) {
+    process.stdout.write("This account has no vault that you can write to. Then choose one of the other two.\n");
+    return chooseVault(profile, questions);
+  }
   return writable[await questions.choose("Which vault?", writable.map((vault) => vault.name))]!.id;
 }
 

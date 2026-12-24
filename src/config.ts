@@ -102,6 +102,11 @@ export function removeAdapterFiles(): void {
   if (existsSync(adapterDirectory()) && readdirSync(adapterDirectory()).length === 0) rmdirSync(adapterDirectory());
 }
 
+/** All sign-ins that the settings use. */
+export function profilesOf(config: AdapterConfig): string[] {
+  return [...new Set([config.profile, ...config.vaults.map((vault) => vault.profile)])];
+}
+
 export function configExists(): boolean {
   return existsSync(configPath());
 }

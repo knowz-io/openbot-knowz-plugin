@@ -291,3 +291,36 @@ test("an agent can open the page for the user, and never gets the link", async (
   assert.match((await adapter.call(adapter.keys.alpha, "/tools", "knowz_memory_settings", {})).text, /NOT opened.*just now/u);
   assert.equal(links.length, 1);
 });
+
+test("the page signs in to one more account, and renews one that ended", async (t) => {
+  const { knowz, call, open } = await setUp(t);
+  process.env.KNOWZ_FORCE_FILE_KEYSTORE = "1";
+  t.after(() => delete process.env.KNOWZ_FORCE_FILE_KEYSTORE);
+  const session = await open();
+  const ended = async () => {
+    for (;;) {
+      const { json } = await call("GET", "sign-in", undefined, session);
+      if (json.state !== "waiting") return json;
+      await new Promise((resolve) => setTimeout(resolve, 100));
+    }
+  };
+  assert.equal((await call("POST", "sign-in", {})).status, 401);
+  assert.equal((await call("GET", "sign-in", undefined, session)).json.state, "none");
+
+  knowz.signIn.answer = "denied";
+  const begun = (await call("POST", "sign-in", {}, session)).json;
+  assert.deepEqual([begun.state, begun.code, begun.page], ["waiting", "ABCD-EFGH", `${knowz.address()}/link?user_code=ABCD-EFGH`]);
+  assert.match((await ended()).error, /refused in the browser/u);
+
+  knowz.signIn.answer = "approved";
+  await call("POST", "sign-in", {}, session);
+  const done = await ended();
+  assert.deepEqual([done.state, done.account.profile, done.account.vaults.length], ["done", "openbot", 3]);
+  assert.doesNotMatch(JSON.stringify(done), /ukz_/u);
+
+  // The vaults of a sign-in that ended go to the new one.
+  await call("POST", "sign-in", { renew: "test" }, session);
+  assert.equal((await ended()).account.profile, "openbot-2");
+  const { json } = await call("GET", "state", undefined, session);
+  assert.deepEqual([...new Set([json.profile, ...json.vaults.map((vault: { profile: string }) => vault.profile)])], ["openbot-2"]);
+});

@@ -51,6 +51,8 @@ function ago(time) {
   return hours < 24 ? `${hours} h ago` : count(Math.round(hours / 24), "day") + " ago";
 }
 
+const isChanged = () => JSON.stringify(rules.routingOf(draft)) !== JSON.stringify(rules.routingOf(saved));
+
 async function call(method, path, body) {
   const headers = { Authorization: `Bearer ${session}`, ...(body ? { "Content-Type": "application/json" } : {}) };
   const response = await fetch(`/settings/api/${path}`, { method, headers, body: body && JSON.stringify(body) }).catch(() => null);
@@ -345,7 +347,7 @@ async function follow() {
       renderOld();
     }
     // New agents have keys now, and copied memories count as notes.
-    if (JSON.stringify(rules.routingOf(draft)) === JSON.stringify(rules.routingOf(saved))) await load();
+    if (!isChanged()) await load();
   } catch (error) {
     if (session) take({ work: { kind: draft.work.kind, state: "failed", message: error.message, done: 0, total: 0 }, notes: draft.notes });
   } finally {
@@ -424,6 +426,55 @@ const renderOld = () => keepPlace(() => $("old")?.replaceWith(oldMemories()));
 
 // ---------------------------------------------------------------- This computer
 
+/** The sign-in in the browser that runs now, or how the last one failed. */
+let signIn = null;
+
+async function beginSignIn(renew) {
+  const show = (next) => {
+    signIn = next;
+    keepPlace(() => $("sign-in").replaceWith(signInPanel()));
+  };
+  try {
+    show({ state: "asking" });
+    show(await call("POST", "sign-in", renew === undefined ? {} : { renew }));
+    const { code } = signIn;
+    while (signIn.state === "waiting") {
+      await new Promise((resolve) => setTimeout(resolve, 2_000));
+      const now = await call("GET", "sign-in");
+      // Another window began a newer one.
+      if (now.code !== code) return show(null);
+      if (now.state !== "waiting") show(now);
+    }
+    if (signIn.state === "failed") return;
+    const { account } = signIn;
+    signIn = null;
+    if (renew !== undefined) return await load();
+    for (const state of [saved, draft]) state.accounts.push(structuredClone(account));
+    render();
+  } catch (error) {
+    if (session) show({ state: "failed", error: error.message });
+  }
+}
+
+function signInPanel() {
+  const panel = (...content) => make("div", { id: "sign-in", role: "status" }, ...content);
+  const begin = button("Sign in to one more account", () => void beginSignIn());
+  if (!signIn) return panel(begin);
+  if (signIn.state === "failed") return panel(make("p", { className: "problem" }, signIn.error), begin);
+  if (signIn.state === "asking") return panel(quiet("Asking Knowz for a sign-in."));
+  return panel(
+    make("p", {}, make("a", { href: signIn.page, target: "_blank", rel: "noopener" }, "Approve the sign-in at Knowz"), " in a new tab. It shows the code ", make("strong", {}, signIn.code), "."),
+    quiet("The Knowz page says \"Knowz CLI\", because Knowz uses the same sign-in for both. You can limit the sign-in to some vaults there. This page goes on by itself."));
+}
+
+/** A new sign-in changes the settings, and the page then loads them again. */
+function renewButton(profile) {
+  const again = button("Sign in again", () => void beginSignIn(profile));
+  again.disabled = isChanged();
+  if (again.disabled) again.title = "Save or discard your changes first.";
+  return again;
+}
+
 function computer() {
   const others = draft.others.map((profile) => {
     const waiting = quiet("macOS can ask if \"node\" may read this sign-in. Enter your login password there, and choose Always Allow.");
@@ -449,7 +500,7 @@ function computer() {
   return make("section", { "aria-label": "This computer" },
     make("h2", {}, "This computer"),
     make("div", { className: "panel" }, make("dl", { className: "facts" },
-      make("dt", {}, "Knowz accounts"), make("dd", {}, list(draft.accounts.map((account) => account.label)), ...draft.broken.map(({ profile, reason }) => make("p", { className: "problem" }, `The sign-in "${profile}" does not work. ${reason}`)), ...others, quiet("To use one more account, run ", command("account add"), ", then load this page again.")),
+      make("dt", {}, "Knowz accounts"), make("dd", {}, list(draft.accounts.map((account) => account.label)), ...draft.broken.map(({ profile, reason }) => make("div", { className: "row" }, make("p", { className: "problem" }, `The sign-in "${profile}" does not work. ${reason}`), renewButton(profile))), ...others, signInPanel()),
       make("dt", {}, "Agents"), make("dd", {}, `${count(draft.agents.length, "agent")} here. An agent that you made in OpenBot after the setup is not connected yet. `, draft.restarts ? button("Connect new agents", () => restart("Connect new agents", "Agents that are not here yet get what the column \"New agents\" says. The others keep what they have.", "Restart OpenBot and connect", "connect")) : command("agent add <name>")),
       make("dt", {}, "Memory program"), make("dd", {}, `Version ${version}, running since ${new Date(since).toLocaleString("en", { dateStyle: "medium", timeStyle: "short" })}. To test everything, run `, command("doctor"), "."))));
 }
@@ -503,7 +554,7 @@ function fitChart() {
 
 function bar(message = "", problem = false) {
   const lines = rules.changesOf(saved, draft);
-  const changed = JSON.stringify(rules.routingOf(draft)) !== JSON.stringify(rules.routingOf(saved));
+  const changed = isChanged();
   $("bar").hidden = !changed && !message;
   $("save").hidden = $("discard").hidden = $("changes").hidden = !changed;
   $("save").disabled = false;
@@ -526,7 +577,7 @@ $("save").onclick = async () => {
     if (session) bar(error.message, true);
   }
 };
-window.onbeforeunload = () => (session && saved && JSON.stringify(rules.routingOf(draft)) !== JSON.stringify(rules.routingOf(saved)) ? "" : undefined);
+window.onbeforeunload = () => (session && saved && isChanged() ? "" : undefined);
 narrow.onchange = render;
 window.onresize = fitChart;
 

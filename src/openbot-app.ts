@@ -127,7 +127,8 @@ export async function quitOpenBot(): Promise<void> {
 }
 
 export function openOpenBot(): void {
-  if (!profile()) execFileSync("open", ["-a", app()], { stdio: "pipe" });
+  // Without -n, macOS only shows another copy of OpenBot when one is open, and this one stays closed.
+  if (!profile()) execFileSync("open", ["-n", "-a", app()], { stdio: "pipe" });
 }
 
 /** OpenBot keeps a link with the name "<computer>-<process ID>" in its data folder while it runs. */

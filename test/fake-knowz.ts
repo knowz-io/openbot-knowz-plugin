@@ -49,6 +49,8 @@ export class FakeKnowz {
   vaultLimitedKey = false;
   /** True imitates a server that keeps only the start of a text. */
   cutsText = false;
+  /** The sign-in in the browser: the person did nothing yet, refused it, or approved it and got this key. */
+  signIn: { answer: "wait" | "denied" | "approved"; key: string } = { answer: "wait", key: "ukz_test" };
   /** Search still returns these although the item is changed or gone, like an index that is behind. */
   readonly staleIndex = new Map<string, string>();
   /** Searches that came while two others ran. */
@@ -134,6 +136,17 @@ export class FakeKnowz {
     const fail = (status: number) => ({ status, body: { success: false, errors: ["secret internal detail"] } });
     const path = url.pathname;
     if (path === "/api/v1/auth/validate-key") return body.apiKey === this.key ? ok({ isValid: true, ...this.account }) : fail(400);
+    if (path === "/api/v1/auth/device/code") {
+      if (body.scope !== "cli" || !body.installationName) return { status: 400, body: { error: "invalid_request" } };
+      const page = `${this.address()}/link`;
+      return { status: 200, body: { device_code: "device", user_code: "ABCD-EFGH", verification_uri: page, verification_uri_complete: `${page}?user_code=ABCD-EFGH`, expires_in: 600, interval: 1 } };
+    }
+    if (path === "/api/v1/auth/device/token") {
+      if (body.device_code !== "device") return { status: 400, body: { error: "expired_token" } };
+      if (this.signIn.answer === "wait") return { status: 400, body: { error: "authorization_pending", interval: 1 } };
+      if (this.signIn.answer === "denied") return { status: 400, body: { error: "access_denied" } };
+      return { status: 200, body: { credential: this.signIn.key, credentialIssued: true, account: { displayName: "Test workspace" } } };
+    }
     if (key !== this.key) return fail(401);
     const id = /^\/api\/v1\/knowledge\/([0-9a-f-]{36})$/u.exec(path)?.[1];
 

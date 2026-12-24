@@ -1,18 +1,20 @@
 import { spawnSync } from "node:child_process";
-import { createDecipheriv, scryptSync } from "node:crypto";
+import { createCipheriv, createDecipheriv, randomBytes, scryptSync } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { hostname } from "node:os";
 import { join } from "node:path";
 import { MemoryError, patiently } from "./errors.ts";
-import { knowzCliDirectory, ownAccountsDirectory } from "./files.ts";
+import { knowzCliDirectory, ownAccountsDirectory, writePrivateFile } from "./files.ts";
 
 /**
- * Reads the sign-ins that the Knowz CLI saved. This module never writes one, so `knowz login`
- * stays the only place where a Knowz key enters the computer.
+ * Keeps the sign-ins of this program, and reads those that the Knowz CLI saved. It never changes one of the CLI.
+ * Both use the keychain, or an encrypted file of the same form on a computer without one.
  */
 
-const KEYCHAIN_SERVICE = "knowz-cli";
+const OWN_SERVICE = "knowz-openbot";
+const CLI_SERVICE = "knowz-cli";
+const ENCRYPTED_FILE = "encrypted-file";
 const SCRYPT = { N: 1 << 15, r: 8, p: 1, maxmem: 96 * 1024 * 1024 } as const;
 
 export interface KnowzSignIn {
@@ -33,9 +35,56 @@ export function expectPerson(print: (line: string) => void): void {
 export async function readSignIn(profile: string): Promise<KnowzSignIn> {
   const directory = directoryOf(profile);
   if (!directory) throw new MemoryError("signin", `This computer has no Knowz profile "${profile}". ${REPAIR}`);
-  const key = usesEncryptedFile(directory) ? readEncryptedFile(directory, profile) : await readKeychain(profile);
+  const key = usesEncryptedFile(directory) ? readEncryptedFile(directory, profile) : await readFirst(servicesOf(directory), profile);
   if (!key) throw new MemoryError("signin", `No Knowz sign-in is saved for the profile "${profile}". ${REPAIR}`);
   return { apiUrl: checkedApiUrl(String(profilesIn(directory)[profile]?.apiUrl)), key };
+}
+
+/** The Knowz server of a sign-in. This reads no key. */
+export function apiUrlOf(profile: string): string | undefined {
+  const directory = directoryOf(profile);
+  const apiUrl = directory && profilesIn(directory)[profile]?.apiUrl;
+  return typeof apiUrl === "string" ? checkedApiUrl(apiUrl) : undefined;
+}
+
+/** Keeps a new sign-in of this program. */
+export async function saveSignIn(profile: string, { apiUrl, key }: KnowzSignIn): Promise<void> {
+  const directory = ownAccountsDirectory();
+  if (!usesEncryptedFile(directory)) {
+    try {
+      await new (keyring().AsyncEntry)(OWN_SERVICE, profile).setPassword(key);
+    } catch (error) {
+      if (process.platform === "darwin") {
+        throw new MemoryError("signin", "The keychain did not take the Knowz sign-in. Unlock it, then try again.", { cause: error });
+      }
+      writePrivateFile(join(directory, "credential-backend"), ENCRYPTED_FILE);
+    }
+  }
+  if (usesEncryptedFile(directory)) writeEncryptedFile(directory, { ...openEncryptedFile(directory), [profile]: key });
+  writeProfiles({ ...profilesIn(directory), [profile]: { apiUrl } });
+}
+
+/** Removes a sign-in of this program from the computer. The key works until somebody revokes it in Knowz. */
+export function forgetSignIn(profile: string): void {
+  const directory = ownAccountsDirectory();
+  const { [profile]: found, ...rest } = profilesIn(directory);
+  if (!found) throw new MemoryError("invalid", `"${profile}" is not a sign-in that knowz-openbot made.`);
+  if (usesEncryptedFile(directory)) {
+    const { [profile]: _key, ...keys } = openEncryptedFile(directory);
+    writeEncryptedFile(directory, keys);
+  } else {
+    // The Knowz CLI can have a profile with the same name by now, and that one stays.
+    const services = Object.hasOwn(profilesIn(knowzCliDirectory()), profile) ? [OWN_SERVICE] : servicesOf(directory);
+    for (const service of services) {
+      if (process.platform === "darwin") spawnSync("/usr/bin/security", ["delete-generic-password", "-s", service, "-a", profile], { stdio: "ignore" });
+      else new (keyring().Entry)(service, profile).deletePassword();
+    }
+  }
+  writeProfiles(rest);
+}
+
+function writeProfiles(profiles: object): void {
+  writePrivateFile(join(ownAccountsDirectory(), "config.json"), `${JSON.stringify({ profiles }, null, 2)}\n`);
 }
 
 export interface Profile {
@@ -55,8 +104,11 @@ export function isSignedIn(profile: string): boolean {
   const directory = directoryOf(profile);
   if (!directory) return false;
   if (usesEncryptedFile(directory)) return readEncryptedFile(directory, profile) !== null;
-  if (process.platform !== "darwin") return new (keyring().Entry)(KEYCHAIN_SERVICE, profile).getPassword() !== null;
-  return spawnSync("/usr/bin/security", ["find-generic-password", "-s", KEYCHAIN_SERVICE, "-a", profile], { stdio: "ignore" }).status === 0;
+  return servicesOf(directory).some((service) =>
+    process.platform === "darwin"
+      ? spawnSync("/usr/bin/security", ["find-generic-password", "-s", service, "-a", profile], { stdio: "ignore" }).status === 0
+      : new (keyring().Entry)(service, profile).getPassword() !== null,
+  );
 }
 
 const REPAIR = "To sign in again, run `knowz-openbot account renew` in a terminal.";
@@ -64,6 +116,9 @@ const REPAIR = "To sign in again, run `knowz-openbot account renew` in a termina
 function directoryOf(profile: string): string | null {
   return [knowzCliDirectory(), ownAccountsDirectory()].find((directory) => Object.hasOwn(profilesIn(directory), profile)) ?? null;
 }
+
+/** Until version 0.5, the Knowz CLI saved the sign-ins of this program too. */
+const servicesOf = (directory: string) => (directory === ownAccountsDirectory() ? [OWN_SERVICE, CLI_SERVICE] : [CLI_SERVICE]);
 
 function profilesIn(directory: string): Record<string, { apiUrl?: unknown } | undefined> {
   const path = join(directory, "config.json");
@@ -92,7 +147,7 @@ export function checkedApiUrl(value: string): string {
 function usesEncryptedFile(directory: string): boolean {
   if (process.env.KNOWZ_FORCE_FILE_KEYSTORE === "1") return true;
   const marker = join(directory, "credential-backend");
-  return existsSync(marker) && readFileSync(marker, "utf8").trim() === "encrypted-file";
+  return existsSync(marker) && readFileSync(marker, "utf8").trim() === ENCRYPTED_FILE;
 }
 
 function keyring(): typeof import("@napi-rs/keyring") {
@@ -105,9 +160,18 @@ const reads = new Map<string, Promise<string | null>>();
 /** True while macOS shows its question. Node.js cannot end by itself then. */
 export const keychainWaits = (): boolean => reads.size > 0;
 
-async function readKeychain(profile: string): Promise<string | null> {
-  const read = reads.get(profile) ?? new (keyring().AsyncEntry)(KEYCHAIN_SERVICE, profile).getPassword().finally(() => reads.delete(profile));
-  reads.set(profile, read);
+async function readFirst(services: string[], profile: string): Promise<string | null> {
+  for (const service of services) {
+    const key = await readKeychain(service, profile);
+    if (key) return key;
+  }
+  return null;
+}
+
+async function readKeychain(service: string, profile: string): Promise<string | null> {
+  const item = `${service} ${profile}`;
+  const read = reads.get(item) ?? new (keyring().AsyncEntry)(service, profile).getPassword().finally(() => reads.delete(item));
+  reads.set(item, read);
   const question = `macOS asks if "node" may read the Knowz sign-in "${profile}" in the keychain`;
   const allow = "Enter the login password of this Mac there, and choose Always Allow.";
   const hint = setTimeout(() => tell?.(`${question}. ${allow}`), 1_500);
@@ -136,24 +200,38 @@ interface Envelope {
 }
 
 function readEncryptedFile(directory: string, profile: string): string | null {
+  const value = openEncryptedFile(directory)[profile];
+  return typeof value === "string" && value ? value : null;
+}
+
+/** The key for the file. The salt is on this computer only, so a copy of the file alone cannot be opened. */
+function machineKey(directory: string, salt: Buffer): Buffer {
+  const install = Buffer.from(readFileSync(join(directory, ".install-salt"), "utf8"), "base64");
+  return scryptSync(Buffer.concat([install, Buffer.from(hostname())]), salt, 32, SCRYPT);
+}
+
+function writeEncryptedFile(directory: string, keys: Record<string, unknown>): void {
+  if (!existsSync(join(directory, ".install-salt"))) writePrivateFile(join(directory, ".install-salt"), randomBytes(32).toString("base64"));
+  const [salt, nonce] = [randomBytes(16), randomBytes(12)];
+  const cipher = createCipheriv("aes-256-gcm", machineKey(directory, salt), nonce);
+  const ct = Buffer.concat([cipher.update(JSON.stringify(keys), "utf8"), cipher.final()]);
+  const text = (value: Buffer) => value.toString("base64");
+  const envelope: Envelope = { mode: "machine-bound", salt: text(salt), nonce: text(nonce), ct: text(ct), tag: text(cipher.getAuthTag()) };
+  writePrivateFile(join(directory, "credentials.enc"), JSON.stringify({ v: 1, ...envelope }));
+}
+
+function openEncryptedFile(directory: string): Record<string, unknown> {
   const path = join(directory, "credentials.enc");
-  if (!existsSync(path)) return null;
+  if (!existsSync(path)) return {};
   try {
     const envelope = JSON.parse(readFileSync(path, "utf8")) as Envelope;
     const bytes = (value: string) => Buffer.from(value, "base64");
-    const secret =
-      envelope.mode === "passphrase"
-        ? (process.env.KNOWZ_KEYRING_PASSPHRASE ?? "")
-        : Buffer.concat([
-            bytes(readFileSync(join(directory, ".install-salt"), "utf8")),
-            Buffer.from(hostname()),
-          ]);
-    const key = scryptSync(secret, bytes(envelope.salt), 32, SCRYPT);
+    const salt = bytes(envelope.salt);
+    const key = envelope.mode === "passphrase" ? scryptSync(process.env.KNOWZ_KEYRING_PASSPHRASE ?? "", salt, 32, SCRYPT) : machineKey(directory, salt);
     const decipher = createDecipheriv("aes-256-gcm", key, bytes(envelope.nonce), { authTagLength: 16 });
     decipher.setAuthTag(bytes(envelope.tag));
     const plain = Buffer.concat([decipher.update(bytes(envelope.ct)), decipher.final()]).toString("utf8");
-    const value = (JSON.parse(plain) as Record<string, unknown>)[profile];
-    return typeof value === "string" && value ? value : null;
+    return JSON.parse(plain) as Record<string, unknown>;
   } catch (error) {
     throw new MemoryError("signin", `The saved Knowz sign-in cannot be opened. ${REPAIR}`, {
       cause: error,

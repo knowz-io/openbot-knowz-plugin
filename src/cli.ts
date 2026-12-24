@@ -11,26 +11,30 @@ import {
   loadConfig,
   newAgent,
   newAgentKey,
+  profilesOf,
   protectVault,
   removeAdapterFiles,
   saveConfig,
   VaultName,
 } from "./config.ts";
-import { expectPerson, keychainWaits } from "./credentials.ts";
+import { apiUrlOf, expectPerson, forgetSignIn, keychainWaits, profiles } from "./credentials.ts";
 import { adapterState, runDoctor } from "./doctor.ts";
 import { MemoryError, toMemoryError } from "./errors.ts";
-import { addressOf, addVault, agentNamed, apiFor, connect, disconnect, firstAccess, readOldMemories, renewAccount, vaultNamed } from "./manage.ts";
+import { addressOf, addVault, agentNamed, apiFor, checkVaults, connect, disconnect, firstAccess, readOldMemories, renewAccount, vaultNamed } from "./manage.ts";
 import { MemoryService } from "./memory.ts";
 import { addNewVaults } from "./new-vaults.ts";
 import { openBotInstalled } from "./openbot-app.ts";
 import { OpenBotWork } from "./openbot-work.ts";
 import { createAdapterServer, listen } from "./server.ts";
 import { installService, uninstallService } from "./service.ts";
-import { checkVaults, newSettingsLink, profilesOf } from "./settings.ts";
+import { openInBrowser } from "./sign-in.ts";
+import { newSettingsLink } from "./settings.ts";
 import { installSkills, removeSkills, setupGuide } from "./skills.ts";
 import { continueInstalled, Questions, start } from "./start.ts";
 import { type OldNote, Sync } from "./sync.ts";
 import { VERSION } from "./tools.ts";
+
+const REVOKE = "Its key still works until you revoke it in the settings of your Knowz account, where it is called \"Knowz memory for OpenBot\".";
 
 const USAGE = `knowz-openbot ${VERSION}: Knowz as the memory of OpenBot agents
 
@@ -45,6 +49,7 @@ const USAGE = `knowz-openbot ${VERSION}: Knowz as the memory of OpenBot agents
   accounts                               Show the Knowz accounts on this computer
   account add [--api-url <address>]      Sign in to one more account, in the browser
   account renew [<account>]              Sign in again when a sign-in ended, and keep its vaults
+  account remove <account>               Remove a sign-in that this program made
   vaults [--account <account>]           Show the Knowz vaults that an agent could use
 
   vault add <name> --account <account> (--vault <id> | --create <title>) [--save <rule>] [--search <rule>] [--children] [--protect]
@@ -124,7 +129,7 @@ async function main(argv: string[]): Promise<void> {
 
   const route = grouped ? `${command} ${rest[0]}` : command;
   // A word too many is a mistake, and a success message would hide it.
-  const words = route === "agent set" ? rest.length : command === "agent" || command === "vault" || route === "account renew" ? 2 : grouped || command === "new-agents" ? 1 : 0;
+  const words = route === "agent set" ? rest.length : command === "agent" || command === "vault" || route === "account renew" || route === "account remove" ? 2 : grouped || command === "new-agents" ? 1 : 0;
   if (rest.length > words) throw usage(`"${rest[words]}" does not belong there. A name with a space needs quotes. See: knowz-openbot --help`);
 
   if (command !== "serve") expectPerson((line) => process.stderr.write(`${line}\n`));
@@ -139,8 +144,7 @@ async function main(argv: string[]): Promise<void> {
       const config = loadConfig();
       await adapterState(config);
       const link = newSettingsLink(config.port);
-      if (process.platform !== "darwin") return print(`Open this link in the next two minutes. It works once:\n${link}`);
-      execFileSync("open", [link]);
+      if (!openInBrowser(link)) return print(`Open this link in the next two minutes. It works once:\n${link}`);
       return print("The settings are open in your browser. The link works once. Run this again to open them again.");
     }
     case "show":
@@ -157,13 +161,20 @@ async function main(argv: string[]): Promise<void> {
       return;
     }
     case "account add": {
-      const profile = await addAccount(values["api-url"]);
+      const profile = await addAccount(print, values["api-url"] ?? (configExists() ? apiUrlOf(loadConfig().profile) : undefined));
       const { workspace, email } = await apiFor(profile).account();
       return print(`Added the account "${profile}": ${workspace}, ${email}. Use it with --account ${profile}, or on the settings page.`);
     }
     case "account renew": {
-      const profile = await renewAccount(rest[1], values["api-url"]);
+      const profile = await renewAccount(rest[1], (old) => addAccount(print, values["api-url"] ?? apiUrlOf(old)));
       return print(`Signed in again. The vaults use the account "${profile}" now, and no restart is needed.`);
+    }
+    case "account remove": {
+      const wanted = required(rest[1], "account remove <account>");
+      const used = configExists() ? profilesOf(loadConfig()) : [];
+      if (used.includes(wanted)) throw usage(`The settings use the account "${wanted}". Remove its vaults first, or run: knowz-openbot account renew ${wanted}`);
+      forgetSignIn(wanted);
+      return print(`Removed the sign-in "${wanted}" from this computer. ${REVOKE}`);
     }
     case "vaults": {
       const known = await listAccounts(configExists() ? profilesOf(loadConfig()) : []);
@@ -293,9 +304,14 @@ async function main(argv: string[]): Promise<void> {
     case "uninstall": {
       uninstallService();
       removeSkills();
-      const vaults = configExists() ? loadConfig().vaults : [];
+      const { vaults, agents } = configExists() ? loadConfig() : { vaults: [], agents: [] };
+      const own = profiles().filter((profile) => profile.own);
+      for (const profile of own) forgetSignIn(profile.name);
       removeAdapterFiles();
-      print("Removed the service, the skills, the settings and all agent keys. The Knowz sign-ins in the keychain were not changed.");
+      print("Removed the service, the skills, the settings and all agent keys. The sign-ins of your other Knowz programs were not changed.");
+      if (own.length > 0) print(`Removed the Knowz sign-ins of this program: ${own.map((profile) => profile.name).join(", ")}. ${REVOKE}`);
+      const connected = agents.filter((agent) => agent.openbotId !== null).map((agent) => agent.name);
+      if (connected.length > 0) print(`OpenBot still sends the memory of these agents here: ${connected.join(", ")}. In OpenBot, choose another memory in the settings of each one.`);
       for (const { name: vault, vaultId } of vaults) print(`The memories of "${vault}" stay in the Knowz vault ${vaultId}.`);
       return;
     }
@@ -428,7 +444,7 @@ async function serve(): Promise<void> {
   const config = readConfig();
   const memory = new MemoryService(apiFor);
   const log = (line: string) => print(`${new Date().toISOString()} ${line}`);
-  const mac = process.platform === "darwin" ? { openLink: (link: string) => void execFileSync("open", [link]) } : {};
+  const mac = process.platform === "darwin" ? { openLink: (link: string) => void openInBrowser(link) } : {};
   const work = openBotInstalled() ? { work: new OpenBotWork({ connect, readOldMemories }, memory) } : {};
   const server = createAdapterServer({ readConfig, memory, log, ...mac, ...work });
   const port = await listen(server, config.port).catch((error: NodeJS.ErrnoException) => {
