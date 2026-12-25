@@ -1,0 +1,22 @@
+main { max-width: 74rem; margin: 0 auto; padding: clamp(1.5rem, 5vw, 4rem) clamp(1rem, 4vw, 3rem) 4rem; }
+h1 { font-size: clamp(2rem, 4.6vw, 3.4rem); line-height: 1.06; letter-spacing: -.026em; max-width: 19em; margin: clamp(2rem, 6vw, 4.5rem) 0 clamp(1.8rem, 5vw, 3.2rem); }
+/* The guides are a chart too: a row for each guide, a column for each way to use it. */
+section { display: grid; grid-template-columns: 15rem minmax(0, 1fr); background: var(--sheet); border: 1px solid var(--line); border-top-width: 0; }
+section:first-of-type { border-radius: .5rem .5rem 0 0; border-top: 2px solid var(--ink); }
+section:last-of-type { border-radius: 0 0 .5rem .5rem; margin-bottom: 2rem; }
+section > div { padding: 1.6rem 1.4rem; }
+h2 { font-size: 1.45rem; }
+section > div p { margin: .4rem 0 0; color: var(--quiet); }
+section ul { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); }
+section li { margin: 0; max-width: none; border-left: 1px solid var(--line); }
+section li a { display: grid; gap: .2rem; height: 100%; align-content: start; padding: 1.6rem 1.3rem; color: inherit; text-decoration: none; }
+section li a:hover { background: color-mix(in srgb, var(--key) 9%, transparent); }
+section li strong { color: var(--key); text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: .18em; }
+section li span { color: var(--quiet); font-size: .95rem; line-height: 1.45; }
+@media (max-width: 60rem) {
+  section { grid-template-columns: minmax(0, 1fr); }
+  section > div { padding-bottom: .9rem; }
+  section li { border-left: 0; border-top: 1px solid var(--line); }
+  section ul { grid-template-columns: minmax(0, 1fr); }
+  section li a { padding: 1rem 1.3rem; }
+}

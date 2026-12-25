@@ -1,0 +1,15 @@
+/* Paper is white, whatever the screen likes. */
+.paper { color-scheme: light; background: #fff; color: var(--ink); --ground: #fff; }
+.paper .mark, .paper .note, .flow > div, .chat p { print-color-adjust: exact; -webkit-print-color-adjust: exact; }
+.paper pre { padding: .5rem .7rem; background: #fff; }
+.paper a { color: inherit; text-decoration-color: var(--quiet); }
+.paper :is(h2, h3, h4, p:has(+ :is(pre, table, ul, ol, .chat))) { break-after: avoid; }
+.paper :is(pre, tr, figure, .note, .chat, li) { break-inside: avoid; }
+.paper table { font-size: inherit; }
+.paper :is(p, li, dd) { max-width: 80ch; }
+.paper p { orphans: 3; widows: 3; }
+@media screen { .paper { max-width: 8.5in; margin: 0 auto 3rem; padding: .7in; border: 1px solid var(--line); } }
+@media print {
+  body { background: #fff; }
+  .top { display: none; }
+}

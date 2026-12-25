@@ -1,0 +1,35 @@
+@page { margin: 18mm 20mm 20mm; @bottom-right { content: counter(page); font: 9pt "Avenir Next", Avenir, "Segoe UI", sans-serif; color: #55607b; } @bottom-left { content: "Knowz memory for OpenBot"; font: 9pt "Avenir Next", Avenir, "Segoe UI", sans-serif; color: #55607b; } }
+@page cover { margin: 0; @bottom-right { content: none; } @bottom-left { content: none; } }
+.paper { font-size: 10pt; line-height: 1.5; }
+.cover { page: cover; display: flex; flex-direction: column; justify-content: space-between; break-after: page; }
+.cover h1 { font-size: 40pt; line-height: 1.02; letter-spacing: -.03em; max-width: 9em; }
+.cover p { font-size: 14pt; color: var(--quiet); margin: 1rem 0 0; }
+.pattern { display: grid; grid-template-columns: repeat(6, 1fr); border-top: 2pt solid var(--ink); }
+.pattern span { display: grid; place-items: center; height: 1.05in; border-bottom: 1px solid var(--line); }
+.pattern .mark { scale: 2; }
+.contents { break-after: page; }
+.contents ol { list-style: none; padding: 0; margin: 0; }
+.contents > ol { columns: 2; column-gap: 12mm; margin-top: 1.2rem; }
+.contents > ol > li { break-inside: avoid; margin-bottom: 1rem; }
+.contents li { margin-bottom: .1rem; }
+.contents a { text-decoration: none; display: grid; grid-template-columns: 2.6rem 1fr; }
+.contents > ol > li > a { font-weight: 600; font-size: 11pt; }
+.contents b { font-weight: inherit; color: var(--brass); font-variant-numeric: tabular-nums; }
+.paper .chapter { margin-top: 3.2rem; }
+.paper h2 { font-size: 20pt; letter-spacing: -.02em; border-bottom: 1.5pt solid var(--ink); padding-bottom: .35rem; }
+.paper h3 { font-size: 12.5pt; margin-bottom: .45rem; }
+.paper :is(h2, h3) b { color: var(--brass); font-weight: inherit; padding-right: .35em; font-variant-numeric: tabular-nums; }
+.part { margin-top: 1.5rem; }
+.paper :is(p, ul, ol, dl, table, pre, figure) { margin-bottom: .75rem; }
+.paper pre, .paper pre.say { font-size: 9pt; }
+.paper :is(th, td) { padding: .4rem .9rem .4rem 0; line-height: 1.4; }
+.paper .flow > div { font-size: 9.5pt; }
+.paper .flow h4 { font-size: 10pt; }
+.paper figcaption { font-size: 8.5pt; }
+.paper tbody th code { white-space: nowrap; }
+.paper figure.narrow { max-width: 3.4in; }
+.paper dl { grid-template-columns: max-content minmax(0, 1fr); gap: .3rem 1.2rem; }
+.paper .legal { font-size: 8.5pt; margin-top: 2.5rem; }
+@media screen { .cover { min-height: 9.2in; margin-bottom: 4rem; } .contents { margin-bottom: 4rem; } }
+@media print { .cover { height: 100vh; padding: 20mm; } .contents, .contents + .chapter { margin-top: 0; } }
+@media screen and (max-width: 48rem) { .paper { padding: 1.2rem; } .paper tbody th code { white-space: normal; } .contents > ol { columns: 1; } .cover h1 { font-size: 30pt; } .cover { min-height: 0; gap: 3rem; } .pattern span { height: 3.6rem; } .pattern .mark { scale: 1.2; } }
