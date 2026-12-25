@@ -22,13 +22,20 @@ npx --yes --allow-git=all github:knowz-io/openbot-knowz-plugin start
 
 npm 12 needs `--allow-git=all`, because this package comes from GitHub and not from the npm registry. The command asks where your agents should remember, in which Knowz account or only on this computer, and whether your agents share one memory or each have a private one. For a Knowz account that is not on this computer yet, it opens the browser. Then it installs itself, connects your agents and checks everything.
 
-- **It restarts OpenBot once**, because OpenBot has no command for this setting. It does not do that while an agent works.
+- **It restarts OpenBot**, because OpenBot has no command for this setting. OpenBot opens, closes once more, and opens again. Wait for the second time. A restart stops agents that work, and nobody can see from outside if one does. So when an agent has worked a short time ago, the last step waits in the background. **Quit OpenBot when your agents are done**, and it opens again by itself with the new memory. Or do nothing: it happens about 10 minutes after the last agent has finished (30 minutes with some agents such as Codex), because OpenBot then ends the program that ran the agent. Another program that an agent has left running holds it up too. It gives up after two hours.
+- If you begin a chat before OpenBot closes the second time, it waits for that agent for two minutes. Then it stays open, and the command tells you to quit OpenBot and open it again when the agent is done.
 - Memories that OpenBot saved before stay in OpenBot, and connected agents do not use them. [You can copy them to Knowz](#bring-the-old-memories-of-openbot).
 - An agent with memory off, or with another memory service, keeps its setting.
 
-**Or let an AI agent do it.** Paste this into Claude Code or another agent with a terminal:
+**Or let an AI agent do it.** Paste this into Claude Code or another agent with a terminal, or into a chat with an OpenBot agent that can run commands on your Mac:
 
-> Run `npx --yes --allow-git=all github:knowz-io/openbot-knowz-plugin guide`, and follow it to set up Knowz as the memory of my OpenBot agents. Ask me which account and which vaults to use.
+> Set up Knowz as the memory of my OpenBot agents. Go to https://github.com/knowz-io/openbot-knowz-plugin and follow the instructions in the file SETUP.md. If you cannot open it there, this command prints it: `npx --yes --allow-git=all github:knowz-io/openbot-knowz-plugin guide`
+
+The agent installs the plugin, and asks where your agents should remember and which kind of memory you want. For a new sign-in, it shows you the address of a Knowz page and a code. Open the page, compare the code with the one there, and approve it yourself. The agent never does that for you, and it never needs a password or a key.
+
+An OpenBot agent cannot restart OpenBot while it works. So it ends its turn and tells you to quit OpenBot. When OpenBot has opened for the second time, ask an agent in a new chat to run `knowz-openbot doctor`, which says if it worked.
+
+You do not need the Knowz command line. If you use it already, you can choose one of its sign-ins for your agents.
 
 Try it: tell one agent "Remember that I drink oat milk", and then ask "What should I order for coffee?" in a new chat.
 
@@ -127,7 +134,7 @@ What OpenBot remembered before stays in OpenBot, and connected agents do not see
 knowz-openbot sync
 ```
 
-The settings page has the same under **What OpenBot remembered before**. OpenBot closes and opens again once, because only its own window can read its memories. Then you see the list, and nothing is copied before you say yes.
+The settings page has the same under **What OpenBot remembered before**. OpenBot restarts as in the installation, because only its own window can read its memories. Then you see the list, and nothing is copied before you say yes.
 
 - Each memory goes to the main vault of its agent, with the date that it had in OpenBot. OpenBot keeps its own copy.
 - A memory that is in Knowz already is not copied again, however often you run it. That is also true for one that was corrected or moved in Knowz after the copy, and for a fact that two agents of one vault share. This computer also remembers what was forgotten in Knowz, until you run `uninstall`.
@@ -136,7 +143,7 @@ The settings page has the same under **What OpenBot remembered before**. OpenBot
 
 ### New agents
 
-OpenBot has no setting for the memory of new agents. After you make one, press "Connect new agents" on the settings page, or run `knowz-openbot connect`. Both close and open OpenBot. The column **New agents** on the page says which vaults such agents get.
+OpenBot has no setting for the memory of new agents. After you make one, press "Connect new agents" on the settings page, or run `knowz-openbot connect --later`. Both close and open OpenBot, and never while an agent works: the page then asks you to try again, and the command waits in the background. The column **New agents** on the page says which vaults such agents get.
 
 ## What happens by itself, and what does not
 
@@ -167,7 +174,7 @@ OpenBot has no setting for the memory of new agents. After you make one, press "
 | --- | --- |
 | Knowz did not accept the sign-in | `knowz-openbot account renew`. Sign in to the same Knowz account. A restart is not needed. |
 | Nothing answers at http://127.0.0.1:8791 | `knowz-openbot service install`. Do this also after you change your Node.js version. |
-| OpenBot was busy in the last minute | Wait until its agents finish, or quit OpenBot, then run the command again. |
+| An agent works in OpenBot, or worked a short time ago | Quit OpenBot when your agents are done. After NOT FINISHED YET, the rest happens by itself, then or later: `knowz-openbot doctor` shows the result, and `knowz-openbot connect --cancel` stops it. After any other message, run the command again. |
 | The Knowz memory key is missing or not valid (401) | `knowz-openbot connect` |
 
 The log is `~/.knowz/openbot-memory/adapter.log`. It has agent names, operations, results and times, and no memory text.
@@ -206,7 +213,8 @@ knowz-openbot serve
 - `src/`: the adapter and the `knowz-openbot` command.
 - `settings/`: the settings page.
 - `skills/knowz-memory/`: tells an agent when to search, save, correct, forget and move, and how to choose a vault.
-- `skills/knowz-memory-setup/`: tells an AI agent how to install this and how to change vaults and rules for you.
+- `SETUP.md`: tells an AI agent how to install this for you, step by step. `knowz-openbot guide` prints it.
+- `skills/knowz-memory-setup/`: tells an AI agent how to change accounts, vaults and rules later.
 - `openbot/plugin.json`: an entry for the OpenBot marketplace. It is not published, and it needs this package on npm.
 - `docs/routes.md`: where memories can be, with a page for each way and the results of the tests.
 - `docs/testing.md`: how to run the tests, also against a real Knowz server and a real OpenBot.

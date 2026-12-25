@@ -11,7 +11,7 @@ const installed = (name: string) => join(homedir(), ".agents", "skills", name);
 
 /** What an agent needs to know to set this up for a person. */
 export function setupGuide(): string {
-  return readFileSync(new URL("SKILL.md", packaged("knowz-memory-setup")), "utf8").replace(/^---\n[\s\S]*?\n---\n+/u, "");
+  return readFileSync(new URL("../SETUP.md", import.meta.url), "utf8").trimEnd();
 }
 
 export function installSkills(): string[] {

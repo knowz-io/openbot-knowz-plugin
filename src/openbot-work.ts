@@ -2,13 +2,12 @@ import { loadConfig } from "./config.ts";
 import type { OldMemory } from "./connect.ts";
 import { MemoryError, toMemoryError } from "./errors.ts";
 import type { MemoryService } from "./memory.ts";
-import { OpenBotBusy } from "./openbot-app.ts";
 import { type OldNote, Sync, type SyncResult } from "./sync.ts";
 
 /** What needs a restart of the OpenBot app. Only the memory program on a Mac has it. */
 export interface OpenBotControl {
   connect(print: (line: string) => void): Promise<boolean>;
-  readOldMemories(): Promise<OldMemory[]>;
+  readOldMemories(print: (line: string) => void): Promise<OldMemory[]>;
 }
 
 export interface Work {
@@ -49,10 +48,11 @@ export class OpenBotWork {
 
   look(): void {
     this.#start("look", "OpenBot closes and opens again.", async (work) => {
-      const old = await this.#openbot.readOldMemories();
+      const lines: string[] = [];
+      const old = await this.#openbot.readOldMemories((line) => lines.push(line));
       Object.assign(work, { total: old.length, message: "Looking for them in Knowz." });
       this.#notes = await this.#sync.preview(loadConfig(), old, (done) => (work.done = done));
-      work.message = "";
+      work.message = lines.join("\n");
     });
   }
 
@@ -80,8 +80,7 @@ export class OpenBotWork {
         if (work.state === "running") work.state = "done";
       },
       (error: unknown) => {
-        const busy = error instanceof OpenBotBusy;
-        Object.assign(work, { state: "failed", message: busy ? "An agent worked in OpenBot in the last minute, and a restart would stop it. Try again when it is done." : toMemoryError(error).message });
+        Object.assign(work, { state: "failed", message: toMemoryError(error).message });
       },
     );
   }

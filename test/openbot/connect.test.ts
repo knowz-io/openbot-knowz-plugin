@@ -87,7 +87,7 @@ test("agents of the Mac app remember in the vaults that they are bound to", { sk
   adapter.stdout.on("data", (chunk) => (log += chunk));
   await new Promise((resolve) => adapter.stdout.once("data", resolve));
 
-  assert.match((await run("connect")).out, /OpenBot was busy in the last minute/u);
+  assert.match((await run("connect")).out, /An agent of OpenBot works/u);
   await openbot.quit();
   const connected = await run("connect");
   assert.equal(connected.code, 0, connected.out);

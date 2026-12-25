@@ -11,21 +11,27 @@ import { adapterDirectory, writePrivateFile } from "./files.ts";
 
 const label = () => process.env.KNOWZ_OPENBOT_SERVICE ?? "io.knowz.openbot-memory";
 const plistPath = () => join(homedir(), "Library", "LaunchAgents", `${label()}.plist`);
-const target = () => `gui/${process.getuid?.() ?? 0}/${label()}`;
+const domain = () => `gui/${process.getuid?.() ?? 0}`;
 
-export function servicePlist(): string {
-  const program = [stableNodePath(), fileURLToPath(new URL("./cli.js", import.meta.url)), "serve"];
-  const environment = Object.entries({
-    KNOWZ_CONFIG_DIR: process.env.KNOWZ_CONFIG_DIR,
-    KNOWZ_OPENBOT_DIR: process.env.KNOWZ_OPENBOT_DIR,
-    KNOWZ_FORCE_FILE_KEYSTORE: process.env.KNOWZ_FORCE_FILE_KEYSTORE,
-  }).flatMap(([key, value]) => (value ? [`    <key>${key}</key><string>${xml(value)}</string>`] : []));
+/** A second one that runs once. Its file is not in the folder of macOS, so it does not start again at the next login. */
+const jobLabel = () => `${label()}.connect`;
+const jobPath = () => join(adapterDirectory(), "connect.plist");
+
+/** The settings of this program that a program of macOS does not get by itself. */
+const VARIABLES = ["KNOWZ_CONFIG_DIR", "KNOWZ_OPENBOT_DIR", "KNOWZ_FORCE_FILE_KEYSTORE", "KNOWZ_OPENBOT_SERVICE", "KNOWZ_OPENBOT_APP", "KNOWZ_OPENBOT_APP_DATA"];
+
+export function servicePlist(name = label(), args = ["serve"], keep = true): string {
+  const program = [stableNodePath(), fileURLToPath(new URL("./cli.js", import.meta.url)), ...args];
+  const environment = VARIABLES.flatMap((key) => {
+    const value = process.env[key];
+    return value ? [`    <key>${key}</key><string>${xml(value)}</string>`] : [];
+  });
   const log = xml(logPath());
   return `<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
-  <key>Label</key><string>${xml(label())}</string>
+  <key>Label</key><string>${xml(name)}</string>
   <key>ProgramArguments</key>
   <array>
 ${program.map((part) => `    <string>${xml(part)}</string>`).join("\n")}
@@ -35,7 +41,7 @@ ${program.map((part) => `    <string>${xml(part)}</string>`).join("\n")}
 ${environment.join("\n")}
   </dict>
   <key>RunAtLoad</key><true/>
-  <key>KeepAlive</key><true/>
+  <key>KeepAlive</key><${keep}/>
   <key>ThrottleInterval</key><integer>10</integer>
   <key>Umask</key><integer>63</integer>
   <key>StandardOutPath</key><string>${log}</string>
@@ -55,31 +61,49 @@ export function installService(): void {
   requireMac();
   mkdirSync(adapterDirectory(), { recursive: true, mode: 0o700 });
   writePrivateFile(plistPath(), servicePlist());
-  stop();
-  execFileSync("launchctl", ["bootstrap", `gui/${process.getuid?.() ?? 0}`, plistPath()], { stdio: "pipe" });
+  stop(label());
+  execFileSync("launchctl", ["bootstrap", domain(), plistPath()], { stdio: "pipe" });
+}
+
+/**
+ * Runs this program once, apart from the program that asks for it. A child process would not do: OpenBot closes
+ * in between, and it treats the processes that its agents leave behind as its own.
+ */
+export function startJob(args: string[]): void {
+  requireMac();
+  writePrivateFile(jobPath(), servicePlist(jobLabel(), args, false));
+  stop(jobLabel());
+  execFileSync("launchctl", ["bootstrap", domain(), jobPath()], { stdio: "pipe" });
+}
+
+/** Also ends the job when it is this program. */
+export function removeJob(): void {
+  if (!existsSync(jobPath())) return;
+  rmSync(jobPath());
+  stop(jobLabel());
 }
 
 /** True when a service was installed. */
 export function uninstallService(): boolean {
   if (process.platform !== "darwin") return false;
   const installed = existsSync(plistPath());
-  stop();
+  stop(label());
   rmSync(plistPath(), { force: true });
   return installed;
 }
 
-function stop(): void {
+function stop(name: string): void {
   try {
-    execFileSync("launchctl", ["bootout", target()], { stdio: "pipe" });
+    execFileSync("launchctl", ["bootout", `${domain()}/${name}`], { stdio: "pipe" });
   } catch {
     // It was not loaded.
   }
-  for (let attempt = 0; attempt < 50 && loaded(); attempt += 1) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 100);
+  for (let attempt = 0; attempt < 50 && loaded(name); attempt += 1) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 100);
 }
 
-function loaded(): boolean {
+function loaded(name: string): boolean {
   try {
-    execFileSync("launchctl", ["print", target()], { stdio: "pipe" });
+    execFileSync("launchctl", ["print", `${domain()}/${name}`], { stdio: "pipe" });
     return true;
   } catch {
     return false;

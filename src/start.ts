@@ -10,6 +10,7 @@ import { routeOf } from "./credentials.ts";
 import { adapterState, runDoctor } from "./doctor.ts";
 import { MemoryError } from "./errors.ts";
 import { pause } from "./helpers.ts";
+import { connectLater, WHEN } from "./later.ts";
 import { addressOf, addVault, connect, type Print } from "./manage.ts";
 import { OpenBotBusy, requireOpenBot } from "./openbot-app.ts";
 import { installService } from "./service.ts";
@@ -69,7 +70,7 @@ export async function start(options: StartOptions, print: Print): Promise<boolea
     if (!manual) {
       plan.push("The memory program of Knowz runs in the background and starts when you log in");
       plan.push("Two skills go to ~/.agents/skills. They tell AI agents on this computer how to use this memory, and how to change it for you");
-      plan.push("OpenBot restarts once. Chats, and memories that OpenBot has now, stay in OpenBot");
+      plan.push("OpenBot restarts when no agent works: it opens, closes once more, and opens again. Chats, and memories that OpenBot has now, stay in OpenBot");
     }
     print("\nThis happens now:");
     for (const line of plan) print(`  - ${line}`);
@@ -84,8 +85,9 @@ export async function start(options: StartOptions, print: Print): Promise<boolea
     installSkills();
     installService();
     await untilReady(config.port);
-    print("\nConnecting your agents. OpenBot closes and opens again.");
-    const connected = await connectWhenQuiet(questions, print);
+    print("\nConnecting your agents.");
+    const connected = await connectOrLater(print);
+    if (connected === null) return true;
     print("");
     const healthy = await runDoctor({ readOnly: false, print });
     print("\nTo choose accounts, vaults and rules for each agent, run: knowz-openbot settings");
@@ -152,24 +154,32 @@ async function chooseVault(profile: string, questions: Questions | null): Promis
   return writable[await questions.choose("Which vault?", writable.map((vault) => vault.name))]!.id;
 }
 
-async function connectWhenQuiet(questions: Questions | null, print: Print): Promise<boolean> {
-  for (;;) {
-    try {
-      return await connect(print);
-    } catch (error) {
-      if (!(error instanceof OpenBotBusy) || !questions) throw error;
-      if (!(await questions.yes("OpenBot was busy in the last minute, and a restart stops agents that work. Try again now?"))) throw error;
-    }
+/** Connects now, or in the background when an agent works at the moment. Null means later. */
+export async function connectOrLater(print: Print): Promise<boolean | null> {
+  try {
+    return await connect(print);
+  } catch (error) {
+    if (!(error instanceof OpenBotBusy)) throw error;
   }
+  const until = await connectLater();
+  print(`
+NOT FINISHED YET. An agent works in OpenBot, or worked a short time ago, and a restart would stop it. So the last step waits in the background:
+  - ${WHEN}
+  - If agents work until ${until}, nothing is changed. To stop it before: knowz-openbot connect --cancel
+  - You see the result with: knowz-openbot doctor
+If you are an OpenBot agent, tell the user this and end your turn now. OpenBot stays busy as long as you wait or check.
+After OpenBot has opened again, the user can ask you in a new chat to run: knowz-openbot doctor`);
+  return null;
 }
 
+/** Waits longer than the 10 seconds after which macOS starts a service again that ended at once. */
 async function untilReady(port: number): Promise<void> {
   for (let attempt = 0; ; attempt += 1) {
     try {
       await adapterState({ ...loadConfig(), port });
       return;
     } catch (error) {
-      if (attempt === 40) throw error;
+      if (attempt === 120) throw error;
       await pause(250);
     }
   }
@@ -194,8 +204,9 @@ export function continueInstalled(args: string[], print: Print): number | null {
   } finally {
     rmSync(directory, { recursive: true, force: true });
   }
-  const prefix = execFileSync("npm", ["prefix", "--global"]).toString().trim();
-  return spawnSync(join(prefix, "bin", "knowz-openbot"), args, { stdio: "inherit" }).status ?? 1;
+  const command = join(execFileSync("npm", ["prefix", "--global"]).toString().trim(), "bin", "knowz-openbot");
+  print(`Installed: ${command}`);
+  return spawnSync(command, args, { stdio: "inherit" }).status ?? 1;
 }
 
 /** Asks a person in the terminal. */

@@ -6,6 +6,7 @@ import { entryOf, serverOf } from "./credentials.ts";
 import { MemoryError, toMemoryError } from "./errors.ts";
 import { adapterDirectory } from "./files.ts";
 import { pause } from "./helpers.ts";
+import { laterReport } from "./later.ts";
 import { MemoryService } from "./memory.ts";
 import { type Access, accessOf } from "./scopes.ts";
 import { storeFor } from "./store.ts";
@@ -44,6 +45,10 @@ export async function runDoctor(options: DoctorOptions): Promise<boolean> {
   if (!config) return false;
 
   await check("adapter", async () => ({ value: true, detail: await adapterState(config) }));
+  const later = laterReport();
+  if (later) options.print(`${later.mark} connection: ${later.text}`);
+  if (later?.mark === "wait ") return false;
+  if (later?.mark === "FAIL ") healthy = false;
 
   const memory = new MemoryService(storeFor);
   const signIns = await Promise.all(

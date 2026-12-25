@@ -320,6 +320,27 @@ test("account add signs in through the browser, without the Knowz command, and l
   assert.deepEqual(files(), active);
 });
 
+test("the sign-in of SETUP.md gives an agent the page and the code at once, and waits for the person", async (t) => {
+  const { knowz, home, env } = await setUp(t);
+  const guide = readFileSync(new URL("../SETUP.md", import.meta.url), "utf8");
+  assert.match(guide, /send the user a message.*\*\*end your turn\*\*.*\n\n- \*\*The address and the code\*\*/u, "the agent has to show both");
+  const command = /```bash\n(.*account add.*?)```/su.exec(guide)![1]!.split("```bash\n").at(-1)!;
+  mkdirSync(join(home, "bin"));
+  writeFileSync(join(home, "bin/knowz-openbot"), `#!/bin/sh\nexec '${process.execPath}' '${CLI}' "$@" --api-url ${knowz.address()}\n`, { mode: 0o755 });
+  const shell = spawn("/bin/sh", ["-c", command], { env: { ...env, PATH: `${join(home, "bin")}:${process.env.PATH}`, TMPDIR: home } });
+  let out = "";
+  shell.stdout.on("data", (chunk) => (out += chunk));
+  await new Promise((resolve) => shell.on("close", resolve));
+  const file = out.split("\n")[0]!;
+  assert.ok(out.includes(`${knowz.address()}/link?user_code=ABCD-EFGH\n`), out);
+  assert.match(out, /The code is ABCD-EFGH\./u);
+  assert.equal(statSync(file).mode & 0o777, 0o600);
+
+  knowz.signIn = { answer: "approved", key: knowz.key };
+  for (let wait = 0; wait < 50 && !readFileSync(file, "utf8").includes("Added the account"); wait += 1) await new Promise((resolve) => setTimeout(resolve, 200));
+  assert.match(readFileSync(file, "utf8"), /Added the account "openbot"/u);
+});
+
 test("a sign-in that is limited to some vaults is told apart from one that ended", async (t) => {
   const { knowz, run } = await setUp(t);
   knowz.vaultLimitedKey = true;
@@ -347,11 +368,17 @@ test("the entry for the marketplace starts the version that it names", () => {
 
 test("the guide for an AI agent names only commands that exist", async (t) => {
   const { run } = await setUp(t);
-  const [guide, help] = [(await run("guide")).out, (await run("--help")).out];
-  const used = [...guide.matchAll(/knowz-openbot ((?:account|vault|agent|service|skill) [a-z]+|[a-z-]+)/gu)].map((match) => match[1]!);
+  const root = new URL("../", import.meta.url);
+  const file = readFileSync(new URL("SETUP.md", root), "utf8");
+  assert.equal((await run("guide")).out, file);
+  assert.ok(JSON.parse(readFileSync(new URL("package.json", root), "utf8")).files.includes("SETUP.md"));
+  const guide = file + readFileSync(new URL("skills/knowz-memory-setup/SKILL.md", root), "utf8");
+  const help = (await run("--help")).out;
+  const used = [...guide.matchAll(/knowz-openbot ((?:account|vault|agent|service|skill) [a-z]+|[a-z][a-z-]*)/gu)].map((match) => match[1]!);
   assert.ok(used.length > 8);
   for (const command of new Set(used)) assert.ok(help.includes(command.split(" ")[0]!), command);
-  const npm = ["--yes", "--allow-git"];
+  assert.doesNotMatch(guide, /@knowzai\/cli/u, "the Knowz command line is not needed");
+  const npm = ["--yes", "--allow-git", "--version"];
   for (const option of new Set(guide.match(/--[a-z][a-z-]*/gu))) assert.ok(help.includes(option) || npm.includes(option), option);
 });
 

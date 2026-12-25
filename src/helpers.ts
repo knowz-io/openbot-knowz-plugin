@@ -22,6 +22,9 @@ export function asList(value: unknown): unknown[] {
   return Array.isArray(value) ? value : [];
 }
 
+/** For a list or a terminal: nothing in it can start a new line or steer the terminal. */
+export const oneLine = (text: string): string => text.replace(/[\s\p{Cc}]+/gu, " ").trim();
+
 /** Knowz does not always write an ID with the same letters. */
 export const sameId = (left: string, right: string): boolean => left.toLowerCase() === right.toLowerCase();
 

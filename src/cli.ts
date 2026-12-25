@@ -22,17 +22,19 @@ import {
 import { type Embeddings, entryOf, expectPerson, forgetSignIn, keychainWaits, profiles, type Route, routeOf, saveAccount, serverOf } from "./credentials.ts";
 import { adapterState, runDoctor } from "./doctor.ts";
 import { MemoryError, toMemoryError } from "./errors.ts";
+import { oneLine } from "./helpers.ts";
+import { cancelLater, connectWhenQuiet } from "./later.ts";
 import { addressOf, addVault, agentNamed, checkVaults, connect, disconnect, firstAccess, readOldMemories, renewAccount, vaultNamed } from "./manage.ts";
 import { MemoryService } from "./memory.ts";
 import { addNewVaults } from "./new-vaults.ts";
-import { openBotInstalled } from "./openbot-app.ts";
+import { busyCheck, openBotInstalled, OpenBotBusy } from "./openbot-app.ts";
 import { OpenBotWork } from "./openbot-work.ts";
 import { createAdapterServer, listen } from "./server.ts";
-import { installService, uninstallService } from "./service.ts";
+import { installService, removeJob, uninstallService } from "./service.ts";
 import { openInBrowser } from "./sign-in.ts";
 import { newSettingsLink } from "./settings.ts";
 import { installSkills, removeSkills, setupGuide } from "./skills.ts";
-import { continueInstalled, Questions, start } from "./start.ts";
+import { connectOrLater, continueInstalled, Questions, start } from "./start.ts";
 import { ROUTE_TEXT, ROUTES, storeFor } from "./store.ts";
 import { checkEmbeddings, localFile } from "./store-local.ts";
 import { type OldNote, Sync } from "./sync.ts";
@@ -53,6 +55,7 @@ const USAGE = `knowz-openbot ${VERSION}: Knowz as the memory of OpenBot agents
     --vault <id> | --private             One Knowz vault for all agents, or a new one for each agent
     --yes                                Ask nothing
     --manual [--port <n>] [--allow-host <name>]   Only write the settings, for OpenBot in a container
+  install                                Install this command, or update it. With npx, start does that too
   settings                               Open the page where you choose vaults and rules for each agent
 
   show                                   Show agents, vaults and rules
@@ -80,6 +83,7 @@ const USAGE = `knowz-openbot ${VERSION}: Knowz as the memory of OpenBot agents
   new-agents [<vault> | private]         The main vault of agents that you make later. It takes the options of agent set too
 
   connect | disconnect                   Switch all OpenBot agents to Knowz, or back (macOS, restarts OpenBot)
+  connect --later | --cancel             Connect in the background when no agent works, or stop waiting for that
   sync [--yes] [--similar] [--json]      Bring what OpenBot remembered before into Knowz, without duplicates (macOS, restarts OpenBot)
                                          It shows the list first. --similar also copies what is nearly the same as a note
   doctor [--read-only]                   Check everything, with one test memory
@@ -132,6 +136,10 @@ async function main(argv: string[]): Promise<void> {
       all: { type: "boolean", default: false },
       like: { type: "string" },
       "new-vaults": { type: "string" },
+      later: { type: "boolean", default: false },
+      cancel: { type: "boolean", default: false },
+      wait: { type: "boolean", default: false },
+      "begun-by-agent": { type: "boolean", default: false },
       "read-only": { type: "boolean", default: false },
       similar: { type: "boolean", default: false },
       "print-key": { type: "boolean", default: false },
@@ -158,6 +166,12 @@ async function main(argv: string[]): Promise<void> {
       const code = continueInstalled(argv.includes("start") ? argv : ["start", ...argv], print);
       if (code !== null) process.exitCode = code;
       else if (!(await start({ ...values, allowHosts: values["allow-host"] }, print))) process.exitCode = 1;
+      return;
+    }
+    case "install": {
+      const code = continueInstalled(["--version"], print);
+      if (code === null) return print(`This is the installed command, version ${VERSION}.`);
+      process.exitCode = code;
       return;
     }
     case "settings": {
@@ -243,7 +257,7 @@ async function main(argv: string[]): Promise<void> {
       if (values.json) return print(JSON.stringify(lists.map(({ profile, vaults }) => ({ account: profile, vaults })), null, 2));
       for (const { profile, label, vaults } of lists) {
         print(`${label}, --account ${profile}`);
-        for (const vault of vaults) print(`  ${vault.id}  ${vault.name}${vault.canWrite ? "" : " (read only)"}${vault.description ? `: ${oneLine(vault.description)}` : ""}`);
+        for (const vault of vaults) print(`  ${vault.id}  ${oneLine(vault.name)}${vault.canWrite ? "" : " (read only)"}${vault.description ? `: ${short(vault.description)}` : ""}`);
       }
       if (!values.account) printRest(known);
       return;
@@ -336,7 +350,10 @@ async function main(argv: string[]): Promise<void> {
       return showAgent({ ...config.newAgents, name: "New agents", main: config.newAgents.main ?? "a new vault for each" });
     }
     case "connect":
-      if (!(await connect(print))) process.exitCode = 1;
+      if (values.cancel) return print(cancelLater() ? "Stopped. OpenBot does not restart, and nothing was changed." : "No background step was waiting.");
+      // This is the background step.
+      if (values.wait) return connectWhenQuiet({ busy: busyCheck(values["begun-by-agent"]), connect: (line) => connect(line, true) }).then(removeJob);
+      if ((await (values.later ? connectOrLater(print) : connect(print).catch(nameLater))) === false) process.exitCode = 1;
       return;
     case "disconnect":
       return disconnect(print);
@@ -362,6 +379,7 @@ async function main(argv: string[]): Promise<void> {
       if (!(await runDoctor({ readOnly: values["read-only"], print }))) process.exitCode = 1;
       return;
     case "uninstall": {
+      cancelLater();
       uninstallService();
       removeSkills();
       const { vaults, agents } = configExists() ? loadConfig() : { vaults: [], agents: [] };
@@ -461,7 +479,7 @@ async function syncMemories({ yes, similar, json }: { yes: boolean; similar: boo
   const say = (line: string) => void process.stderr.write(`${line}\n`);
   try {
     if (questions && !(await questions.yes("OpenBot closes and opens again, because only its own window can read its memories. Continue?"))) return;
-    const old = await readOldMemories();
+    const old = await readOldMemories(say);
     const sync = new Sync(new MemoryService(storeFor));
     const every = (doing: string, total: number) => (done: number) => void (done > 0 && done % 10 === 0 && say(`${doing} ${done} of ${total}`));
     if (old.length > 0) say(`OpenBot is open again. Looking in Knowz for ${old.length} memories.`);
@@ -473,7 +491,7 @@ async function syncMemories({ yes, similar, json }: { yes: boolean; similar: boo
     if (json) return print(JSON.stringify({ memories: notes, result }, null, 2));
     if (!result) return print(wanted.length === 0 ? "Nothing to copy." : `Nothing was copied.${questions ? "" : " To copy them, run this again with --yes."}`);
     print(`Copied ${result.copied}.${result.there > 0 ? ` ${result.there} were in Knowz in the meantime.` : ""}`);
-    for (const { agent, text, reason } of result.failed) print(`NOT COPIED: ${agent}: "${oneLine(text)}". ${reason}`);
+    for (const { agent, text, reason } of result.failed) print(`NOT COPIED: ${agent}: "${short(text)}". ${reason}`);
     if (result.failed.length === 0) return;
     print("Run this again to copy the rest.");
     process.exitCode = 1;
@@ -488,11 +506,11 @@ function printNotes(notes: OldNote[], similar: boolean): void {
   print(`${notes.length} memories in OpenBot: ${fresh.length} new, ${notes.length - fresh.length - alike.length} already in Knowz, ${alike.length} nearly the same as a note.`);
   for (const vault of new Set(fresh.map((note) => note.vault))) {
     print(`\nNew, for "${vault}"`);
-    for (const { agent, text } of fresh.filter((note) => note.vault === vault)) print(`  ${agent}: ${oneLine(text)}`);
+    for (const { agent, text } of fresh.filter((note) => note.vault === vault)) print(`  ${agent}: ${short(text)}`);
   }
   if (alike.length === 0) return;
   print(`\nNearly the same as a note${similar ? "" : ". These are left out. To copy them too, use --similar"}`);
-  for (const { agent, text, like } of alike) print(`  ${agent}: ${oneLine(text)}\n    is like: ${oneLine(like ?? "")}`);
+  for (const { agent, text, like } of alike) print(`  ${agent}: ${short(text)}\n    is like: ${short(like ?? "")}`);
 }
 
 /** A person in a terminal is asked. A script or an AI agent that says nothing gets the usual route. */
@@ -577,8 +595,13 @@ function required(value: string | undefined, form: string): string {
   throw usage(`Use: knowz-openbot ${form}`);
 }
 
-function oneLine(text: string): string {
-  const line = text.replace(/\s+/gu, " ").trim();
+function nameLater(error: unknown): never {
+  if (error instanceof OpenBotBusy) error.message += " To connect without waiting for it here: knowz-openbot connect --later";
+  throw error;
+}
+
+function short(text: string): string {
+  const line = oneLine(text);
   return line.length > 100 ? `${line.slice(0, 99)}…` : line;
 }
 
