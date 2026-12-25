@@ -16,17 +16,17 @@
 <h2 id="terminal" data-way="terminal" data-short="Run one command">Run one command</h2>
 <p>Open the Terminal app, paste this line and press Return:</p>
 <pre>npx --yes --allow-git=all github:knowz-io/openbot-knowz-plugin start</pre>
-<p>It asks its questions in the same window. Before it changes anything, it shows you what happens and asks if it may go on.</p>
+<p>It installs the command <code>knowz-openbot</code> and asks its questions in the same window. Before it changes a setting or OpenBot, it shows you what happens and asks if it may go on.</p>
 
 <h2 id="answers" data-short="Answer two questions">Answer two questions</h2>
 <table>
 <thead><tr><th>Question</th><th>Your choices</th><th>If you are not sure</th></tr></thead>
 <tbody>
 <tr><th>Where should your agents remember?</th><td>In a Knowz account, or in a file on this computer only. Nobody makes a backup of that file, and it finds memories by their words and not by their meaning.</td><td>A Knowz account</td></tr>
-<tr><th>One memory, or one for each agent?</th><td>With one memory, what one agent learns, the others know too. With private ones, each agent knows only its own.</td><td>One memory for all</td></tr>
+<tr><th>One memory, or one for each agent?</th><td>With one memory, what one agent learns, the others know too. With private ones, each agent knows only its own. You can also take a vault that you have already.</td><td>One memory for all</td></tr>
 </tbody>
 </table>
-<p>You can change both later, for each agent.</p>
+<p>You can change both later, for each agent. Memories do not move with such a change.</p>
 
 <h2 id="sign-in" data-short="Approve the sign-in">Approve the sign-in yourself</h2>
 <p>A new sign-in needs you in the browser. If you chose this computer only, or a sign-in that is there already, go to the next step.</p>
@@ -34,14 +34,14 @@
 <li>Open the Knowz page. In the terminal, it opens by itself. An agent shows you its address and a code in the chat.</li>
 <li>Sign in, or make an account.</li>
 <li><strong>Compare the code</strong> on the page with the one in the chat or the terminal. If they are not the same, do not approve.</li>
-<li>Under <strong>Vault access</strong>, choose what the plugin can open. Choose <strong>All vaults</strong> if you are not sure. It can then make a new vault for the memory.</li>
+<li>Under <strong>Vault access</strong>, choose what the plugin can open. Choose <strong>All vaults</strong> if you are not sure. With <strong>Selected vaults</strong>, it cannot make a new vault, so your agents need one that is there already.</li>
 <li>Press <strong>Approve device</strong>. If an agent does the setup, tell it that you are done.</li>
 </ol>
 <p class="note">The page says "Knowz CLI". That is right: Knowz uses the same sign-in for its command line and for this plugin.</p>
 
 <h2 id="restart" data-short="Let OpenBot restart">Let OpenBot restart</h2>
 <p>OpenBot can change this setting only with a restart. It opens, closes once more, and opens again. <strong>Wait for the second time</strong> before you begin a chat.</p>
-<p>A restart would stop an agent that works. If you see <code>NOT FINISHED YET</code>, the last step waits for your agents. Quit OpenBot when they are done, and the rest happens by itself. If you do nothing, it happens about 10 minutes after the last agent has finished, or 30 minutes with some agents such as Codex.</p>
+<p>A restart would stop an agent that works. If you see <code>NOT FINISHED YET</code>, the last step waits for your agents. Quit OpenBot when they are done, and the rest happens by itself. If you do nothing, it most often happens about 10 minutes after the last agent has finished, or 30 minutes with some agents such as Codex. After two hours it gives up, and your agents keep the memory of OpenBot.</p>
 
 <h2 id="try" data-short="Try it">See it work</h2>
 <p>Tell one agent a fact, then ask for it in a <strong>new</strong> chat:</p>
@@ -52,10 +52,10 @@
 <p>With one memory for all agents, ask a different agent the second time. It knows the answer too. The words of your agents will differ from these.</p>
 <p>This command checks every part, and names what is broken:</p>
 <pre>knowz-openbot doctor</pre>
-<p>Each line should begin with <code>ok</code>. If one says <code>FAIL</code>, it also says what to do.</p>
+<p>Each line should begin with <code>ok</code>. A line with <code>wait</code> means that the last step still waits for your agents. Most lines with <code>FAIL</code> also say what to do.</p>
 
 <h2 id="choose" data-short="Choose the vaults">Choose what each agent can open</h2>
-<p>A vault is a folder for memories in Knowz. This command opens a page with all your vaults and agents:</p>
+<p>A vault is a folder for memories in Knowz. This command opens a page with your vaults and agents:</p>
 <pre>knowz-openbot settings</pre>
 <figure data-shot="chart"><figcaption>Rows are vaults, and columns are agents. The names here are made up.</figcaption></figure>
 <p>Click where a vault and an agent meet, and choose a mark:</p>
@@ -73,7 +73,8 @@
 <table>
 <thead><tr><th>What you see</th><th>What to do</th></tr></thead>
 <tbody>
-<tr><th>An agent works in OpenBot, or worked a short time ago</th><td>Quit OpenBot when your agents are done, then run the command again.</td></tr>
+<tr><th>NOT FINISHED YET</th><td>Quit OpenBot when your agents are done. Do not run the command again.</td></tr>
+<tr><th>An agent of OpenBot works, or worked a short time ago</th><td>Quit OpenBot when your agents are done, then run the command again.</td></tr>
 <tr><th>Knowz did not accept the sign-in</th><td>Run <code>knowz-openbot account renew</code>, and sign in to the same account.</td></tr>
 <tr><th>Nothing answers at http://127.0.0.1:8791</th><td>Run <code>knowz-openbot service install</code>.</td></tr>
 <tr><th>OpenBot says "Hindsight"</th><td>That is right. OpenBot has no place for the name of a plugin. No Hindsight account is used.</td></tr>

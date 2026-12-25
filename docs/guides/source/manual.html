@@ -21,7 +21,7 @@
 <dt>Memory</dt><dd>One saved fact, in one or two sentences. In Knowz, it is a note.</dd>
 <dt>Vault</dt><dd>A folder for notes in Knowz. A vault can have other vaults below it.</dd>
 <dt>Main vault</dt><dd>Where a plain "remember this" goes. Each agent has one.</dd>
-<dt>Rule</dt><dd>One line that you write for a vault. It says what belongs there, or when to look there.</dd>
+<dt>Rule</dt><dd>One line for a vault, which you can change. It says what belongs there, or when to look there.</dd>
 <dt>Protected</dt><dd>Agents can read the vault, and no agent can change it.</dd>
 <dt>Account</dt><dd>A place with vaults: a sign-in to Knowz, or a file on this computer.</dd>
 <dt>Memory program</dt><dd>The part of the plugin that runs in the background.</dd>
@@ -39,7 +39,7 @@
 
 <h3 id="install-terminal">Install in the Terminal</h3>
 <pre>npx --yes --allow-git=all github:knowz-io/openbot-knowz-plugin start</pre>
-<p>The command asks where your agents should remember, and if they share one memory or each have a private one. It shows what it will do and asks if it may go on. Then it installs itself, connects your agents and checks everything.</p>
+<p>This installs the command <code>knowz-openbot</code>. Then it asks where your agents should remember, and if they share one memory, each have a private one, or use a vault that you have already. For a new account, it opens the browser. After that, it shows what it will do and asks if it may go on. Only then it changes your settings, connects your agents and checks everything.</p>
 <p>npm 12 needs <code>--allow-git=all</code>, because the package comes from GitHub and not from the npm registry. Older versions of npm accept it too.</p>
 
 <h3 id="install-agent">Let an AI agent install it</h3>
@@ -58,19 +58,19 @@
 <thead><tr><th>Vault access</th><th>What the plugin can do</th></tr></thead>
 <tbody>
 <tr><th>All vaults</th><td>Open every vault of the account, also later ones, and make a new vault for the memory.</td></tr>
-<tr><th>Selected vaults</th><td>Open only those. Knowz refuses all others. Your agents then remember in a vault that is there already.</td></tr>
+<tr><th>Selected vaults</th><td>Open only those. Knowz refuses all others. The plugin cannot make a new vault then, so choose <strong>A vault that I already have</strong> when it asks how your agents should remember.</td></tr>
 <tr><th>No vaults</th><td>Nothing. This choice does not work here.</td></tr>
 </tbody>
 </table>
-<p class="note">The page says "Knowz CLI", because Knowz uses the same sign-in for its command line and for this plugin.</p>
+<p class="note">The page says "Knowz CLI", because Knowz uses the same sign-in for its command line and for this plugin. A sign-in <a href="#three-ways">by MCP</a> has another page, without a code and without a choice of vaults.</p>
 
 <h3 id="restart">Why OpenBot restarts</h3>
 <p>OpenBot has no command for its memory setting, so the plugin changes it in the OpenBot app. OpenBot opens, closes once more, and opens again. Wait for the second time.</p>
 <p>A restart stops agents that work, so the plugin waits for them:</p>
 <ul>
 <li><strong>If an agent worked a short time ago,</strong> you see <code>NOT FINISHED YET</code>, and the last step waits in the background. Quit OpenBot when your agents are done, and it opens again by itself with the new memory.</li>
-<li><strong>If you do nothing,</strong> it happens about 10 minutes after the last agent has finished, or 30 minutes with some agents such as Codex. OpenBot ends the program of an idle agent then. Another program that an agent has left running holds it up too.</li>
-<li><strong>After two hours,</strong> it gives up, and nothing is changed.</li>
+<li><strong>If you do nothing,</strong> it most often happens about 10 minutes after the last agent has finished, or 30 minutes with some agents such as Codex. OpenBot ends the program of an idle agent then. Another program that an agent has left running holds it up too. Quitting OpenBot always works.</li>
+<li><strong>After two hours,</strong> it gives up, and your agents keep the memory of OpenBot.</li>
 <li><strong>If you begin a chat before OpenBot closes the second time,</strong> it waits two minutes for that agent. After that, OpenBot stays open, and the command tells you to quit OpenBot and open it again when the agent is done.</li>
 </ul>
 <p>This command says if the background step still waits, or how it ended:</p>
@@ -86,6 +86,7 @@
 <tr><th>Settings and log</th><td><code>~/.knowz/openbot-memory</code></td></tr>
 <tr><th>Two skills</th><td><code>~/.agents/skills</code>. They tell AI agents how to use this memory, and how to change it for you. Other AI agents on this computer can read them too.</td></tr>
 <tr><th>Your sign-in</th><td>The keychain of macOS, as <code>knowz-openbot</code></td></tr>
+<tr><th>Two entries for each agent</th><td>In OpenBot, with the names "Knowz memory of" and the agent, and <code>knowz-</code> and the agent. Do not remove them, because the memory stops working without them.</td></tr>
 </tbody>
 </table>
 <p>An agent with memory off, or with another memory service, keeps its setting. Chats stay in OpenBot.</p>
@@ -135,6 +136,7 @@
 <pre>knowz-openbot settings</pre>
 <p>Or ask an agent to open the memory settings. The page opens in your browser with a link that works once, for two minutes. To open it again, run the command again.</p>
 <figure data-shot="chart"><figcaption>Rows are vaults, and columns are agents. The names here are made up.</figcaption></figure>
+<p><strong>Find a vault</strong> and <strong>Only vaults in use</strong> make a long chart shorter. Under each agent, the page says when it last used the memory, or that the last call did not work. Below the chart are the old memories of OpenBot, and the accounts and agents of this computer.</p>
 
 <h3 id="marks">What the marks mean</h3>
 <p>Click where a vault and an agent meet, and choose what the agent can do there:</p>
@@ -149,30 +151,31 @@
 <p>A pale mark means that the vault follows the one above it. Nothing changes before you press <strong>Save changes</strong> at the bottom. <strong>Discard</strong> takes your changes back. Agents follow a change from their next chat, without a restart.</p>
 
 <h3 id="many-agents">Change many agents at once</h3>
-<p>Choose agents with the boxes at the top of the chart, or press <strong>Choose all agents</strong>. One click in the column of a chosen agent then changes all chosen ones. <strong>Copy access from</strong> gives them the access of another agent.</p>
+<p>Choose agents with the boxes at the top of the chart, or press <strong>Choose all agents</strong>. One click in the column of a chosen agent then changes all chosen ones. <strong>Copy access from</strong> gives them the access of another agent, in place of what they had. The column <strong>New agents</strong> has a box of its own.</p>
 
 <h3 id="later-vaults">Vaults and agents that come later</h3>
 <ul>
-<li><strong>Vaults made later:</strong> this row says what an agent gets when somebody makes a new vault in that account.</li>
+<li><strong>Vaults made later:</strong> this row says what an agent gets when somebody makes a new vault at the top of that account. A vault below another one follows the one above it.</li>
 <li><strong>New agents:</strong> this column says what an agent gets that you connect later.</li>
 </ul>
 <p>Both begin without access to later vaults.</p>
 
 <h3 id="vault-window">The window of a vault</h3>
-<p>Click the name of a vault to open it.</p>
+<p>Click the name of a vault to open it. If the vault has no rules yet, press <strong>Write rules for it</strong> first.</p>
 <figure data-shot="vault" class="narrow"><figcaption>Rules, name and protection of one vault</figcaption></figure>
 <ul>
 <li><strong>What belongs here</strong> and <strong>When to look here</strong> are the two rules. See <a href="#rules">Write good rules</a>.</li>
 <li><strong>Name that agents use</strong> is a short name with lowercase letters, digits and hyphens.</li>
-<li><strong>Protected</strong> closes the vault for every change. See <a href="#protect">Protect a vault</a>.</li>
+<li><strong>Protected</strong> closes the vault for every change by an agent. The box is grey for a main vault. See <a href="#protect">Protect a vault</a>.</li>
 <li><strong>Include the vaults below it</strong> gives agents the same access there, also to vaults made later. A vault below that has a setting of its own follows that instead.</li>
-<li><strong>For all agents at once</strong> sets one mark for everybody. Agents that have the vault as their main vault keep it.</li>
+<li><strong>For all agents at once</strong> sets one mark for all agents that are connected. Agents that have the vault as their main vault keep it. The column <strong>New agents</strong> does not change, so look at it too.</li>
+<li><strong>Remove its rules and all access</strong> also takes the protection away. If the vault is below one that includes the vaults below it, it follows that one again.</li>
 </ul>
 
 <h2 id="vaults">Vaults and rules</h2>
 
 <h3 id="add-vault">Add a vault</h3>
-<p>On the settings page, all your Knowz vaults are in the chart already. Choose a mark in the row of a vault, and it is in use. <strong>New vault</strong> makes one in Knowz at once.</p>
+<p>On the settings page, the vaults of your accounts are in the chart already. Choose a mark in the row of a vault and press <strong>Save changes</strong>. <strong>New vault</strong> makes one in Knowz at once.</p>
 <p>With commands, find the ID first:</p>
 <pre>knowz-openbot vaults
 knowz-openbot vault add acme --vault &lt;id&gt; --save "Decisions, contacts and deadlines of the customer Acme"
@@ -180,7 +183,7 @@ knowz-openbot agent set Corporate --also acme</pre>
 <p>To make a new vault, use <code>--create "Acme"</code> in place of <code>--vault &lt;id&gt;</code>.</p>
 
 <h3 id="rules">Write good rules</h3>
-<p>The agent reads each rule before it saves or searches, and chooses the vault that fits.</p>
+<p>The agent reads each rule before it saves or searches, and chooses the vault that fits. If a vault has a description in Knowz, the plugin takes that as the first rule. Read it, because somebody else can have written it.</p>
 <table>
 <thead><tr><th>Rule</th><th>It answers</th><th>Example</th></tr></thead>
 <tbody>
@@ -200,7 +203,16 @@ knowz-openbot agent set Corporate --also acme</pre>
 <p>Protect every vault that only people should change, such as standing rules, policies or contracts. Switch on <strong>Protected</strong> in the window of the vault, or run:</p>
 <pre>knowz-openbot vault set rulings --protect</pre>
 <p>Agents can then read the vault, and none can save, change, move or delete anything in it. Agents that could write to it can only read it from then on. The vaults below it are protected too, except those with an entry of their own.</p>
+<ul>
+<li><strong>A main vault cannot be protected.</strong> First give the agents that have it another main vault. This is also true for the column <strong>New agents</strong>.</li>
+<li><strong>When you take the protection away,</strong> agents that could write before can still only read. Give them write access again if you want that.</li>
+</ul>
 <p class="note">Protection covers the memory tools. An agent that has a terminal can also run the <code>knowz</code> command with your sign-in, and Knowz then sees you. The plugin tells agents not to do that, but it cannot stop them. For a hard limit, sign in on this computer with a Knowz account that can only read the vault.</p>
+
+<h3 id="change-main">Give an agent another main vault</h3>
+<p>Choose <strong>Main vault</strong> in another row of the settings page, or run:</p>
+<pre>knowz-openbot agent set Shopper --main home --also team</pre>
+<p><strong>Memories do not move.</strong> They stay in the old main vault. On the settings page, the agent keeps that vault with read and write. The command takes it away, unless you name it with <code>--also</code> or <code>--read</code>, as <code>team</code> here.</p>
 
 <h3 id="ask-to-change">Let an AI agent change the setup</h3>
 <p>Say what you want, for example: "Let my Shopper agent use only my home vault, and let Corporate read the Acme vault." The skill <code>knowz-memory-setup</code> tells the agent how. It shows you the plan first and waits for your yes.</p>
@@ -226,14 +238,19 @@ knowz-openbot agent set Corporate --also acme</pre>
 
 <h3 id="add-account">Add an account</h3>
 <pre>knowz-openbot account add</pre>
-<p>This opens the browser, and the new account is then in the list on the settings page. That page can do it too, under <strong>Add an account</strong>. It does not change the account that your other Knowz programs use.</p>
+<p>This asks where the memories should be. For a Knowz account, it opens the browser. The new account is then in the list on the settings page. That page can do it too, under <strong>Add an account</strong>. If the Knowz command line on this computer has another sign-in, the page shows its name and the button <strong>Show its vaults</strong>. It does not change the account that your other Knowz programs use.</p>
 <figure data-shot="account" class="narrow"><figcaption>The same choice on the settings page</figcaption></figure>
 
 <h3 id="renew-account">Renew or remove an account</h3>
 <pre>knowz-openbot account renew
 knowz-openbot account remove &lt;account&gt;</pre>
-<p><strong>Renew</strong> when Knowz does not accept the sign-in any more. Sign in to the same Knowz account. Your vaults and rules stay, and no restart is needed. With more than one account in use, name the one to renew.</p>
-<p><strong>Remove</strong> takes a sign-in away from this computer. First remove its vaults from the settings. The key of the sign-in works until you revoke it in the settings of your Knowz account, where it is called "Knowz memory for OpenBot".</p>
+<p><strong>Renew</strong> when Knowz does not accept the sign-in any more. Sign in to the same Knowz account. Your vaults and rules stay, and no restart is needed. With more than one account in use, name the one to renew. The settings page has the button <strong>Sign in again</strong> for this.</p>
+<p><strong>Remove</strong> takes a sign-in away from this computer. First remove its vaults from the settings, and the access to vaults made later. For the account that you chose at the setup, first choose another one with <code>knowz-openbot start --account &lt;account&gt;</code>. What stays:</p>
+<ul>
+<li>The key of a usual sign-in works until you revoke it in the settings of your Knowz account. There it is called "Knowz memory for OpenBot".</li>
+<li>A sign-in by MCP is not in that list. It ends by itself after 90 days at most.</li>
+<li>The file of an account on this computer stays, with its memories.</li>
+</ul>
 
 <h3 id="local">Memories on this computer only</h3>
 <p>To begin without any Knowz account:</p>
@@ -267,7 +284,12 @@ knowz-openbot agent set Shopper --also home</pre>
 
 <h3 id="try-by-hand">Try a way by hand</h3>
 <pre>knowz-openbot try --route local</pre>
-<p>This saves and searches as an agent would, without OpenBot. It leaves your settings, agents and vaults alone, and deletes at the end what you saved. Type <code>save</code>, <code>search</code>, <code>list</code>, <code>correct</code>, <code>forget</code> or <code>move</code>, and <code>end</code> to stop. Use <code>api</code> or <code>mcp</code> in place of <code>local</code> for a Knowz account. By MCP, nothing can be deleted, so there it names the vault that you can delete yourself.</p>
+<p>This saves and searches as an agent would, without OpenBot. It leaves your settings and agents alone, and deletes at the end what you saved. Type <code>save</code>, <code>search</code>, <code>list</code>, <code>correct</code>, <code>forget</code>, <code>move</code> or <code>add</code> for one more place, and <code>end</code> to stop. Use <code>api</code> or <code>mcp</code> in place of <code>local</code> for a Knowz account.</p>
+<ul>
+<li><strong>Use a new vault for this.</strong> In a vault that you have already, <code>correct</code>, <code>forget</code> and <code>move</code> change its real notes.</li>
+<li>By MCP, nothing can be deleted. At the end it names the vault, and you delete the memories of the try there yourself.</li>
+<li>A new vault with the name "OpenBot try-out" stays in Knowz. A new sign-in stays in the list there until you revoke it.</li>
+</ul>
 
 <h2 id="old">Old memories and new agents</h2>
 
@@ -293,7 +315,7 @@ knowz-openbot agent set Shopper --also home</pre>
 
 <h3 id="doctor">Check everything</h3>
 <pre>knowz-openbot doctor</pre>
-<p>The doctor saves one test memory, finds it and deletes it again. <code>doctor --read-only</code> saves nothing.</p>
+<p>The doctor saves one test memory in each main vault, finds it and deletes it again. It saves none in a vault by MCP, because it could not delete it there. <code>doctor --read-only</code> saves nothing.</p>
 <table>
 <thead><tr><th>A line begins with</th><th>It means</th></tr></thead>
 <tbody>
@@ -310,12 +332,12 @@ knowz-openbot agent set Shopper --also home</pre>
 <thead><tr><th>Message</th><th>What to do</th></tr></thead>
 <tbody>
 <tr><th>An agent of OpenBot works, or worked a short time ago</th><td>When your agents are done, quit OpenBot and run the command again.</td></tr>
-<tr><th>NOT FINISHED YET</th><td>Quit OpenBot when your agents are done. The rest happens by itself, then or later. <code>knowz-openbot doctor</code> shows the result.</td></tr>
+<tr><th>NOT FINISHED YET</th><td>Do not run the command again. Quit OpenBot when your agents are done. The rest happens by itself, then or later. <code>knowz-openbot doctor</code> shows the result.</td></tr>
 <tr><th>The background step ended too early, or without success</th><td><code>knowz-openbot connect --later</code></td></tr>
 <tr><th>Knowz did not accept the sign-in</th><td><code>knowz-openbot account renew</code></td></tr>
 <tr><th>Nothing answers at http://127.0.0.1:8791</th><td><code>knowz-openbot service install</code>. Do this also after you change your Node.js version.</td></tr>
 <tr><th>Version … runs, but … is installed</th><td><code>knowz-openbot service install</code></td></tr>
-<tr><th>Another program uses http://127.0.0.1:8791</th><td>Stop the other program, or choose another port with <code>knowz-openbot start --port &lt;n&gt;</code>.</td></tr>
+<tr><th>Another program uses http://127.0.0.1:8791</th><td>Stop the other program. Or choose another port: first run <code>knowz-openbot disconnect</code>, and then <code>knowz-openbot start --port &lt;n&gt;</code>. Without the first command, your agents stay on the old port.</td></tr>
 <tr><th>The Knowz memory key is missing or not valid (401)</th><td><code>knowz-openbot connect</code></td></tr>
 <tr><th>Knowz memory is not set up</th><td><code>knowz-openbot start</code></td></tr>
 <tr><th>The settings were changed in another place</th><td>Load the settings page again, then make your change.</td></tr>
@@ -353,7 +375,7 @@ knowz-openbot agent set Shopper --also home</pre>
 </ul>
 
 <h3 id="forgotten">What "forget" means</h3>
-<p>In Knowz, a forgotten memory is marked as deleted, and no search or list returns it. Knowz does not erase it at that moment. In the local file, the text is overwritten. A forgotten fact can still be in an old chat, in a backup, or in the old memory of OpenBot.</p>
+<p>In Knowz, a forgotten memory is marked as deleted, and no search or list returns it. Knowz does not erase it at that moment. In the local file, the text is overwritten, but in a large file the first letters of some words can stay in its index. A forgotten fact can still be in an old chat, in a backup, or in the old memory of OpenBot.</p>
 <p>Report a security problem in private to <a href="mailto:security@knowz.io">security@knowz.io</a>.</p>
 
 <h2 id="limits">Limits</h2>
@@ -370,7 +392,7 @@ knowz-openbot agent set Shopper --also home</pre>
 <tr><th>Searches by meaning for the whole account</th><td>60, 120 or 300 a minute, by the plan. One search needs one for each vault.</td></tr>
 </tbody>
 </table>
-<p>When a limit is reached, the plugin waits a few seconds. After that, the agent hears about the limit.</p>
+<p>By MCP, every request counts against the last limit. When Knowz asks for a wait of up to 3 seconds, the plugin waits and tries again. If that is not enough, the agent hears about the limit.</p>
 
 <h3 id="offline">Without a network</h3>
 <p>Saving and searching in Knowz fail with a message. There is no queue. If only one account fails, the others still answer, and the agent hears which vaults are missing. Vaults on this computer work without a network.</p>
@@ -382,7 +404,7 @@ knowz-openbot agent set Shopper --also home</pre>
 
 <h3 id="update">Update</h3>
 <pre>npx --yes --allow-git=all github:knowz-io/openbot-knowz-plugin start</pre>
-<p>This is the install command again. Agents, vaults and rules stay as they are. OpenBot restarts as in the installation.</p>
+<p>This is the install command again. Use this form with <code>npx</code>, because <code>knowz-openbot start</code> repairs only with the version that you have. Agents, vaults and rules stay as they are. OpenBot restarts as in the installation.</p>
 
 <h3 id="go-back">Go back to the memory of OpenBot</h3>
 <pre>knowz-openbot disconnect</pre>
@@ -392,7 +414,7 @@ knowz-openbot agent set Shopper --also home</pre>
 <pre>knowz-openbot disconnect
 knowz-openbot uninstall
 npm uninstall -g @knowzai/openbot-memory</pre>
-<p>Run them in this order. The second one removes the memory program, the skills, the settings and the Knowz sign-ins that this plugin made. It prints the vaults that stay in Knowz, and the local file if you have one. To use a vault again later, give its ID to <code>knowz-openbot start --vault &lt;id&gt;</code>.</p>
+<p>Run them in this order. The second one removes the memory program, the skills, the settings and, from this computer, the Knowz sign-ins that this plugin made. In Knowz, a usual sign-in works until you revoke it there. It prints the vaults that stay in Knowz, and the local file if you have one. To use a vault again later, give its ID to <code>knowz-openbot start --vault &lt;id&gt;</code>. After that, <code>sync</code> no longer knows what an agent forgot, so look at its list before you copy.</p>
 
 <h2 id="container">Set it up by hand</h2>
 
@@ -401,12 +423,12 @@ npm uninstall -g @knowzai/openbot-memory</pre>
 <pre>knowz-openbot start --manual --allow-host host.docker.internal
 knowz-openbot agent add helper
 knowz-openbot serve</pre>
-<p>The key of the agent goes to the clipboard. With <code>--print-key</code>, the command prints it instead.</p>
+<p>On a Mac, the key of the agent goes to the clipboard. On another system, add <code>--print-key</code> to the second command, and it prints the key.</p>
 
 <h3 id="manual-openbot">In OpenBot</h3>
 <ol>
 <li>Open the agent. Under <strong>Knows</strong>, set <strong>Memory</strong> to <strong>Hindsight</strong>, and select <strong>Local server</strong>.</li>
-<li>Enter the address with <code>/mcp</code> at the end, such as <code>http://127.0.0.1:8791/mcp</code>, and paste the key. Leave <strong>Memory bank</strong> empty.</li>
+<li>Enter the address with <code>/mcp</code> at the end, and paste the key. The address is <code>http://127.0.0.1:8791/mcp</code> on the same computer, and <code>http://host.docker.internal:8791/mcp</code> for OpenBot in a container. Leave <strong>Memory bank</strong> empty.</li>
 <li>For the tools to correct, forget, list and move memories, open <strong>Marketplace</strong>, <strong>Apps</strong>, <strong>Add custom</strong>. Use the same address with <code>/tools</code> at the end, and the header <code>Authorization</code> with the value <code>Bearer</code>, a space, and the key.</li>
 <li>Open the new server, and under <strong>Agents</strong> limit it to this one agent. Until you do that, every agent can use it with the rights of this one.</li>
 </ol>
@@ -417,21 +439,22 @@ knowz-openbot serve</pre>
 <table class="commands">
 <thead><tr><th>Command</th><th>What it does</th></tr></thead>
 <tbody>
-<tr><th><code>start</code></th><td>Set everything up, step by step. A second run updates and repairs.</td></tr>
-<tr><th><code>start --account &lt;account&gt;</code></th><td>Use this account: a sign-in name, an email or a workspace.</td></tr>
+<tr><th><code>start</code></th><td>Set everything up, step by step. A second run repairs. With <code>npx</code>, as in <a href="#update">Update</a>, it also updates.</td></tr>
+<tr><th><code>start --account &lt;account&gt;</code></th><td>Use this account: a sign-in name, an email or a workspace. New vaults are made there.</td></tr>
 <tr><th><code>start --vault &lt;id&gt;</code></th><td>Use one Knowz vault for all agents.</td></tr>
 <tr><th><code>start --private</code></th><td>Make a new vault for each agent.</td></tr>
 <tr><th><code>start --yes</code></th><td>Ask nothing.</td></tr>
 <tr><th><code>start --manual</code></th><td>Only write the settings. Add <code>--port &lt;n&gt;</code> or <code>--allow-host &lt;name&gt;</code> if you need them.</td></tr>
-<tr><th><code>install</code></th><td>Install or update the command, and change nothing else.</td></tr>
+<tr><th><code>install</code></th><td>With <code>npx</code> in front, install or update the command and change nothing else. Without it, show the version.</td></tr>
 <tr><th><code>settings</code></th><td>Open the page with vaults and agents.</td></tr>
 <tr><th><code>show</code></th><td>Show agents, vaults and rules.</td></tr>
-<tr><th><code>doctor</code></th><td>Check everything, with one test memory. <code>--read-only</code> saves nothing.</td></tr>
+<tr><th><code>doctor</code></th><td>Check everything, with a test memory in each main vault. <code>--read-only</code> saves nothing.</td></tr>
 <tr><th><code>guide</code></th><td>Print the instructions for an AI agent that sets this up.</td></tr>
 <tr><th><code>uninstall</code></th><td>Remove the memory program, the skills, the settings and the sign-ins of this plugin.</td></tr>
 </tbody>
 </table>
 <p>Write <code>knowz-openbot</code> before each one, for example <code>knowz-openbot show</code>. <code>show</code>, <code>accounts</code>, <code>vaults</code> and <code>sync</code> also take <code>--json</code>.</p>
+<p><code>--vault</code> and <code>--private</code> are for agents that have no vault yet. Agents that are connected keep theirs at a later run. Change them with <code>agent set</code>.</p>
 
 <h3 id="commands-openbot">OpenBot</h3>
 <table class="commands">
@@ -466,7 +489,7 @@ knowz-openbot serve</pre>
 <tr><th><code>vault add &lt;name&gt; --vault &lt;id&gt;</code></th><td>Put a Knowz vault in the list. <code>--account &lt;account&gt;</code> says in which account it is.</td></tr>
 <tr><th><code>vault add &lt;name&gt; --create &lt;title&gt;</code></th><td>Make a new vault, and put it in the list.</td></tr>
 <tr><th><code>vault set &lt;name&gt;</code></th><td>Change what is said below, or the name with <code>--rename &lt;name&gt;</code>.</td></tr>
-<tr><th><code>vault remove &lt;name&gt;</code></th><td>Take it from the list. The vault and its memories stay.</td></tr>
+<tr><th><code>vault remove &lt;name&gt;</code></th><td>Take it from the list, with its rules, its protection and the access of all agents. The vault and its memories stay. If it is below a vault that includes the vaults below it, it follows that one again. A main vault cannot be removed.</td></tr>
 </tbody>
 </table>
 <p><code>vault add</code> and <code>vault set</code> take these options:</p>
@@ -475,7 +498,7 @@ knowz-openbot serve</pre>
 <tr><th><code>--save &lt;rule&gt;</code></th><td>What belongs here</td></tr>
 <tr><th><code>--search &lt;rule&gt;</code></th><td>When to look here</td></tr>
 <tr><th><code>--children</code></th><td>Include the vaults below it. <code>--no-children</code> takes that back.</td></tr>
-<tr><th><code>--protect</code></th><td>Agents can read it, and none can change it. <code>--no-protect</code> takes that back.</td></tr>
+<tr><th><code>--protect</code></th><td>Agents can read it, and none can change it. <code>--no-protect</code> opens it again, and then you give write access again.</td></tr>
 </tbody>
 </table>
 
@@ -483,21 +506,21 @@ knowz-openbot serve</pre>
 <table class="commands">
 <thead><tr><th>Command</th><th>What it does</th></tr></thead>
 <tbody>
-<tr><th><code>agent set &lt;agent&gt;</code></th><td>Change the access of one agent or more. <code>agent set --all</code> changes all.</td></tr>
+<tr><th><code>agent set &lt;agent&gt;</code></th><td>Change the access of one agent or more. <code>agent set --all</code> changes all that are connected.</td></tr>
 <tr><th><code>new-agents &lt;vault&gt;</code></th><td>The main vault of agents that you connect later. <code>new-agents private</code> gives each one a new vault.</td></tr>
-<tr><th><code>agent add &lt;name&gt;</code></th><td>Add an agent by hand, and make its key.</td></tr>
+<tr><th><code>agent add &lt;name&gt;</code></th><td>Add an agent by hand, and make its key. <code>--main &lt;vault&gt;</code> chooses its main vault.</td></tr>
 <tr><th><code>agent key &lt;name&gt;</code></th><td>Make a new key for an agent that you added by hand. The old key stops working.</td></tr>
-<tr><th><code>agent remove &lt;name&gt;</code></th><td>Remove an agent from the list. Its memories stay.</td></tr>
+<tr><th><code>agent remove &lt;name&gt;</code></th><td>Remove an agent from the list. Its memories stay. Its key stops working, so also set its memory to OpenBot in the OpenBot app. The next <code>connect</code> or <code>start</code> adds the agent again.</td></tr>
 </tbody>
 </table>
 <p><code>agent set</code> and <code>new-agents</code> take these options:</p>
 <table class="commands">
 <tbody>
-<tr><th><code>--main &lt;vault&gt;</code></th><td>The main vault</td></tr>
+<tr><th><code>--main &lt;vault&gt;</code></th><td>The main vault. The agent loses the old one, unless you also name it with <code>--also</code> or <code>--read</code>. Memories do not move.</td></tr>
 <tr><th><code>--also &lt;vault&gt;</code></th><td>Read and write</td></tr>
 <tr><th><code>--read &lt;vault&gt;</code></th><td>Read only</td></tr>
 <tr><th><code>--drop &lt;vault&gt;</code></th><td>No access any more</td></tr>
-<tr><th><code>--like &lt;agent&gt;</code></th><td>The access of another agent</td></tr>
+<tr><th><code>--like &lt;agent&gt;</code></th><td>The access of another agent, in place of the old access</td></tr>
 <tr><th><code>--new-vaults read</code></th><td>Access to vaults that somebody makes later at the top of the account: <code>read</code>, <code>write</code> or <code>none</code>. <code>--account &lt;account&gt;</code> names the account.</td></tr>
 </tbody>
 </table>
