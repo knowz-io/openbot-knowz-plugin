@@ -1,0 +1,25 @@
+@page { margin: 11mm 12mm; }
+.paper { font-size: 9.5pt; line-height: 1.42; }
+.paper :is(p, ul, ol, table, pre, figure, .chat) { margin-bottom: .55em; }
+.paper li { margin-bottom: .2em; }
+.head { display: flex; align-items: center; gap: .5rem; border-bottom: 1.5pt solid var(--ink); padding-bottom: .5rem; margin-bottom: .8rem; }
+.head svg { width: 1.7rem; fill: none; stroke: var(--key); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.paper h1 { font-size: 17pt; }
+.columns { columns: 2; column-gap: 8mm; }
+.paper section { margin-bottom: 1.15em; }
+.paper h2 { font-size: 12.5pt; margin-bottom: .4em; }
+.paper .chat h3.small { font-size: 1em; margin: 0; }
+.paper h2 b { color: var(--brass); font-weight: inherit; }
+.paper pre, .paper pre.say { font-size: 8.4pt; line-height: 1.4; padding: .45em .6em; }
+.paper :is(th, td) { display: table-cell; padding: .3em .7em .3em 0; font-size: 9pt; line-height: 1.34; }
+.paper thead th { white-space: normal; }
+.paper tbody th { min-width: 0; width: 33%; }
+.paper table { break-inside: avoid; }
+.paper .marks th { width: auto; white-space: nowrap; }
+.paper .mark { scale: .72; }
+.paper .chat { grid-template-columns: 1fr 1fr; gap: .6em; }
+.paper .chat > div { padding: .6em; gap: .4em; }
+.paper .chat p { padding: .35em .7em; }
+.paper figcaption { font-size: 8pt; margin-top: .2em; }
+.paper .legal { font-size: 7.6pt; margin: .5em 0 0; max-width: none; }
+@media screen and (max-width: 48rem) { .columns { columns: 1; } .paper { padding: 1.2rem; font-size: 10.5pt; } }

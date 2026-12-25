@@ -10,6 +10,8 @@
 - **You choose where memories are:** in your Knowz account, only on this computer without any account, or both. [The ways](#where-the-memories-are)
 - A failed save is reported as failed. Nothing is queued, and nothing is saved in OpenBot instead.
 
+**Guides to read, look up or print:** a getting started guide and a complete manual, each in three HTML versions. Download the folder [docs/guides](docs/guides) and open `index.html` in a browser.
+
 Tested with OpenBot 0.94.0 and 0.95.0. OpenBot shows this memory under the name "Hindsight", because it has no place where a plugin can add a name of its own. No Hindsight account is used.
 
 ## Install
@@ -217,6 +219,7 @@ knowz-openbot serve
 - `skills/knowz-memory-setup/`: tells an AI agent how to change accounts, vaults and rules later.
 - `openbot/plugin.json`: an entry for the OpenBot marketplace. It is not published, and it needs this package on npm.
 - `docs/routes.md`: where memories can be, with a page for each way and the results of the tests.
+- `docs/guides/`: the guides as HTML files that need no network. The texts are in `docs/guides/source`, and `npm run guides` makes the files from them.
 - `docs/testing.md`: how to run the tests, also against a real Knowz server and a real OpenBot.
 
 MIT license, © Rapid Venture Group LLC, which makes Knowz. This project is not part of OpenBot or Hindsight, and neither of them has checked or approved it. OpenBot has its own license, PolyForm Noncommercial when this was written. Read it before you use OpenBot at work.
