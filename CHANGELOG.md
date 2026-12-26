@@ -1,17 +1,16 @@
 # Changelog
 
-## 0.10.0
-
-- **A search follows people and places.** In a vault with the graph, Knowz finds the people, places and events in each memory. When the best match names somebody who is not in your question, the search now also brings the memories about that person. In our test, it brought the answer to 18 of 18 questions that are one step away, and 6 of 18 without the graph. A search takes about 0.2 seconds longer. The answer says in `also_about` whose memories these are. It works with a Knowz account, not by MCP.
-- **You choose from which length on a memory gets a summary**, on the settings page or with `--summary-from <characters>`. Without a choice it is 2,000 characters, because the summary of a shorter text was longer than the text itself in our tests. 0 is for every memory. A memory that grows over the length gets its summary then, and `vault process` uses the length too.
-- The graph is now called what it is, **entity extraction and graph**, on the settings page, in the commands and in the guides. `--graph` is still its option.
-
 ## 0.9.0
 
-- **You choose what Knowz makes from memories.** Each vault now has a choice for chunks and the search index, for a summary and for the graph. It is in the window of the vault on the settings page, and in `vault add` and `vault set` with `--summary`, `--graph` and `--no-index`. Before, every memory had chunks and the search index and nothing else, and no setting said so. Without a choice, that stays.
+- **You choose what Knowz makes from memories.** Each vault now has a choice for chunks and the search index, for a summary, and for entity extraction and the graph. It is in the window of the vault on the settings page, and in `vault add` and `vault set` with `--summary`, `--graph` and `--no-index`. Before, every memory had chunks and the search index and nothing else, and no setting said so. Without a choice, that stays.
+- **A search follows people and places.** In a vault with the graph, Knowz finds the people, places and events in each memory. When the best match names somebody who is not in your question, the search now also brings the memories about that person. In our test, it brought the answer to 18 of 18 questions that are one step away, and 6 of 18 without the graph. A search takes about 0.2 seconds longer. The answer says in `also_about` whose memories these are. It works with a Knowz account, not by MCP.
+- **You choose from which length on a memory gets a summary**, on the settings page or with `--summary-from <characters>`. Without a choice it is 2,000 characters, because the summary of a shorter text was longer than the text itself in our tests. 0 is for every memory. A memory that grows over the length gets its summary then, and `vault process` uses the length too.
 - **`vault process <name>`** does the same with the memories of agents that are there already. It shows how many there are and asks first. Notes that people wrote stay as they are.
 - A memory that an agent moves to a vault with more steps gets those steps too.
 - `knowz_memory_status` and `show` say what Knowz makes in each vault, so an agent does not guess why a memory has no summary.
+
+## 0.8.2
+
 - **An update of OpenBot does not stop the setup any more.** When OpenBot installed its own update at the moment of the restart, two copies of OpenBot opened at the same time, and the last step ended with "OpenBot closed before it was set up". Now this step waits until the update is done, and then goes on by itself.
 - **The restart comes by itself again.** After somebody dragged something in its window, OpenBot keeps a small program for the taps of the trackpad. The setup took it for an agent that works, and waited until somebody quit OpenBot.
 
