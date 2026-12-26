@@ -81,7 +81,7 @@ export async function addAccount(print: (line: string) => void, route: Route = "
   const { page, code, done } = await ROUTES[route].begin(options);
   if (!page) return done;
   print(code
-    ? `Approve the sign-in in your browser. The page says "Knowz CLI", because Knowz uses the same sign-in for both. The code is ${code}.`
+    ? `Approve the sign-in in your browser. The page says "Knowz memory for OpenBot", or "Knowz CLI" on an older Knowz server. The code is ${code}.`
     : "Approve the sign-in in your browser.");
   print(openInBrowser(page) ? `If no page opens: ${page}` : page);
   return done;

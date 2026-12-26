@@ -6,15 +6,25 @@ import type { SignIn } from "./store.ts";
 
 /** Knowz shows this name on its approval page and in its list of keys, so a person knows which one to revoke. */
 export const CLIENT_NAME = "Knowz memory for OpenBot";
-/** Knowz has no scope for this program. This one gives a key of the person who approves, for the vaults that they choose. */
-const SCOPE = "cli";
+/**
+ * Gives a key of the person who approves, for the vaults that they choose. The page then names this program.
+ * A Knowz server before 0.50.349 has only the sign-in of its command line, which gives the same kind of key.
+ */
+const SCOPE = "openbot";
+const OLDER_SCOPE = "cli";
 const API_URL = "https://api.knowz.io";
 const REQUEST_MS = 15_000;
 
 /** Asks Knowz for a sign-in, which a person approves in the browser. The key goes to the keychain, and nobody sees it. */
 export async function beginSignIn(apiUrl = API_URL): Promise<SignIn> {
   const address = checkedApiUrl(apiUrl);
-  const issued = await ask(address, "code", { scope: SCOPE, installationName: CLIENT_NAME, edition: "community" });
+  let scope = SCOPE;
+  const begin = () => ask(address, "code", { scope, installationName: CLIENT_NAME, edition: "community" });
+  let issued = await begin();
+  if (issued.status === 400 && (issued.body as { error?: unknown }).error === "invalid_request") {
+    scope = OLDER_SCOPE;
+    issued = await begin();
+  }
   const { device_code, user_code, verification_uri, verification_uri_complete, expires_in, interval } = issued.body as Record<string, unknown>;
   if (!issued.ok || !device_code || !user_code || !verification_uri) {
     throw new MemoryError("signin", issued.status === 429 ? "Knowz had too many sign-ins from here. Try again in a few minutes." : `This Knowz server did not begin a sign-in (HTTP ${issued.status}).`);
@@ -25,7 +35,7 @@ export async function beginSignIn(apiUrl = API_URL): Promise<SignIn> {
     const end = Date.now() + (Number(expires_in) || 600) * 1_000;
     while (Date.now() < end) {
       await pause(seconds * 1_000, stop.signal);
-      const { status, body } = await ask(address, "token", { device_code, scope: SCOPE });
+      const { status, body } = await ask(address, "token", { device_code, scope });
       const { credential, error } = body as { credential?: unknown; error?: unknown };
       if (typeof credential === "string" && /^ukz_\w+$/u.test(credential)) {
         const profile = freeName("openbot", profiles().map(({ name }) => name));

@@ -70,7 +70,7 @@ If the address is not there yet, read the file again. Then send the message belo
 > 1. Open this page: [address]
 > 2. Sign in there, or make an account.
 > 3. The page has to show this code: **[code]**. If it shows another one, do not approve.
-> 4. The page says "Knowz CLI". That is right, because Knowz uses the same sign-in for its command line and for this plugin.
+> 4. The page says "Knowz memory for OpenBot". An older Knowz server says "Knowz CLI" there, and that is right too.
 > 5. Under **Vault access**, choose what this plugin can open. **All vaults** is every vault of the account, also later ones, and the plugin can make a new vault for the memory. With **Selected vaults**, Knowz refuses all others, and the agents remember in one that is there already. **No vaults** does not work here.
 > 6. Press **Approve device**, and tell me here that you are done.
 

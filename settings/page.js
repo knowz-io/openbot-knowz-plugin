@@ -476,7 +476,7 @@ function signInPanel() {
   const link = make("a", { href: signIn.page, target: "_blank", rel: "noopener" }, "Approve the sign-in at Knowz");
   return panel(...(signIn.code
     ? [make("p", {}, link, " in a new tab. It shows the code ", make("strong", {}, signIn.code), "."),
-      quiet("The Knowz page says \"Knowz CLI\", because Knowz uses the same sign-in for both. You can limit the sign-in to some vaults there. This page goes on by itself.")]
+      quiet("The Knowz page says \"Knowz memory for OpenBot\", or \"Knowz CLI\" on an older Knowz server. You can limit the sign-in to some vaults there. This page goes on by itself.")]
     : [make("p", {}, link, " in a new tab. This page goes on by itself.")]));
 }
 

@@ -114,7 +114,7 @@ A vault can also have long notes that did not come from OpenBot. A search shows 
 knowz-openbot account add
 ```
 
-This opens the browser, and the new account is then in the list on the settings page. That page can do it too. The Knowz page says "Knowz CLI", because Knowz uses the same sign-in for both, and you can limit the sign-in to some of your vaults there. It does not change the account that your other Knowz programs use, and you do not need the Knowz command line for it.
+This opens the browser, and the new account is then in the list on the settings page. That page can do it too. The Knowz page says "Knowz memory for OpenBot" ("Knowz CLI" on an older Knowz server), and you can limit the sign-in to some of your vaults there. It does not change the account that your other Knowz programs use, and you do not need the Knowz command line for it.
 
 `knowz-openbot account remove <account>` removes such a sign-in from this computer.
 
