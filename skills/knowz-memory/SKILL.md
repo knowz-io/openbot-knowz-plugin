@@ -33,6 +33,8 @@ Search first. If the fact is already there with old content, correct it instead.
 
 With more than one vault, call `knowz_memory_save` in place of `openbot.remember`, and name the vault whose rule fits the fact. If none fits, use your main vault. Tell the user in a few words where you saved it. If you did call `openbot.remember`, the fact is in your main vault. Its answer lists the other vaults: when one fits better, call `knowz_memory_move`.
 
+Say that a fact is saved only after the answer of the tool says so. If you call the tool from code, wait for it with `await` and return its answer: a call that nobody waits for is stopped, and saves nothing.
+
 Do not save passwords, keys, whole conversations or facts that matter only today.
 
 ## Correct, forget, list and move
