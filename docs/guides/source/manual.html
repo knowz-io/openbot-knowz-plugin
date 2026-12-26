@@ -664,8 +664,8 @@ knowz-openbot serve</pre>
 <tbody>
 <tr><th><code>remember</code></th><td>Save a fact to the main vault.</td></tr>
 <tr><th><code>search_memories</code></th><td>Search up to four vaults.</td></tr>
-<tr><th><code>knowz_memory_save</code></th><td>Save to a vault by name. Only an agent that can write to more than one vault has it.</td></tr>
-<tr><th><code>knowz_memory_search</code></th><td>Search vaults by name. Only an agent with more than one vault has it.</td></tr>
+<tr><th><code>knowz_memory_save</code></th><td>Save a memory. An agent that can write to more than one vault names the vault.</td></tr>
+<tr><th><code>knowz_memory_search</code></th><td>Search the memory. An agent with more than one vault can name the vaults.</td></tr>
 <tr><th><code>knowz_memory_read</code></th><td>Read all of a long note.</td></tr>
 <tr><th><code>knowz_memory_correct</code></th><td>Change a memory, or one part of a long note.</td></tr>
 <tr><th><code>knowz_memory_forget</code></th><td>Delete a memory.</td></tr>
@@ -677,7 +677,7 @@ knowz-openbot serve</pre>
 </table>
 
 <h3 id="setup-tools">The tools of the app that sets it up</h3>
-<p>These belong to the app <strong>Knowz Memory</strong>, if you <a href="#install-app">added it to OpenBot</a>. An agent may use the second and the third only when you ask for it.</p>
+<p>These belong to the app <strong>Knowz Memory</strong>, if you <a href="#install-app">added it to OpenBot</a>. An agent may use the second and the third only when you ask for it. After the setup, a new chat does not have these two any more.</p>
 <table class="commands">
 <thead><tr><th>Tool</th><th>What it does</th></tr></thead>
 <tbody>

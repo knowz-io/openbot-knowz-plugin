@@ -51,11 +51,15 @@ test("the model sees the vaults of its agent with their rules, and no other vaul
   assert.match(search.description!, /- acme: Anything about Acme\n- home \(read only\): Preferences/u);
   assert.doesNotMatch(JSON.stringify(tools), /secret|Salaries/u);
 
-  // One vault leaves nothing to choose.
+  // One vault leaves nothing to choose. The two tools stay, for a model that does not find those of OpenBot.
   adapter.config.agents[1]!.also = [];
   adapter.save();
-  const single = (await listTools(adapter.keys.beta, "/tools")).map((entry) => entry.name);
-  assert.deepEqual(single, ["knowz_memory_correct", "knowz_memory_read", "knowz_memory_forget", "knowz_memory_list", "knowz_memory_status"]);
+  const single = await listTools(adapter.keys.beta, "/tools");
+  assert.deepEqual(single.map((entry) => entry.name), ["knowz_memory_save", "knowz_memory_search", "knowz_memory_correct", "knowz_memory_read", "knowz_memory_forget", "knowz_memory_list", "knowz_memory_status"]);
+  assert.deepEqual(single.slice(0, 2).map((entry) => Object.keys(entry.inputSchema.properties!)), [["content"], ["query"]]);
+  const saved = await adapter.call(adapter.keys.beta, "/tools", "knowz_memory_save", { content: "The harbor office closes at six." });
+  assert.equal(saved.json.status, "saved");
+  assert.match((await adapter.call(adapter.keys.beta, "/tools", "knowz_memory_search", { query: "harbor office" })).text, /closes at six/u);
 });
 
 test("a save goes to the vault that the agent names, and without a name to the main vault", async (t) => {

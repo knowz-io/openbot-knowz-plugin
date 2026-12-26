@@ -77,7 +77,8 @@ export function addMemoryTools(server: McpServer, session: AgentSession): void {
 /** What OpenBot does not route to a memory provider. */
 export function addManagementTools(server: McpServer, session: AgentSession): void {
   const { memory, access } = session;
-  if (access.scopes.length > 1) addRoutingTools(server, session);
+  addSaveTools(server, session);
+  addSearchTool(server, session);
   server.registerTool(
     "knowz_memory_correct",
     {
@@ -174,39 +175,62 @@ export function addManagementTools(server: McpServer, session: AgentSession): vo
   );
 }
 
-/** For an agent with more than one vault. The model reads the rules here before it chooses. */
-function addRoutingTools(server: McpServer, session: AgentSession): void {
+/**
+ * An agent with one vault has these two as well. A model that does not find `remember` looks here, and without
+ * a tool to save it says that nothing can be saved.
+ */
+const SAME = (tool: string) => `This is your OpenBot memory, so it does the same as openbot.${tool}.`;
+
+/** With more than one vault, the model reads the rules here before it chooses. */
+function addSaveTools(server: McpServer, session: AgentSession): void {
   const { memory, config, access } = session;
   const main = access.scopes[0].name;
   const writable = access.scopes.filter((scope) => scope.write);
-  if (writable.length > 1) {
-    const Vault = z.enum(namesIn(writable));
-    server.registerTool(
-      "knowz_memory_save",
-      {
-        title: "Save to a chosen vault",
-        description: `Save one lasting fact to the vault where it belongs. Use this in place of openbot.remember, which always saves to "${main}". Choose the vault whose rule fits the fact. If none fits, use "${main}". Tell the user which vault you used.\n\nYour vaults:\n${rules(writable, "save")}`,
-        inputSchema: { content: Content, vault: Vault },
-        annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true },
-      },
-      ({ content, vault }) =>
-        answer(session, "save", NOT_SAVED, async () => savedAnswer(await memory.save(config, access, content, { vault }))),
-    );
-    server.registerTool(
-      "knowz_memory_move",
-      {
-        title: "Move a memory",
-        description:
-          "Move one memory to another of your vaults. Other agents that use that vault can then read it. Use it when the user asks, or when you just saved the memory in the wrong vault.",
-        inputSchema: { id: MemoryId, vault: Vault },
-        annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true },
-      },
-      ({ id, vault }) =>
-        answer(session, "move", "The move is NOT confirmed.", async () => ({
-          status: "moved",
-          memory: await memory.move(access, id, vault),
-        })),
-    );
+  const annotations = { readOnlyHint: false, destructiveHint: false, idempotentHint: true };
+  const save = (content: string, vault?: string) =>
+    answer(session, "save", NOT_SAVED, async () => savedAnswer(await memory.save(config, access, content, { vault })));
+  if (writable.length === 0) return;
+  if (writable.length === 1) {
+    const description = `Save one lasting fact to your memory in Knowz. ${SAME("remember")}`;
+    server.registerTool("knowz_memory_save", { title: "Save a memory", description, inputSchema: { content: Content }, annotations }, ({ content }) => save(content));
+    return;
+  }
+  const Vault = z.enum(namesIn(writable));
+  server.registerTool(
+    "knowz_memory_save",
+    {
+      title: "Save to a chosen vault",
+      description: `Save one lasting fact to the vault where it belongs. Use this in place of openbot.remember, which always saves to "${main}". Choose the vault whose rule fits the fact. If none fits, use "${main}". Tell the user which vault you used.\n\nYour vaults:\n${rules(writable, "save")}`,
+      inputSchema: { content: Content, vault: Vault },
+      annotations,
+    },
+    ({ content, vault }) => save(content, vault),
+  );
+  server.registerTool(
+    "knowz_memory_move",
+    {
+      title: "Move a memory",
+      description:
+        "Move one memory to another of your vaults. Other agents that use that vault can then read it. Use it when the user asks, or when you just saved the memory in the wrong vault.",
+      inputSchema: { id: MemoryId, vault: Vault },
+      annotations,
+    },
+    ({ id, vault }) =>
+      answer(session, "move", "The move is NOT confirmed.", async () => ({
+        status: "moved",
+        memory: await memory.move(access, id, vault),
+      })),
+  );
+}
+
+function addSearchTool(server: McpServer, session: AgentSession): void {
+  const { memory, config, access } = session;
+  const search = (query: string, vaults?: string[]) =>
+    answer(session, "search", NOT_SEARCHED, async () => foundAnswer(access, query, await memory.recall(config, access, query, { vaults })));
+  if (access.scopes.length === 1) {
+    const description = `Search your memory in Knowz by meaning. ${SAME("search_memories")}`;
+    server.registerTool("knowz_memory_search", { title: "Search your memory", description, inputSchema: { query: Query }, annotations: { readOnlyHint: true } }, ({ query }) => search(query));
+    return;
   }
   server.registerTool(
     "knowz_memory_search",
@@ -216,8 +240,7 @@ function addRoutingTools(server: McpServer, session: AgentSession): void {
       inputSchema: { query: Query, vaults: z.array(z.enum(namesIn(access.scopes))).max(8).optional() },
       annotations: { readOnlyHint: true },
     },
-    ({ query, vaults }) =>
-      answer(session, "search", NOT_SEARCHED, async () => foundAnswer(access, query, await memory.recall(config, access, query, { vaults }))),
+    ({ query, vaults }) => search(query, vaults),
   );
 }
 

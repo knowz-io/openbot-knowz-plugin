@@ -174,6 +174,15 @@ test("an agent sets up the memory with the tools of the Marketplace", { skip: pr
   assert.match((await use("sign_in", { user_said: "Yes." })).text, /set up already, and nothing was changed/u);
   assert.equal(npm().length, 1, "the command of a running memory is not replaced");
   assert.equal([...knowz.vaults.values()].filter(({ name }) => name === "OpenBot memory").length, 1);
+
+  // Tools with nothing left to do would only lead an agent away from its memory.
+  const names = async () => (await client.listTools()).tools.map((tool) => tool.name);
+  await again();
+  assert.deepEqual(await names(), ["knowz_memory_setup", "knowz_memory_open_settings"]);
+  writeFileSync(path("adapter/config.json"), "{");
+  await again();
+  assert.equal((await names()).length, 4);
+  assert.match((await use("connect", { account, memory: "shared" })).text, /is not valid JSON/u);
 });
 
 test("until an agent is connected, a new answer replaces the one before", { skip: process.platform !== "darwin" }, async (t) => {

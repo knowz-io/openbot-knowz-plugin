@@ -109,7 +109,7 @@ test("the management tools also work as a local command, and only through the ru
   assert.deepEqual(
     (await client.listTools()).tools.map((tool) => tool.name).sort(),
     // Only on a Mac can the program open the settings page for the user.
-    ["knowz_memory_correct", "knowz_memory_forget", "knowz_memory_list", "knowz_memory_read", ...(process.platform === "darwin" ? ["knowz_memory_settings"] : []), "knowz_memory_status"],
+    ["knowz_memory_correct", "knowz_memory_forget", "knowz_memory_list", "knowz_memory_read", "knowz_memory_save", "knowz_memory_search", ...(process.platform === "darwin" ? ["knowz_memory_settings"] : []), "knowz_memory_status"],
   );
   const listed = (await client.callTool({ name: "knowz_memory_list", arguments: {} })).content as { text: string }[];
   assert.match(listed[0]!.text, /plant needs water/u);

@@ -7,7 +7,9 @@ description: Use Knowz as your memory in OpenBot. Read this when the user asks y
 
 Your memory is in Knowz. OpenBot can call it Hindsight, because it uses the same connection type.
 
-The user decides which Knowz vaults you have, and what belongs in each one. If you have the tools `knowz_memory_save` and `knowz_memory_search`, you have more than one vault, and their descriptions list your vaults and rules. If you do not have them, you have one vault, and nothing to choose.
+The user decides which Knowz vaults you have, and what belongs in each one. If the descriptions of the tools `knowz_memory_save` and `knowz_memory_search` list vaults, you have more than one, and the rules are there. If they do not, you have one vault, and nothing to choose.
+
+If you do not find `openbot.remember` or `openbot.search_memories`, use `knowz_memory_save` and `knowz_memory_search`. They use the same memory.
 
 ## Search
 
