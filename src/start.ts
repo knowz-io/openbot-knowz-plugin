@@ -1,17 +1,20 @@
-import { execFileSync, spawnSync } from "node:child_process";
+import { spawnSync } from "node:child_process";
 import { mkdtempSync, readdirSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join, sep } from "node:path";
+import { join } from "node:path";
 import { createInterface, type Interface } from "node:readline/promises";
 import { fileURLToPath } from "node:url";
 import { accountNamed, addAccount, listAccounts, openAccount, type SavedAccount } from "./accounts.ts";
+import { ICON_NAME, installIcon } from "./app-icon.ts";
+import { askOnScreen } from "./ask.ts";
 import { configExists, loadConfig, newConfig, profilesOf, saveConfig } from "./config.ts";
 import { routeOf } from "./credentials.ts";
 import { adapterState, runDoctor } from "./doctor.ts";
-import { MemoryError } from "./errors.ts";
-import { pause } from "./helpers.ts";
-import { connectLater, WHEN } from "./later.ts";
+import { MemoryError, toMemoryError } from "./errors.ts";
+import { pause, sameId } from "./helpers.ts";
+import { connectLater } from "./later.ts";
 import { addressOf, addVault, connect, type Print } from "./manage.ts";
+import { COMMAND_MS, installCommand, run } from "./npm.ts";
 import { OpenBotBusy, requireOpenBot } from "./openbot-app.ts";
 import { installService } from "./service.ts";
 import { installSkills } from "./skills.ts";
@@ -28,6 +31,8 @@ export interface StartOptions {
   /** Only write the settings. For OpenBot in a container or on another system. */
   manual: boolean;
   yes: boolean;
+  /** An agent runs this, so the user agrees in a window of macOS. */
+  ask: boolean;
 }
 
 const SHARED_TITLE = "OpenBot memory";
@@ -37,12 +42,14 @@ export async function start(options: StartOptions, print: Print): Promise<boolea
   const manual = options.manual || process.platform !== "darwin";
   if (!manual) requireOpenBot();
   if (options.vault && options.private) throw new MemoryError("invalid", "Use --vault or --private, not both.");
-  const questions = process.stdin.isTTY && process.stdout.isTTY && !options.yes ? new Questions() : null;
+  const questions = process.stdin.isTTY && process.stdout.isTTY && !options.yes && !options.ask ? new Questions() : null;
   try {
     const known = configExists();
     const config = known ? loadConfig() : newConfig("none");
     if (options.port) config.port = Number(options.port);
     if (options.allowHosts) config.allowedHosts = options.allowHosts;
+    // Until an agent is connected, a new answer replaces the one before.
+    const open = !known || (config.agents.length === 0 && options.account !== undefined);
     const plan: string[] = [];
     if (!known || options.account) {
       const { profile, label } = await chooseAccount(options.account, known ? profilesOf(config) : [], questions, print);
@@ -50,13 +57,15 @@ export async function start(options: StartOptions, print: Print): Promise<boolea
       plan.push(routeOf(profile) === "local" ? "The memories are in a file on this computer. Nobody makes a backup of it" : `Knowz account: ${label}`);
     }
     let makeVault: (() => Promise<void>) | null = null;
-    if (!known || options.vault || options.private) {
+    if (open || options.vault || options.private) {
       const vaultId = options.private ? null : (options.vault ?? (await chooseVault(config.profile, questions)));
       if (vaultId === null) {
         config.newAgents.main = null;
         plan.push("Each agent gets its own new vault");
       } else {
-        const listed = config.vaults.find((vault) => vault.vaultId.toLowerCase() === vaultId.toLowerCase());
+        // Without agents, a vault that is listed already comes from an earlier answer.
+        const usable = config.vaults.filter((vault) => vault.profile === config.profile && !vault.protected);
+        const listed = vaultId === "" ? (usable.find(({ name }) => name === config.newAgents.main) ?? usable[0]) : config.vaults.find((vault) => sameId(vault.vaultId, vaultId));
         const title = listed?.name ?? (vaultId === "" ? `new vault "${SHARED_TITLE}"` : `vault "${(await storeFor(config.profile).getVault(vaultId)).name}"`);
         plan.push(`Agents without a vault use one memory together: ${title}`);
         makeVault = async () => {
@@ -70,10 +79,13 @@ export async function start(options: StartOptions, print: Print): Promise<boolea
     if (!manual) {
       plan.push("The memory program of Knowz runs in the background and starts when you log in");
       plan.push("Two skills go to ~/.agents/skills. They tell AI agents on this computer how to use this memory, and how to change it for you");
-      plan.push("OpenBot restarts when no agent works: it opens, closes once more, and opens again. Chats, and memories that OpenBot has now, stay in OpenBot");
+      plan.push(`The icon "${ICON_NAME}" goes to the Applications folder. It opens the settings`);
+      plan.push("OpenBot restarts when no agent works: it opens, closes once more, and opens again. Wait for the second time");
+      plan.push('What OpenBot remembers now stays in OpenBot, and connected agents do not see it. You can copy it to Knowz later. "knowz-openbot disconnect" brings it back');
     }
-    print("\nThis happens now:");
-    for (const line of plan) print(`  - ${line}`);
+    const steps = plan.map((line) => `  - ${line}`).join("\n");
+    if (options.ask) await askOnScreen(steps);
+    print(`\nThis happens now:\n${steps}`);
     if (questions && !(await questions.yes("\nContinue?"))) throw new MemoryError("invalid", "Stopped. No setting was changed.");
 
     await makeVault?.();
@@ -83,6 +95,12 @@ export async function start(options: StartOptions, print: Print): Promise<boolea
       return true;
     }
     installSkills();
+    try {
+      installIcon();
+    } catch (error) {
+      // The settings also open without it.
+      print(`No icon in the Applications folder: ${toMemoryError(error).message}`);
+    }
     installService();
     await untilReady(config.port);
     print("\nConnecting your agents.");
@@ -90,7 +108,7 @@ export async function start(options: StartOptions, print: Print): Promise<boolea
     if (connected === null) return true;
     print("");
     const healthy = await runDoctor({ readOnly: false, print });
-    print("\nTo choose accounts, vaults and rules for each agent, run: knowz-openbot settings");
+    print(`\nTo choose accounts, vaults and rules for each agent, open "${ICON_NAME}" in your Applications folder, or run: knowz-openbot settings`);
     return connected && healthy;
   } finally {
     questions?.close();
@@ -164,11 +182,11 @@ export async function connectOrLater(print: Print): Promise<boolean | null> {
   const until = await connectLater();
   print(`
 NOT FINISHED YET. An agent works in OpenBot, or worked a short time ago, and a restart would stop it. So the last step waits in the background:
-  - ${WHEN}
+  - Quit OpenBot when your agents are done, and it happens at once. OpenBot opens, closes once more, and opens again. Wait for the second time.
+  - If you do not quit it, it restarts about 10 minutes after the last agent has finished, or 30 minutes with some agents such as Codex.
+  - After that, run this, or ask an agent in a new chat to run it: knowz-openbot doctor
   - If agents work until ${until}, nothing is changed. To stop it before: knowz-openbot connect --cancel
-  - You see the result with: knowz-openbot doctor
-If you are an OpenBot agent, tell the user this and end your turn now. OpenBot stays busy as long as you wait or check.
-After OpenBot has opened again, the user can ask you in a new chat to run: knowz-openbot doctor`);
+If you are an OpenBot agent, send the user these four points word for word, and end your turn now. OpenBot stays busy as long as you wait or check.`);
   return null;
 }
 
@@ -185,28 +203,27 @@ async function untilReady(port: number): Promise<void> {
   }
 }
 
+/** Where npx, bunx, and dlx of pnpm or Yarn put a package that they run once. */
+const FOR_ONE_RUN = /[\\/](?:_npx|bunx-[^\\/]*|dlx[^\\/]*)[\\/]/u;
+
 /**
- * `npx` runs this from a cache that npm can clear at any time, and the background program needs a place that stays.
+ * Such a place can be cleared at any time, and the background program needs one that stays.
  * So the first step installs the package and goes on from there. Null when this copy is already in such a place.
  */
-export function continueInstalled(args: string[], print: Print): number | null {
+export async function continueInstalled(args: string[], print: Print): Promise<number | null> {
   const here = fileURLToPath(new URL("..", import.meta.url));
-  if (!here.includes(`${sep}_npx${sep}`)) return null;
+  if (!FOR_ONE_RUN.test(here)) return null;
   print("Installing the command knowz-openbot with npm.");
   const directory = mkdtempSync(join(tmpdir(), "knowz-openbot-"));
   try {
-    const quiet = { stdio: "pipe" } as const;
-    execFileSync("npm", ["pack", here, "--ignore-scripts", "--pack-destination", directory], quiet);
-    execFileSync("npm", ["install", "--global", "--no-fund", "--no-audit", join(directory, readdirSync(directory)[0]!)], quiet);
-  } catch (error) {
-    const said = String((error as { stderr?: Buffer }).stderr ?? "").split("\n").find((line) => /EACCES|npm error/u.test(line));
-    throw new MemoryError("config", `npm could not install the command. ${said ?? ""}`.trim(), { cause: error });
+    const packed = await run("npm", ["pack", here, "--ignore-scripts", "--pack-destination", directory], process.env, COMMAND_MS);
+    if (packed.code !== 0) throw new MemoryError("config", `npm could not install the command. ${packed.out}`);
+    const command = await installCommand(join(directory, readdirSync(directory)[0]!), process.env);
+    print(`Installed: ${command}`);
+    return spawnSync(command, args, { stdio: "inherit" }).status ?? 1;
   } finally {
     rmSync(directory, { recursive: true, force: true });
   }
-  const command = join(execFileSync("npm", ["prefix", "--global"]).toString().trim(), "bin", "knowz-openbot");
-  print(`Installed: ${command}`);
-  return spawnSync(command, args, { stdio: "inherit" }).status ?? 1;
 }
 
 /** Asks a person in the terminal. */

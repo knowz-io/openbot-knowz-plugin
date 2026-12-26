@@ -11,6 +11,7 @@ import type { Readable, Writable } from "node:stream";
 import { fileURLToPath } from "node:url";
 import type { OpenBotApp } from "../../src/openbot-app.ts";
 import { FakeKnowz } from "../fake-knowz.ts";
+import { Registry } from "../registry.ts";
 import { freePort } from "../sign-in.ts";
 
 /**
@@ -23,8 +24,6 @@ import { freePort } from "../sign-in.ts";
 const { OPENBOT_TEST_MODEL_URL: modelUrl, OPENBOT_TEST_MODEL: modelName } = process.env;
 export const ready = process.platform === "darwin" && existsSync("/Applications/OpenBot.app") && Boolean(modelUrl && modelName);
 export const model = { url: modelUrl ?? "", name: modelName ?? "", key: process.env.OPENBOT_TEST_MODEL_KEY ?? "none" };
-
-const REPOSITORY = "knowz-io/openbot-knowz-plugin";
 
 export class TestMac {
   readonly root = realpathSync(mkdtempSync(join(tmpdir(), "knowz-openbot-mac-")));
@@ -41,6 +40,8 @@ export class TestMac {
     request.on("end", () => response.end(JSON.stringify(this.#launchctl(JSON.parse(body)))));
   });
 
+  #registry: Registry | undefined;
+  registry = "";
   readonly #apps = createNetServer({ allowHalfOpen: true }, (agent) => this.#openApp(agent));
   readonly #program = this.path("OpenBot.app/Contents/MacOS/OpenBot");
 
@@ -53,7 +54,7 @@ export class TestMac {
     const apiUrl = await this.knowz.start();
     for (const server of [this.#broker, this.#apps]) await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
     const broker = `http://127.0.0.1:${(this.#broker.address() as AddressInfo).port}`;
-    for (const folder of ["home", "bin", "tools", "npm", "adapter", "openbot", "github/knowz-io", "work"]) mkdirSync(this.path(folder), { recursive: true });
+    for (const folder of ["home", "bin", "tools", "npm", "adapter", "openbot", "Applications", "work"]) mkdirSync(this.path(folder), { recursive: true });
     const script = (name: string, text: string) => writeFileSync(this.path(name), text, { mode: 0o755 });
 
     const npm = realpathSync(execFileSync("/usr/bin/which", ["npm"]).toString().trim());
@@ -61,17 +62,16 @@ export class TestMac {
     symlinkSync(npm, this.path("tools/npm"));
     symlinkSync(join(npm, "../npx-cli.js"), this.path("tools/npx"));
 
-    // GitHub has this repository only for people with access. This copy of the current commit takes its place.
-    const copy = this.path("github", `${REPOSITORY}.git`);
-    git("clone", "--quiet", "--bare", fileURLToPath(new URL("../../", import.meta.url)), copy);
-    git("--git-dir", copy, "update-ref", "refs/heads/main", git("--git-dir", copy, "rev-parse", "HEAD"));
-    git("--git-dir", copy, "symbolic-ref", "HEAD", "refs/heads/main");
-    const addresses = ["https://github.com/", "ssh://git@github.com/", "git@github.com:"].map((address) => `\tinsteadOf = ${address}${REPOSITORY}`);
-    writeFileSync(this.path("home/.gitconfig"), `[url "file://${copy.replace(/\.git$/u, "")}"]\n${addresses.join("\n")}\n`);
-    writeFileSync(this.path("home/.npmrc"), `prefix=${this.path("npm")}\ncache=${this.path("npm-cache")}\nupdate-notifier=false\n`);
+    // The package as it is in this folder, also when npm has an older one.
+    execFileSync("npm", ["run", "build"], { cwd: fileURLToPath(new URL("../../", import.meta.url)), stdio: "pipe" });
+    this.#registry = new Registry();
+    this.registry = `${await this.#registry.start()}/`;
+    writeFileSync(this.path("home/.npmrc"), `prefix=${this.path("npm")}\ncache=${this.path("npm-cache")}\nregistry=${this.registry}\nupdate-notifier=false\n`);
 
     // The browser: it only opens the page.
     script("bin/open", `#!/bin/sh\nexec /usr/bin/curl --silent "$1"\n`);
+    // The window of macOS: the person presses Go on.
+    script("bin/osascript", `#!/bin/sh\nfor plan; do :; done\nprintf '%s' "$plan" > '${this.path("plan")}'\necho 'Go on'\n`);
     script("bin/launchctl", `#!/bin/sh\nexec "${this.path("tools/node")}" "${this.path("launchctl.mjs")}" "$@"\n`);
     writeFileSync(
       this.path("launchctl.mjs"),
@@ -100,6 +100,7 @@ if (script.endsWith("/knowz-openbot") && command === "start") add("--port", "${p
       KNOWZ_OPENBOT_DIR: this.path("adapter"),
       KNOWZ_OPENBOT_APP: this.path("OpenBot.app"),
       KNOWZ_OPENBOT_APP_DATA: this.path("openbot"),
+      KNOWZ_OPENBOT_APPLICATIONS: this.path("Applications"),
       KNOWZ_OPENBOT_SERVICE: this.service,
       KNOWZ_FORCE_FILE_KEYSTORE: "1",
     };
@@ -135,6 +136,8 @@ process.on("SIGTERM", () => app.end());\n`,
   #openApp(agent: Socket): void {
     const app = spawn("/bin/bash", ["-c", 'exec -a "$0" "$@"', this.#program, "/Applications/OpenBot.app/Contents/MacOS/OpenBot", "--remote-debugging-pipe", `--user-data-dir=${this.path("openbot")}`], {
       stdio: ["ignore", "ignore", "ignore", "pipe", "pipe"],
+      // In the folder of this package, npx would take the package that is there.
+      cwd: this.path("work"),
       env: { HOME: homedir(), USER: userInfo().username, TMPDIR: tmpdir(), LANG: "en_US.UTF-8", PATH: "/usr/bin:/bin:/usr/sbin:/sbin", SHELL: this.path("zsh") },
     });
     this.#opened.push(app);
@@ -245,8 +248,11 @@ process.on("SIGTERM", () => app.end());\n`,
       app.kill("SIGTERM");
       await ended;
     }
+    // Such as a sign-in that nobody approved. It would wait for 15 minutes.
+    spawnSync("/usr/bin/pkill", ["-f", this.root]);
     this.#broker.close();
     this.#apps.close();
+    this.#registry?.stop();
     await this.knowz.stop();
     // OpenBot makes these for every profile, in the real home folder.
     for (const { id } of this.agents) {
@@ -287,6 +293,8 @@ export async function makeAgents(mac: TestMac, openbot: OpenBotApp): Promise<[Ag
 
 /** Longer than any answer took, also on a busy Mac. */
 const ANSWER_MS = 10 * 60_000;
+/** A model can end its turn without a word. */
+const SILENT_MS = 30_000;
 
 /** One chat with an OpenBot agent. */
 export class Chat {
@@ -317,19 +325,17 @@ export class Chat {
     } else if (this.#task === null) this.#task = (await call("startTask", { agentId, text })).id;
     else await call("sendMessage", { agentId, taskId: this.#task, text, clientMessageId: randomUUID() });
     const limit = Date.now() + ANSWER_MS;
+    let idleSince = Infinity;
     for (;;) {
       await pause();
       this.#question = (await this.#openbot.call("agent.listPendingPrompts", "local")).find((prompt: { agentId: string }) => prompt.agentId === agentId) ?? null;
       if (this.#question) return this.#question.questions.map(({ question }) => question).join("\n");
       const { working, texts, all } = await messages();
       if (!working && texts.length > before) return texts.slice(before).join("\n");
-      if (Date.now() > limit) assert.fail(`No answer, and the agent ${working ? "still works" : "has stopped"}: ${JSON.stringify(all, null, 2).slice(-6_000)}`);
+      idleSince = working ? Infinity : Math.min(idleSince, Date.now());
+      if (Date.now() > limit || Date.now() - idleSince > SILENT_MS) assert.fail(`No answer, and the agent ${working ? "still works" : "has stopped"}: ${JSON.stringify(all, null, 2).slice(-6_000)}`);
     }
   }
 }
 
 export const pause = (ms = 500): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
-
-function git(...args: string[]): string {
-  return execFileSync("git", args, { stdio: "pipe" }).toString().trim();
-}

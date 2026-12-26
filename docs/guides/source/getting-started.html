@@ -10,12 +10,13 @@
 
 <h2 id="agent" data-way="agent" data-short="Ask an agent">Give this to your AI agent</h2>
 <p>Paste it into Claude Code or another agent with a terminal, or into a chat with an OpenBot agent that can run commands on your Mac:</p>
-<pre class="say">Set up Knowz as the memory of my OpenBot agents. Go to https://github.com/knowz-io/openbot-knowz-plugin and follow the instructions in the file SETUP.md. If you cannot open it there, this command prints it: npx --yes --allow-git=all github:knowz-io/openbot-knowz-plugin guide</pre>
-<p>The agent installs the plugin and does the technical steps. It stops and waits for you when it needs an answer. It never needs a password or a key from you, so do not give it one.</p>
+<pre class="say">Set up Knowz as the memory of my OpenBot agents. Go to https://github.com/knowz-io/openbot-knowz-plugin and follow the instructions in the file SETUP.md. If you cannot open it there, this command prints it: npx --yes @knowzai/openbot-memory guide</pre>
+<p>Or let OpenBot do it without a terminal: <a href="manual.html#install-app">add the plugin as an app</a>, and say "Set up my Knowz memory".</p>
+<p>The agent installs the plugin and does the technical steps. It stops and waits for you when it needs an answer. It never needs a password or a key from you, so do not give it one. Before OpenBot changes, a window on your Mac shows you what happens. Press <strong>Go on</strong> there within 90 seconds.</p>
 
 <h2 id="terminal" data-way="terminal" data-short="Run one command">Run one command</h2>
 <p>Open the Terminal app, paste this line and press Return:</p>
-<pre>npx --yes --allow-git=all github:knowz-io/openbot-knowz-plugin start</pre>
+<pre>npx --yes @knowzai/openbot-memory start</pre>
 <p>It installs the command <code>knowz-openbot</code> and asks its questions in the same window. Before it changes a setting or OpenBot, it shows you what happens and asks if it may go on.</p>
 
 <h2 id="answers" data-short="Answer two questions">Answer two questions</h2>
@@ -46,8 +47,8 @@
 <h2 id="try" data-short="Try it">See it work</h2>
 <p>Tell one agent a fact, then ask for it in a <strong>new</strong> chat:</p>
 <div class="chat">
-<div><h3 class="small">First chat</h3><p class="you">Remember that I drink oat milk.</p><p class="bot">Saved.</p></div>
-<div><h3 class="small">New chat</h3><p class="you">What should I order for coffee?</p><p class="bot">Something with oat milk, because that is what you drink.</p></div>
+<div><h3 class="small">First chat</h3><p class="you">Save in your memory that I drink oat milk.</p><p class="bot">Saved.</p></div>
+<div><h3 class="small">New chat</h3><p class="you">Which milk do I drink? Check your memory.</p><p class="bot">Oat milk.</p></div>
 </div>
 <p>With one memory for all agents, ask a different agent the second time. It knows the answer too. The words of your agents will differ from these.</p>
 <p>This command checks every part, and names what is broken:</p>
@@ -55,7 +56,7 @@
 <p>Each line should begin with <code>ok</code>. A line with <code>wait</code> means that the last step still waits for your agents. Most lines with <code>FAIL</code> also say what to do.</p>
 
 <h2 id="choose" data-short="Choose the vaults">Choose what each agent can open</h2>
-<p>A vault is a folder for memories in Knowz. This command opens a page with your vaults and agents:</p>
+<p>A vault is a folder for memories in Knowz. To see your vaults and agents, open <strong>Knowz Memory - OpenBot</strong> in your Applications folder. You do not find this page in OpenBot, because OpenBot has no place for it. An agent can open it too: say "Open the memory settings". And so does this command:</p>
 <pre>knowz-openbot settings</pre>
 <figure data-shot="chart"><figcaption>Rows are vaults, and columns are agents. The names here are made up.</figcaption></figure>
 <p>Click where a vault and an agent meet, and choose a mark:</p>
@@ -77,6 +78,7 @@
 <tr><th>An agent of OpenBot works, or worked a short time ago</th><td>Quit OpenBot when your agents are done, then run the command again.</td></tr>
 <tr><th>Knowz did not accept the sign-in</th><td>Run <code>knowz-openbot account renew</code>, and sign in to the same account.</td></tr>
 <tr><th>Nothing answers at http://127.0.0.1:8791</th><td>Run <code>knowz-openbot service install</code>.</td></tr>
+<tr><th>You do not find the settings</th><td>Open <strong>Knowz Memory - OpenBot</strong> in your Applications folder. The settings are not in OpenBot.</td></tr>
 <tr><th>OpenBot says "Hindsight"</th><td>That is right. OpenBot has no place for the name of a plugin. No Hindsight account is used.</td></tr>
 <tr><th>Your agents do not know older facts</th><td>What OpenBot remembered before stays in OpenBot. Run <code>knowz-openbot sync</code> to copy it. You see the list first.</td></tr>
 <tr><th>You want the old memory back</th><td>Run <code>knowz-openbot disconnect</code>. What was saved in Knowz stays in Knowz.</td></tr>

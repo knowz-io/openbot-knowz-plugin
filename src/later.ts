@@ -19,7 +19,7 @@ const LIMIT_MS = 2 * 60 * 60_000;
 const PAUSE_MS = 5_000;
 
 const AGAIN = "To try again: knowz-openbot connect --later";
-export const WHEN = "To do it now, the user quits OpenBot when the agents are done. Without that, it restarts about 10 minutes after the last agent has finished, or 30 minutes with some agents such as Codex. OpenBot opens, closes once more, and opens again. The user waits for the second time.";
+const WHEN = "To do it now, the user quits OpenBot when the agents are done. Without that, it restarts about 10 minutes after the last agent has finished, or 30 minutes with some agents such as Codex. OpenBot opens, closes once more, and opens again. The user waits for the second time.";
 
 const Result = z.object({
   state: z.enum(["waiting", "connecting", "done", "failed"]),

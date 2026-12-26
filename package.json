@@ -1,9 +1,11 @@
 {
   "name": "@knowzai/openbot-memory",
-  "version": "0.7.0",
-  "description": "Knowz as the memory of OpenBot agents: each agent is bound to its own Knowz accounts and vaults, with rules for what is saved and searched where",
+  "version": "0.8.0",
+  "description": "One memory for your OpenBot agents that you control: choose which Knowz vaults each agent can read or change, with rules for what is saved where",
+  "keywords": ["openbot", "openbot-plugin", "agent-memory", "ai-agents", "memory", "mcp", "mcp-server", "knowz", "knowledge-base", "local-first"],
+  "homepage": "https://knowz-io.github.io/openbot-knowz-plugin/guides/",
+  "bugs": "https://github.com/knowz-io/openbot-knowz-plugin/issues",
   "type": "module",
-  "private": true,
   "license": "MIT",
   "author": {
     "name": "Knowz AI",
@@ -12,6 +14,9 @@
   "repository": {
     "type": "git",
     "url": "git+https://github.com/knowz-io/openbot-knowz-plugin.git"
+  },
+  "publishConfig": {
+    "access": "public"
   },
   "engines": {
     "node": ">=22.18"
@@ -39,6 +44,7 @@
     "routes": "ROUTE_RESULTS=1 node --test \"test/matrix-*.test.ts\"; node scripts/route-results.ts",
     "test:openbot": "node --test --test-concurrency=1 \"test/openbot/*.test.ts\"",
     "prepare": "npm run build",
+    "prepublishOnly": "npm run check",
     "check": "npm run typecheck && npm test"
   },
   "dependencies": {

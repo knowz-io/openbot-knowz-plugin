@@ -3,6 +3,7 @@ import { execFileSync } from "node:child_process";
 import { resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { accountNamed, type Accounts, addAccount, listAccounts, openAccount } from "./accounts.ts";
+import { ICON_NAME, installIcon, removeIcon } from "./app-icon.ts";
 import { runToolsBridge } from "./bridge.ts";
 import {
   type AdapterConfig,
@@ -25,6 +26,7 @@ import { MemoryError, toMemoryError } from "./errors.ts";
 import { oneLine } from "./helpers.ts";
 import { cancelLater, connectWhenQuiet } from "./later.ts";
 import { addressOf, addVault, agentNamed, checkVaults, connect, disconnect, firstAccess, readOldMemories, renewAccount, vaultNamed } from "./manage.ts";
+import { runMarketplaceServer } from "./marketplace.ts";
 import { MemoryService } from "./memory.ts";
 import { addNewVaults } from "./new-vaults.ts";
 import { busyCheck, openBotInstalled, OpenBotBusy } from "./openbot-app.ts";
@@ -54,6 +56,7 @@ const USAGE = `knowz-openbot ${VERSION}: Knowz as the memory of OpenBot agents
     --account <account>                  The Knowz account: a sign-in name, an email or a workspace
     --vault <id> | --private             One Knowz vault for all agents, or a new one for each agent
     --yes                                Ask nothing
+    --ask                                For agents: ask the user in a window of macOS
     --manual [--port <n>] [--allow-host <name>]   Only write the settings, for OpenBot in a container
   install                                Install this command, or update it. With npx, start does that too
   settings                               Open the page where you choose vaults and rules for each agent
@@ -90,8 +93,11 @@ const USAGE = `knowz-openbot ${VERSION}: Knowz as the memory of OpenBot agents
   service install | uninstall            Keep the adapter running (macOS)
   serve                                  Run the adapter in this terminal
   tools                                  The /tools address as a local MCP command (key in KNOWZ_OPENBOT_KEY)
+  marketplace                            What the OpenBot Marketplace starts: tools with which an agent sets this up
+  icon install | uninstall               Put an icon in the Applications folder that opens the settings (macOS)
   skill install | uninstall              Add the Knowz skills to ~/.agents/skills
   guide                                  Print the instructions for an AI agent that sets this up for you
+  --version                              Print the version of this command
   uninstall                              Remove the service, the skills and the settings
 
 show, accounts and vaults also take --json. A new key goes to the clipboard. Use --print-key to print it instead.`;
@@ -102,7 +108,7 @@ const print = (line: string): void => {
 
 /** How long a new vault in Knowz waits until the agents that may use later vaults have it. */
 const NEW_VAULTS_MS = 5 * 60_000;
-const GROUPS = ["account", "vault", "agent", "service", "skill"];
+const GROUPS = ["account", "vault", "agent", "service", "icon", "skill"];
 
 async function main(argv: string[]): Promise<void> {
   const { values, positionals } = parseArgs({
@@ -117,6 +123,7 @@ async function main(argv: string[]): Promise<void> {
       port: { type: "string" },
       "allow-host": { type: "string", multiple: true },
       yes: { type: "boolean", short: "y", default: false },
+      ask: { type: "boolean", default: false },
       "api-url": { type: "string" },
       "mcp-url": { type: "string" },
       route: { type: "string" },
@@ -163,13 +170,13 @@ async function main(argv: string[]): Promise<void> {
   if (command !== "serve") expectPerson((line) => process.stderr.write(`${line}\n`));
   switch (route) {
     case "start": {
-      const code = continueInstalled(argv.includes("start") ? argv : ["start", ...argv], print);
+      const code = await continueInstalled(argv.includes("start") ? argv : ["start", ...argv], print);
       if (code !== null) process.exitCode = code;
       else if (!(await start({ ...values, allowHosts: values["allow-host"] }, print))) process.exitCode = 1;
       return;
     }
     case "install": {
-      const code = continueInstalled(["--version"], print);
+      const code = await continueInstalled(["--version"], print);
       if (code === null) return print(`This is the installed command, version ${VERSION}.`);
       process.exitCode = code;
       return;
@@ -208,7 +215,7 @@ async function main(argv: string[]): Promise<void> {
       }
       const [{ label }, vaults] = await Promise.all([openAccount(profile), storeFor(profile).listVaults()]);
       print(`Added the account "${profile}": ${label}. It can open ${vaults.length === 1 ? "one vault" : `${vaults.length} vaults`}. Use it with --account ${profile}, or on the settings page.`);
-      if (vaults.length === 0) print("If the account has vaults, the sign-in was limited to none of them. Then run account add again, and choose the vaults on the Knowz page.");
+      if (vaults.length === 0) print("That is normal for a new account: the setup makes the first vault, so go on. Only if you know that the account has vaults, the choice on the Knowz page was No vaults, and a new sign-in is needed.");
       return;
     }
     case "account renew": {
@@ -369,6 +376,12 @@ async function main(argv: string[]): Promise<void> {
       return serve();
     case "tools":
       return runToolsBridge(loadConfig().port, process.env.KNOWZ_OPENBOT_KEY);
+    case "marketplace":
+      return runMarketplaceServer();
+    case "icon install":
+      return print(`Added: ${installIcon()}. It opens the settings page.`);
+    case "icon uninstall":
+      return print(removeIcon() ? `Removed "${ICON_NAME}" from the Applications folder.` : "There was no icon.");
     case "skill install":
       return print(`Installed in ~/.agents/skills: ${installSkills().join(", ")}. Agents see them in a new chat.`);
     case "skill uninstall":
@@ -382,6 +395,12 @@ async function main(argv: string[]): Promise<void> {
       cancelLater();
       uninstallService();
       removeSkills();
+      let left = "";
+      try {
+        removeIcon();
+      } catch (error) {
+        left = toMemoryError(error).message;
+      }
       const { vaults, agents } = configExists() ? loadConfig() : { vaults: [], agents: [] };
       const files = profiles().filter(({ name }) => routeOf(name) === "local").map(({ name }) => localFile(name));
       const own = profiles().filter(({ name, own }) => own && routeOf(name) !== "local").map(({ name }) => ({ name, route: routeOf(name) }));
@@ -389,6 +408,7 @@ async function main(argv: string[]): Promise<void> {
       for (const profile of own) forgetSignIn(profile.name);
       removeAdapterFiles();
       print("Removed the service, the skills, the settings and all agent keys. The sign-ins of your other Knowz programs were not changed.");
+      print(left || "The icon in the Applications folder is gone too.");
       if (own.length > 0) print(`Removed the Knowz sign-ins of this program: ${own.map((profile) => profile.name).join(", ")}.`);
       for (const { name, route } of own) print(`${name}:${STAYS[route]}`);
       const connected = agents.filter((agent) => agent.openbotId !== null).map((agent) => agent.name);

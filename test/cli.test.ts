@@ -21,7 +21,7 @@ async function setUp(t: TestContext) {
   });
   const { KNOWZ_CONFIG_DIR: _c, KNOWZ_OPENBOT_DIR: _d, ...rest } = process.env;
   // Tests use no keychain and open no browser.
-  const env = { ...rest, HOME: home, KNOWZ_OPENBOT_SERVICE: "io.knowz.openbot-memory.test", KNOWZ_FORCE_FILE_KEYSTORE: "1", BROWSER: "none" };
+  const env = { ...rest, HOME: home, KNOWZ_OPENBOT_SERVICE: "io.knowz.openbot-memory.test", KNOWZ_OPENBOT_APPLICATIONS: join(home, "Applications"), KNOWZ_FORCE_FILE_KEYSTORE: "1", BROWSER: "none" };
   // The fake server runs in this process, so the command must not block it.
   const run = (...args: string[]) =>
     new Promise<{ code: number | null; out: string }>((resolve) => {
@@ -282,7 +282,7 @@ test("account add signs in through the browser, without the Knowz command, and l
   setTimeout(() => (knowz.signIn = { answer: "approved", key: knowz.key }), 1_500);
   const added = await run("account", "add", "--api-url", knowz.address());
   assert.match(added.out, /The code is ABCD-EFGH\.\nhttp:\/\/127\.0\.0\.1:\d+\/link\?user_code=ABCD-EFGH\n/u);
-  assert.match(added.out, /Added the account "openbot": Test workspace \(bot@example\.com\)\. It can open 0 vaults\..*\nIf the account has vaults, the sign-in was limited/u);
+  assert.match(added.out, /Added the account "openbot": Test workspace \(bot@example\.com\)\. It can open 0 vaults\..*\nThat is normal for a new account/u);
   assert.doesNotMatch(added.out, /ukz_/u);
   assert.deepEqual(files(), active);
   const own = join(home, ".knowz/openbot-memory/accounts");
@@ -323,7 +323,7 @@ test("account add signs in through the browser, without the Knowz command, and l
 test("the sign-in of SETUP.md gives an agent the page and the code at once, and waits for the person", async (t) => {
   const { knowz, home, env } = await setUp(t);
   const guide = readFileSync(new URL("../SETUP.md", import.meta.url), "utf8");
-  assert.match(guide, /send the user a message.*\*\*end your turn\*\*.*\n\n- \*\*The address and the code\*\*/u, "the agent has to show both");
+  assert.match(guide, /send the message below.*\*\*end your turn\*\*.*\n\n> 1\. Open this page: \[address\][\s\S]*this code: \*\*\[code\]\*\*/u, "the agent has to show both");
   const command = /```bash\n(.*account add.*?)```/su.exec(guide)![1]!.split("```bash\n").at(-1)!;
   mkdirSync(join(home, "bin"));
   writeFileSync(join(home, "bin/knowz-openbot"), `#!/bin/sh\nexec '${process.execPath}' '${CLI}' "$@" --api-url ${knowz.address()}\n`, { mode: 0o755 });
@@ -374,11 +374,11 @@ test("the guide for an AI agent names only commands that exist", async (t) => {
   assert.ok(JSON.parse(readFileSync(new URL("package.json", root), "utf8")).files.includes("SETUP.md"));
   const guide = file + readFileSync(new URL("skills/knowz-memory-setup/SKILL.md", root), "utf8");
   const help = (await run("--help")).out;
-  const used = [...guide.matchAll(/knowz-openbot ((?:account|vault|agent|service|skill) [a-z]+|[a-z][a-z-]*)/gu)].map((match) => match[1]!);
+  const used = [...guide.matchAll(/knowz-openbot ((?:account|vault|agent|service|icon|skill) [a-z]+|[a-z][a-z-]*)/gu)].map((match) => match[1]!);
   assert.ok(used.length > 8);
   for (const command of new Set(used)) assert.ok(help.includes(command.split(" ")[0]!), command);
   assert.doesNotMatch(guide, /@knowzai\/cli/u, "the Knowz command line is not needed");
-  const npm = ["--yes", "--allow-git", "--version"];
+  const npm = ["--yes", "--version"];
   for (const option of new Set(guide.match(/--[a-z][a-z-]*/gu))) assert.ok(help.includes(option) || npm.includes(option), option);
 });
 
