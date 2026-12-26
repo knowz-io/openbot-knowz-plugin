@@ -1,6 +1,6 @@
 {
   "name": "@knowzai/openbot-memory",
-  "version": "0.8.1",
+  "version": "0.8.2",
   "description": "One memory for your OpenBot agents that you control: choose which Knowz vaults each agent can read or change, with rules for what is saved where",
   "keywords": [
     "openbot",
