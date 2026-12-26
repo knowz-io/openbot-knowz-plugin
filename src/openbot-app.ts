@@ -33,10 +33,10 @@ const READY_MS = 20_000;
 /** How long OpenBot may work before it stays open. */
 const CLOSE_MS = 2 * 60_000;
 
-/** OpenBot can have agents that work, and a restart would stop them. */
+/** OpenBot cannot be restarted right now. Most of the time it has agents that work, and a restart would stop them. */
 export class OpenBotBusy extends MemoryError {
-  constructor() {
-    super("config", "An agent of OpenBot works, or worked a short time ago, and a restart would stop it. When your agents are done, quit OpenBot yourself, then try again.");
+  constructor(reason = "An agent of OpenBot works, or worked a short time ago, and a restart would stop it. When your agents are done, quit OpenBot yourself, then try again.") {
+    super("config", reason);
   }
 }
 
@@ -87,6 +87,9 @@ export class OpenBotApp {
     } catch (error) {
       // The user would not know why this OpenBot is open.
       await opened.quit().catch(() => undefined);
+      // Only one OpenBot can be open. The update of OpenBot, or the user, was faster.
+      const other = runningPid();
+      if (other !== null && other !== opened.#child.pid) throw new OpenBotBusy("OpenBot was opened again before it was set up, by its own update or by somebody. Nothing was changed. Try again in a few minutes.");
       throw error;
     }
   }
@@ -213,7 +216,7 @@ export function requireOpenBot(): void {
  */
 export function openBotBusy(): boolean {
   const pid = runningPid();
-  if (pid === null) return false;
+  if (pid === null) return updating();
   // OpenBot sets this for the commands of its agents.
   if (process.env.OPENBOT_AGENT_PROCESS === "1") return true;
   const written = statSync(join(dataDirectory(), "openbot.db-wal"), { throwIfNoEntry: false })?.mtimeMs ?? 0;
@@ -229,7 +232,11 @@ export function busyCheck(begunByAgent: boolean): () => boolean {
   let before: number[] = [];
   return () => {
     const pid = runningPid();
-    if (pid === null) return false;
+    if (pid === null) {
+      // Whoever closed it said with that that the agent is done. Its own update opens it again.
+      unseen = false;
+      return updating();
+    }
     const now = agentPrograms(pid);
     if (now.some((id) => before.includes(id))) unseen = false;
     before = now;
@@ -244,11 +251,21 @@ const OWN_PROGRAM = /\/OpenBot\.app\/Contents\/|^\/usr\/bin\/caffeinate$/u;
  */
 const OUR_PROGRAM = /(?:^|\/)(?:npx|bunx|npm exec)(?: -\S+)* @knowzai\/openbot-memory(?:@[\w.-]+)? marketplace *$/u;
 
+/** OpenBot starts it when somebody drags something in its window, and keeps it. It makes the trackpad tap. */
+const TRACKPAD_PROGRAM = /^\/usr\/bin\/osascript -l JavaScript -e .*NSHapticFeedbackManager/u;
+
+const processes = (what: "command" | "comm") => execFileSync("ps", ["-axwwo", `pid=,ppid=,${what}=`], { stdio: "pipe" }).toString().matchAll(/^ *(\d+) +(\d+) +(.*)$/gmu);
+
+/** True while OpenBot is closed for its own update. The program that replaces it opens it again. */
+function updating(): boolean {
+  const installer = join(app(), "Contents", "Frameworks", "Squirrel.framework");
+  return [...processes("command")].some(([, , , command]) => command!.startsWith(`${installer}/`));
+}
+
 /** The process IDs. */
 function agentPrograms(pid: number): number[] {
-  const list = (what: string) => execFileSync("ps", ["-axwwo", `pid=,ppid=,${what}=`], { stdio: "pipe" }).toString().matchAll(/^ *(\d+) +(\d+) +(.*)$/gmu);
-  const ours = new Set([...list("command")].flatMap(([, own, , command]) => (OUR_PROGRAM.test(command!) ? [Number(own)] : [])));
-  const programs = [...list("comm")].map(([, own, parent, path]) => ({ pid: Number(own), parent: Number(parent), path: path! })).filter((entry) => !ours.has(entry.pid));
+  const known = new Set([...processes("command")].flatMap(([, own, , command]) => (OUR_PROGRAM.test(command!) || TRACKPAD_PROGRAM.test(command!) ? [Number(own)] : [])));
+  const programs = [...processes("comm")].map(([, own, parent, path]) => ({ pid: Number(own), parent: Number(parent), path: path! })).filter((entry) => !known.has(entry.pid));
   const below = (parent: number): typeof programs => programs.filter((entry) => entry.parent === parent).flatMap((entry) => [entry, ...below(entry.pid)]);
   return below(pid).flatMap((entry) => (OWN_PROGRAM.test(entry.path) ? [] : [entry.pid]));
 }
@@ -256,6 +273,7 @@ function agentPrograms(pid: number): number[] {
 /** Quits OpenBot in the clean way. That stops agents that work, and OpenBot asks nobody before a quit from outside. */
 export async function quitOpenBot(): Promise<void> {
   const pid = runningPid();
+  if (pid === null && updating()) throw new OpenBotBusy("OpenBot installs an update and opens again by itself. Try again in a few minutes.");
   if (pid === null) return;
   if (openBotBusy()) throw new OpenBotBusy();
   process.kill(pid, "SIGTERM");
