@@ -140,25 +140,25 @@ test("an agent sets up the memory with the tools of the Marketplace", { skip: pr
   knowz.signIn.answer = "wait";
   const shown = await use("sign_in", { user_said: "A new sign-in." });
   assert.equal(shown.failed, false, shown.text);
-  assert.match(shown.text, new RegExp(`${knowz.address()}/link[\\s\\S]*this code: ..ABCD-EFGH`, "u"));
+  assert.match(shown.text, new RegExp(`this sign-in is ..ABCD-EFGH[\\s\\S]*${knowz.address()}/link`, "u"));
   assert.deepEqual(npm(), [`install --global --no-fund --no-audit @knowzai/openbot-memory@${version}`]);
   await again();
   assert.match((await use("sign_in", { user_said: "A new sign-in." })).text, /Nobody has approved yet[\s\S]*ABCD-EFGH/u);
   assert.equal(knowz.requests.filter((request) => request.path.endsWith("/device/code")).length, 1);
   knowz.signIn.answer = "approved";
-  const name = async () => /with the account "([^"]+)"/u.exec((await use("sign_in", { user_said: "A new sign-in." })).text)?.[1] ?? assert.fail("The tool does not wait for an approval of this moment.");
+  const name = async () => /the account "([^"]+)"/u.exec((await use("sign_in", { user_said: "A new sign-in." })).text)?.[1] ?? assert.fail("The tool does not wait for an approval of this moment.");
   const account = await name();
   assert.equal(await name(), account, "a second look begins no new sign-in");
 
   press("Not now");
-  assert.match((await use("connect", { account, memory: "shared" })).text, /pressed Not now[\s\S]*Nothing was changed/u);
+  assert.match((await use("connect", { remember_in: "knowz_account", account, memory: "shared" })).text, /pressed Not now[\s\S]*Nothing was changed/u);
   assert.match(plan(), /new vault "OpenBot memory"[\s\S]*OpenBot restarts[\s\S]*stays in OpenBot/u);
   press("late");
-  assert.match((await use("connect", { account, memory: "shared" })).text, /nobody answered[\s\S]*Nothing was changed/u);
+  assert.match((await use("connect", { remember_in: "knowz_account", account, memory: "shared" })).text, /nobody answered[\s\S]*Nothing was changed/u);
   assert.equal(existsSync(path("adapter/config.json")), false, "a plan changes nothing");
   assert.equal(knowz.vaults.size, 0);
   press("Go on");
-  const connected = await use("connect", { account, memory: "shared" });
+  const connected = await use("connect", { remember_in: "knowz_account", account, memory: "shared" });
   assert.equal(connected.failed, false, connected.text);
   assert.match(connected.text, /NOT FINISHED YET[\s\S]*Do not say that it works/u);
   assert.ok(existsSync(path("Applications/Knowz Memory - OpenBot.app/Contents/Resources/icon.icns")));
@@ -167,7 +167,7 @@ test("an agent sets up the memory with the tools of the Marketplace", { skip: pr
   assert.match((await use("sign_in", { user_said: "I approved it." })).text, /when OpenBot restarts, and nothing is left to do/u);
   assert.equal(knowz.requests.filter((request) => request.path.endsWith("/device/code")).length, 1, "a finished setup needs no second sign-in");
   await promisify(execFile)(path("npm/bin/knowz-openbot"), ["agent", "add", "helper", "--print-key"], { env: { ...own, PATH: "/usr/bin:/bin" } });
-  const refused = await use("connect", { account, memory: "shared" });
+  const refused = await use("connect", { remember_in: "knowz_account", account, memory: "shared" });
   assert.equal(refused.failed, true);
   assert.match(refused.text, /set up already, and nothing was changed.*knowz_memory_open_settings/u);
   writeFileSync(path("npm/bin/knowz-openbot"), "#!/bin/sh\necho 0.7.0\n");
@@ -182,21 +182,21 @@ test("an agent sets up the memory with the tools of the Marketplace", { skip: pr
   writeFileSync(path("adapter/config.json"), "{");
   await again();
   assert.equal((await names()).length, 4);
-  assert.match((await use("connect", { account, memory: "shared" })).text, /is not valid JSON/u);
+  assert.match((await use("connect", { remember_in: "knowz_account", account, memory: "shared" })).text, /is not valid JSON/u);
 });
 
 test("until an agent is connected, a new answer replaces the one before", { skip: process.platform !== "darwin" }, async (t) => {
   const { knowz, path, use, plan, main } = await setUp(t);
   const id = "00000000-0000-4000-8000-000000000001";
-  assert.match((await use("connect", { account: "this computer", memory: "private", vault_id: id })).text, /can only be a shared memory/u);
+  assert.match((await use("connect", { remember_in: "this_computer", memory: "private", vault_id: id })).text, /can only be a shared memory/u);
   assert.match((await use("connect", { account: "--help", memory: "private" })).text, /not the name of an account/u);
   assert.equal(existsSync(path("npm/bin/knowz-openbot")), false);
 
-  const alone = await use("connect", { account: "this computer", memory: "private" });
+  const alone = await use("connect", { remember_in: "this_computer", memory: "private" });
   assert.match(plan(), /in a file on this computer[\s\S]*own new vault/u);
   assert.equal(alone.failed, false, alone.text);
   assert.equal(main(), null);
-  assert.equal((await use("connect", { account: "this computer", memory: "shared" })).failed, false);
+  assert.equal((await use("connect", { remember_in: "this_computer", memory: "shared" })).failed, false);
   const local = main();
   assert.ok(local, "private before, shared now");
   assert.equal(knowz.requests.length, 0, "nothing goes to Knowz");
@@ -204,13 +204,13 @@ test("until an agent is connected, a new answer replaces the one before", { skip
   await use("sign_in", { user_said: "I want a Knowz account." });
   knowz.signIn.answer = "approved";
   const signedIn = (await use("sign_in", { user_said: "Done." })).text;
-  const account = /with the account "([^"]+)"/u.exec(signedIn)?.[1] ?? assert.fail(signedIn);
-  assert.equal((await use("connect", { account, memory: "shared" })).failed, false);
+  const account = /the account "([^"]+)"/u.exec(signedIn)?.[1] ?? assert.fail(signedIn);
+  assert.equal((await use("connect", { remember_in: "knowz_account", account, memory: "shared" })).failed, false);
   assert.match(plan(), /new vault "OpenBot memory"/u);
   assert.equal(main(), account);
-  assert.equal((await use("connect", { account: "this computer", memory: "shared" })).failed, false);
+  assert.equal((await use("connect", { remember_in: "this_computer", memory: "shared" })).failed, false);
   assert.equal(main(), local, "the user wants the memories on this computer only");
-  await use("connect", { account, memory: "shared" });
+  await use("connect", { remember_in: "knowz_account", account, memory: "shared" });
   assert.equal([...knowz.vaults.values()].filter(({ name }) => name === "OpenBot memory").length, 1, "the vault of an earlier answer is used again");
 });
 
@@ -232,15 +232,18 @@ test("a sign-in can end, begin again, or not begin at all", { skip: process.plat
 
 test("the tools say what is missing, and change nothing", { skip: process.platform !== "darwin" }, async (t) => {
   const { path, use, again } = await setUp(t);
-  const wrong = await use("connect", { account: "nobody", memory: "shared" });
+  const wrong = await use("connect", { remember_in: "knowz_account", account: "nobody", memory: "shared" });
   assert.equal(wrong.failed, true);
   assert.match(wrong.text, /No Knowz sign-in fits "nobody"/u);
+  // Without a sign-in, a model would otherwise take the file on this computer, which the user did not choose.
+  assert.match((await use("connect", { remember_in: "knowz_account", memory: "shared" })).text, /No sign-in yet.*knowz_memory_sign_in/u);
+  assert.match((await use("connect", { remember_in: "this_computer", account: "work", memory: "shared" })).text, /two different places/u);
   assert.equal(existsSync(path("adapter/config.json")), false);
 
   writeFileSync(path("tools/npm"), `#!/bin/sh\n[ "$1" = prefix ] && exec echo '${path("npm/empty")}'\necho 'npm error code EACCES' >&2\nexit 1\n`);
   assert.match((await use("sign_in", { user_said: "A new sign-in." })).text, /EACCES[\s\S]*npm config set prefix/u);
   writeFileSync(path("tools/npm"), "#!/bin/sh\necho /elsewhere\n");
-  assert.match((await use("connect", { account: "this computer", memory: "shared" })).text, /not at \/elsewhere/u);
+  assert.match((await use("connect", { remember_in: "this_computer", memory: "shared" })).text, /not at \/elsewhere/u);
   rmSync(path("tools/node"));
   writeFileSync(path("tools/node"), "#!/bin/sh\necho v20.1.0\n", { mode: 0o755 });
   assert.match((await use("setup")).text, /needs Node\.js 22\.18 or later on this Mac, and version 20\.1 is installed[\s\S]*nodejs\.org/u);

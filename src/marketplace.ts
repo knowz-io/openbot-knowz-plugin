@@ -104,7 +104,8 @@ function addSetupTools(server: McpServer): void {
       title: "Connect the agents to Knowz",
       description: `Make Knowz the memory of all OpenBot agents. Call it only after the user has chosen where the agents remember, and whether they share one memory. It shows the user the plan in a window on this Mac, and connects the agents only when the user agrees there. ${ONLY_WHEN_ASKED}`,
       inputSchema: {
-        account: z.string().max(200).regex(/^[^-]/u, "This is not the name of an account.").describe('The name of the sign-in from knowz_memory_setup or knowz_memory_sign_in, or "this computer" for a file on this computer without an account.'),
+        remember_in: z.enum(["knowz_account", "this_computer"]).describe("What the user chose. knowz_account: a Knowz account, also one from a new sign-in. this_computer: a file on this computer, without an account."),
+        account: z.string().max(200).regex(/^[^-]/u, "This is not the name of an account.").optional().describe("Only with knowz_account: the name of the sign-in, from knowz_memory_setup or knowz_memory_sign_in. For a new sign-in, call knowz_memory_sign_in first."),
         memory: z.enum(["shared", "private"]).describe("shared: one memory for all agents. private: one for each agent."),
         vault_id: z.uuid().optional().describe("A Knowz vault that is there already, for a shared memory. Without it, a new vault is made."),
       },
@@ -173,7 +174,7 @@ async function signIn(startOver: boolean): Promise<string> {
     return `The agents get the account "${before.account}" when OpenBot restarts, and nothing is left to do here. Tell the user to quit OpenBot when the agents are done, or to wait. Then end your turn. Only if the user wants a different account, call this again with start_over.`;
   }
   if (before?.account) {
-    return `The sign-in worked, but nothing is connected yet. Do not write to the user now. Call knowz_memory_connect with the account "${before.account}", and with shared or private as the user chose. If Knowz refuses to make a vault there, ask the user for the ID of one that exists, and give it as vault_id.`;
+    return `The sign-in worked, but nothing is connected yet. Do not write to the user now. Call knowz_memory_connect with remember_in "knowz_account" and the account "${before.account}", and with shared or private as the user chose. If Knowz refuses to make a vault there, ask the user for the ID of one that exists, and give it as vault_id.`;
   }
   if (before?.page) return `Nobody has approved yet.\n\n${approval(before.page, before.code)}`;
   if (before) {
@@ -208,9 +209,9 @@ async function signIn(startOver: boolean): Promise<string> {
 }
 
 function approval(page: string, code: string): string {
-  return tell("Then call knowz_memory_sign_in again. Never open the page yourself, and never ask for a password or a key.", `Open this page, and sign in or make an account: ${page}
+  return tell("Then call knowz_memory_sign_in again. Never open the page yourself, and never ask for a password or a key.", `The code of this sign-in is **${code}**. Compare it with the page before you approve. If the page shows another one, do not approve.
 
-The page must show this code: **${code}**. If it shows another one, do not approve.
+Open this page, and sign in or make an account: ${page}
 
 The page can say "Knowz CLI". That is right, because Knowz uses the same sign-in for its command line.
 
@@ -256,13 +257,22 @@ function endSignIn(last: SignIn | null): void {
   rmSync(signInPath(), { force: true });
 }
 
-async function connect({ account, memory, vault_id }: { account: string; memory: "shared" | "private"; vault_id?: string | undefined }): Promise<string> {
+interface Choice {
+  remember_in: "knowz_account" | "this_computer";
+  account?: string | undefined;
+  memory: "shared" | "private";
+  vault_id?: string | undefined;
+}
+
+async function connect({ remember_in, account, memory, vault_id }: Choice): Promise<string> {
   requireThisMac();
   requireNotSetUp();
+  if (remember_in === "knowz_account" && !account) throw new MemoryError("signin", "No sign-in yet, and nothing was changed. Call knowz_memory_sign_in now, and give the user the address and the code. Connect after the user has approved.");
+  if (remember_in === "this_computer" && account) throw new MemoryError("invalid", "These are two different places, and nothing was changed. Leave out the account for a file on this computer, or choose knowz_account.");
   if (vault_id && memory === "private") throw new MemoryError("invalid", "A vault that is there already can only be a shared memory. Leave out vault_id, or choose shared.");
   const env = await userEnvironment();
   await install(env);
-  const name = /^this (?:computer|mac)$/iu.test(account) ? await localAccount(env) : account;
+  const name = account ?? (await localAccount(env));
   const args = ["start", "--ask", "--account", name, ...(vault_id ? ["--vault", vault_id] : memory === "private" ? ["--private"] : [])];
   // An agent asked for this, so OpenBot does not close before that agent is done.
   const done = succeed(await runCommand({ ...env, OPENBOT_AGENT_PROCESS: "1" }, args));
