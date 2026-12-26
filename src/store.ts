@@ -1,4 +1,4 @@
-import type { Processing } from "./config.ts";
+import type { Steps } from "./config.ts";
 import type { Embeddings, Route } from "./credentials.ts";
 import { readSignIn, routeOf } from "./credentials.ts";
 import { MemoryError } from "./errors.ts";
@@ -9,10 +9,17 @@ import * as mcp from "./store-mcp.ts";
 
 /**
  * What a store can lack: search by meaning, deletion of a note, a mark that says where a note came from, any
- * processing of a note, or the choice of single steps of it.
+ * processing of a note, the choice of single steps of it, or the names that Knowz found in a note.
  * The caller asks before it begins something that needs it, and a call that needs it fails as "unsupported".
  */
-export type Ability = "meaning" | "forget" | "origins" | "processing" | "steps";
+export type Ability = "meaning" | "forget" | "origins" | "processing" | "steps" | "names";
+
+export interface ItemChange {
+  title?: string;
+  content?: string;
+  vaultId?: string;
+  changeReason: string;
+}
 
 /** One place that keeps memories. Each vault is in exactly one. */
 export interface MemoryStore {
@@ -25,13 +32,15 @@ export interface MemoryStore {
   createVault(name: string, description: string): Promise<Vault>;
 
   /** A second call with the same origin makes no second note. Without an origin, a store repeats a call only when that is safe. */
-  createItem(vaultId: string, title: string, content: string, origin?: Origin, processing?: Processing): Promise<string>;
+  createItem(vaultId: string, title: string, content: string, origin?: Origin, steps?: Steps): Promise<string>;
   /** Null when the note is gone. */
   getItem(id: string): Promise<Item | null>;
-  /** The note keeps the processing that it has. A store that must be told with each text takes it from `processing`. */
-  updateItem(id: string, change: { title?: string; content?: string; vaultId?: string; changeReason: string }, processing?: Processing): Promise<void>;
-  /** Gives a note that is there another processing, and starts it. */
-  process(id: string, processing: Processing): Promise<void>;
+  /** The note keeps the steps that it has, unless `anew`. A store that must be told with each text always takes them from `steps`. */
+  updateItem(id: string, change: ItemChange, steps?: Steps, anew?: boolean): Promise<void>;
+  /** Gives a note that is there other steps, and starts them. */
+  process(id: string, steps: Steps): Promise<void>;
+  /** The people and places that Knowz found in a note. Empty for a note without entity extraction. */
+  namesIn(id: string): Promise<string[]>;
   /** A note that is already gone counts as deleted. */
   deleteItem(id: string): Promise<void>;
   /** The newest first. */

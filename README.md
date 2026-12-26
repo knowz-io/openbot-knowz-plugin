@@ -10,6 +10,7 @@
 - **You decide who knows what.** Your shopping agent does not see your customers, and your sales agent does not see your family. The memory tools of an agent reach no other vault, even if a chat or a memory tells it to. [What this cannot stop](SECURITY.md#what-it-cannot-do)
 - **You write the rules**, such as "Decisions and contacts of the customer Acme". The agent reads them before it saves or searches, so facts go to the right place.
 - **You can protect a vault.** Agents read your standing rules or contracts, and none of them can change them.
+- **A question can lead to the next memory.** With entity extraction and the graph, Knowz finds the people, places and events in what your agents save. Ask what to cook for Friday's guest: the search finds who comes, follows the name, and also brings what that person cannot eat. You [switch it on](#choose-what-knowz-makes-from-memories) for each vault.
 - **You see and correct what they know**, in Knowz or by asking an agent. Your other programs with Knowz, such as Claude Code, can use it too.
 - **Several accounts work side by side**, for example one for work and one for home. Or use no account at all, and keep the memories [on this computer only](#where-the-memories-are).
 - **It says so when a save fails.** Nothing waits in a queue, and nothing is saved in OpenBot instead.
@@ -109,17 +110,21 @@ Protection covers the memory tools. An agent that has a terminal can also run th
 | Step | What it gives | Without a choice |
 | --- | --- | --- |
 | Chunks and search index | Agents find a memory by its meaning, and not only by its words | On |
-| Summary | A short text about each memory, and tags | Off |
-| Graph | People, places and topics, and how the memories belong together | Off |
+| Entity extraction and graph | Knowz finds the people, places and events in each memory, and links what belongs together. A search follows the people and places from one memory to the next | Off |
+| Summary | A shorter text about a long memory, and tags. You choose from which length on | Off, and from 2,000 characters |
 
 You choose this for each vault, in its window on the settings page, or with a command:
 
 ```bash
-knowz-openbot vault set acme --summary --graph
+knowz-openbot vault set acme --graph --summary-from 2000
 knowz-openbot vault process acme
 ```
 
-The first line is for new memories. The second one does the same with the memories of agents that are there already, and asks first. The summary and the graph use the AI of your Knowz plan, and a plan without AI leaves them out. `--no-summary`, `--no-graph` and `--no-index` switch a step off. Notes that people wrote stay as they are.
+The first line is for new memories. The second one does the same with the memories of agents that are there already, and asks first. Entities, the graph and summaries use the AI of your Knowz plan, and a plan without AI leaves them out. `--no-graph`, `--no-summary` and `--no-index` switch a step off. Notes that people wrote stay as they are.
+
+**Why the graph helps.** We asked 18 questions whose answer was one step away, such as "Which food must I leave out for the dinner guest on the second of April?". Without the graph, the search brought the answer for 6 of them, and with it for all 18. A search took about 0.2 seconds longer. [The numbers](docs/route-results.md#what-the-graph-gives-to-a-search)
+
+**Why a summary has a shortest length.** In our tests, the summary of a text below 2,000 characters was longer than the text itself. Most memories are one or two sentences, so a summary only pays for long ones. `--summary-from 0` makes one for every memory.
 
 ### Notes that people wrote
 

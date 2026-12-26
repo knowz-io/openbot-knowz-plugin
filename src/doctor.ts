@@ -114,7 +114,7 @@ async function saveAndRecall(
 ): Promise<{ value: true; detail: string }> {
   const code = randomBytes(4).toString("hex");
   const started = performance.now();
-  // The note goes away at once, so Knowz makes no summary of it.
+  // The note goes away at once, so Knowz makes nothing with AI from it.
   const [main, ...others] = access.scopes;
   const light: Access = { ...access, scopes: [{ ...main, processing: { ...main.processing, summary: false, graph: false } }, ...others] };
   const saved = await memory.save(config, light, `Knowz doctor test ${code}: the harbor ferry leaves at a quarter past nine.`);

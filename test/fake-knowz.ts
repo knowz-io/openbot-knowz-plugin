@@ -62,6 +62,10 @@ export class FakeKnowz {
   signInScope = "";
   /** Search still returns these although the item is changed or gone, like an index that is behind. */
   readonly staleIndex = new Map<string, string>();
+  /** What Knowz found in a note: people that wait for a decision of the user, and what is linked already. */
+  readonly names = new Map<string, { waiting?: string[]; people?: string[]; places?: string[] }>();
+  /** The questions of the searches by meaning. */
+  readonly searched: string[] = [];
   /** Searches that came while two others ran. */
   refused = 0;
   #searches = 0;
@@ -162,7 +166,7 @@ export class FakeKnowz {
     if (key !== this.key && !limited) return fail(401);
     if (limited && path === "/api/v1/vaults" && method === "POST") return fail(401);
     if (limited && body?.vaultId && !limited?.vaults.includes(body.vaultId)) return fail(403);
-    const id = /^\/api\/v1\/knowledge\/([0-9a-f-]{36})(?:\/regenerate)?$/u.exec(path)?.[1];
+    const id = /^\/api\/v1\/knowledge\/([0-9a-f-]{36})(?:\/(?:regenerate|linked-entities))?$/u.exec(path)?.[1];
 
     if (path === "/api/v1/vaults" && method === "GET") return ok([...this.vaults.values()].map((vault) => ({ ...vault, knowledgeCount: this.textsIn(vault.id).length })));
     if (path === "/api/v1/vaults" && method === "POST" && this.vaultLimitedKey) return fail(401);
@@ -202,6 +206,7 @@ export class FakeKnowz {
     if (path === "/api/v1/mcp/tools/call") {
       if (this.vaultLimitedKey) return fail(401);
       const { query, vaultId, limit, includeChildVaults } = body.arguments;
+      this.searched.push(query);
       const stale = [...this.staleIndex].filter(([, vault]) => vault === vaultId).map(([staleId]) => ({ id: staleId, content: "old" }));
       const indexed = this.#search(query, vaultId, includeChildVaults).filter(({ plan }) => !plan || plan.indexInAzureSearch);
       const items = this.vectorSearch ? [...stale, ...indexed].slice(0, limit) : [];
@@ -215,6 +220,11 @@ export class FakeKnowz {
       if (path.endsWith("/regenerate")) {
         this.runs.push({ id, plan: item.plan, body });
         return ok({ id, aiProcessingStatus: "Pending" });
+      }
+      if (path.endsWith("/linked-entities")) {
+        const { waiting = [], people = [], places = [] } = this.names.get(id) ?? {};
+        const linked = (list: string[]) => list.map((name) => ({ entityId: randomUUID(), name, state: "suggested" }));
+        return ok({ knowledgeId: id, pendingPersonNames: waiting, people: linked(people), places: linked(places), events: linked(["Dinner"]) });
       }
       if (method === "DELETE") this.items.delete(id);
       if (method === "PUT") {

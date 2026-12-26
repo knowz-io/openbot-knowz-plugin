@@ -171,7 +171,7 @@ function laterRow({ profile, label }) {
 }
 
 /** What agents cannot do in the vaults of an account, by the way in which it is connected. */
-const LACKS = { meaning: "Search is by words only", forget: "Agents cannot forget a memory here", origins: "Old memories of OpenBot cannot go here", processing: "No summary and no graph", steps: "Summary and graph only together" };
+const LACKS = { meaning: "Search is by words only", forget: "Agents cannot forget a memory here", origins: "Old memories of OpenBot cannot go here", processing: "No entities, no graph and no summary", steps: "Graph and summary only together", names: "" };
 
 function accountRows(account) {
   const words = view.query.toLowerCase().split(/\s+/).filter(Boolean);
@@ -184,7 +184,7 @@ function accountRows(account) {
   if (rows.length === 0 && words.length > 0) return null;
   return make("tbody", {},
     make("tr", { className: "group" },
-      make("th", { scope: "colgroup" }, account.label, make("span", { className: "quiet" }, account.problem ?? [count(all.length, "vault"), ...account.lacks.map((ability) => LACKS[ability])].join(". "))),
+      make("th", { scope: "colgroup" }, account.label, make("span", { className: "quiet" }, account.problem ?? [count(all.length, "vault"), ...account.lacks.map((ability) => LACKS[ability]).filter(Boolean)].join(". "))),
       ...columns().map((access) => make("td", { className: access.id ? "" : "coming" }))),
     ...rows.map(vaultRow),
     words.length === 0 ? laterRow(account) : null);
@@ -298,11 +298,15 @@ function openVault(vaultId) {
   };
   const together = account?.lacks.includes("steps") ?? false;
   const step = (key, text, note, disabled) => check(key, (on) => rules.setStep(line, key, on, together), text, note, disabled, line.processing[key]);
+  const from = make("input", { type: "number", min: 0, max: 8000, step: 100, value: line.processing.summaryFrom });
+  from.onchange = () => { rules.setSummaryFrom(line, from.value); from.value = line.processing.summaryFrom; };
+  const length = make("label", { className: "length" }, "Only for memories with at least", from, "characters.", make("span", { className: "quiet" }, "For a shorter text, the summary is often the longer one. 0 is for all."));
   const made = account?.lacks.includes("processing") ? null : make("fieldset", { className: "steps" }, make("legend", {}, "What Knowz makes from new memories"),
     step("index", "Chunks and search index.", "Agents find a memory by its meaning. Without this, they find it only by its words.", together),
-    step("summary", "Summary.", "A short text about each memory, and tags. It helps with long ones."),
-    step("graph", "Graph.", "People, places and topics, and how the memories belong together."),
-    quiet(`The summary and the graph use the AI of your Knowz plan, and a plan without AI leaves them out.${together ? " By MCP they have one switch, and the search index is always on." : ""}`),
+    step("graph", "Entity extraction and graph.", `Knowz finds the people, places and events in each memory, and links what belongs together.${together ? "" : " A search follows them from one memory to the next."}`),
+    step("summary", "Summary.", "A shorter text about a long memory, and tags."),
+    line.processing.summary && !together ? length : null,
+    quiet(`Entities, the graph and summaries use the AI of your Knowz plan, and a plan without AI leaves them out.${together ? " By MCP they have one switch for memories of any length, and the search index is always on." : ""}`),
     together ? null : quiet("Memories that are there already stay as they are. To do the same with them, save, then run ", command(`vault process ${line.name}`), "."));
   const needed = rules.isMain(draft, line.name);
   const below = (account?.vaults ?? []).filter((entry) => entry.parentId?.toLowerCase() === vault.id.toLowerCase()).length;

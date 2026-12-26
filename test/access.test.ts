@@ -121,15 +121,24 @@ test("what Knowz makes from new memories is in the changes, and by MCP the summa
   const draft = draftOf();
   const line = rules.lineOf(draft, "T");
   rules.setStep(line, "summary", true);
-  assert.deepEqual(line.processing, { index: true, summary: true, graph: false });
+  assert.deepEqual(line.processing, { ...rules.USUAL, summary: true });
   assert.deepEqual(rules.lineOf(draft, "C").processing, rules.USUAL);
   assert.deepEqual(rules.changesOf(saved, draft), ["Team: new memories get a summary"]);
   rules.setStep(line, "index", false);
   rules.setStep(line, "graph", true);
-  assert.deepEqual(rules.changesOf(saved, draft), ["Team: new memories get no chunks and no search index", "Team: new memories get a summary", "Team: new memories go into the graph"]);
+  assert.deepEqual(rules.changesOf(saved, draft), ["Team: new memories get no chunks and no search index", "Team: new memories get entities and go into the graph", "Team: new memories get a summary"]);
+  // The length counts only with a summary, and anything that is no number of characters changes nothing.
+  for (const wrong of ["", " ", "-1", "8001", "1.5", "long"]) rules.setSummaryFrom(line, wrong);
+  assert.equal(line.processing.summaryFrom, 2000);
+  rules.setSummaryFrom(line, "500");
+  assert.equal(rules.changesOf(saved, draft).at(-1), "Team: a summary for memories from 500 characters (was from 2000 characters)");
+  rules.setSummaryFrom(line, "0");
+  assert.equal(rules.changesOf(saved, draft).at(-1), "Team: a summary for memories of any length (was from 2000 characters)");
+  rules.setStep(line, "summary", false);
+  assert.equal(rules.changesOf(saved, draft).length, 2);
   const together = rules.lineOf(draft, "B");
   rules.setStep(together, "graph", true, true);
-  assert.deepEqual(together.processing, { index: true, summary: true, graph: true });
+  assert.deepEqual(together.processing, { ...rules.USUAL, summary: true, graph: true });
   rules.setStep(together, "summary", false, true);
   assert.deepEqual(together.processing, rules.USUAL);
 });

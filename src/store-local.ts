@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { chmodSync, existsSync, mkdirSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
-import { freeName, type Processing } from "./config.ts";
+import { freeName, type Steps } from "./config.ts";
 import { type Embeddings, entryOf, profiles, saveAccount } from "./credentials.ts";
 import { checkEmbeddings, embed, nearness, piecesOf } from "./embeddings.ts";
 import { MemoryError, patiently, UNCHANGED } from "./errors.ts";
@@ -181,7 +181,11 @@ export class LocalStore implements MemoryStore {
     throw noProcessing();
   }
 
-  async process(_id: string, _processing: Processing): Promise<void> {
+  async namesIn(_id: string): Promise<string[]> {
+    throw noProcessing();
+  }
+
+  async process(_id: string, _steps: Steps): Promise<void> {
     throw noProcessing();
   }
 

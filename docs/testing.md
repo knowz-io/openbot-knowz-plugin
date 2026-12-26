@@ -27,6 +27,13 @@ node scripts/compare-search.ts --name local-meaning --embeddings http://127.0.0.
 node scripts/compare-search.ts --name api --api $KNOWZ_TEST_API_URL
 ```
 
+`scripts/compare-graph.ts` measures what the graph gives to a search: questions whose best match only names a person, while another memory has the answer. It asks each one without and with the graph, in five minutes, and the account needs a Knowz plan with AI:
+
+```bash
+node scripts/compare-graph.ts "<which server it is>"
+node scripts/route-results.ts
+```
+
 `test:openbot` also needs Docker and a model with an OpenAI-compatible address. The address is used inside the container, so a model on this computer has the host name `host.docker.internal`.
 
 ```bash

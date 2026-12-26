@@ -26,7 +26,8 @@ To install it, to update it, or to begin again after an uninstall, run `knowz-op
 | Change a rule | `knowz-openbot vault set acme --save "<rule>" --search "<rule>"` |
 | Also search the vaults below it | `knowz-openbot vault set acme --children` |
 | Let agents read a vault, and never change it | `knowz-openbot vault set rulings --protect` |
-| Let Knowz write summaries, or put memories into the graph | `knowz-openbot vault set acme --summary --graph` |
+| Let Knowz find the people, places and events in memories (entity extraction), and let a search follow them | `knowz-openbot vault set acme --graph` |
+| Let Knowz write summaries of long memories | `knowz-openbot vault set acme --summary`, or `--summary-from <characters>` for another shortest length than 2,000 |
 | Do the same with the memories that are there already | `knowz-openbot vault process acme`, and with `--yes` after a yes of the user |
 | Give an agent a main vault | `knowz-openbot agent set "Corporate" --main work` |
 | Let it also read and write, or only read | `knowz-openbot agent set "Corporate" --also acme --read handbook` |
@@ -54,7 +55,7 @@ The agent reads each rule before it saves or searches, and chooses the vault tha
 
 - An agent can only use the vaults in its line. The adapter checks that, so a rule is not needed to keep an agent out.
 - Moving an agent to a different main vault does not move its memories. Keep the old vault with `--read` if the agent still needs them.
-- New memories get chunks and the search index, and no summary and no graph, until the user wants them for a vault. Both use the AI of the Knowz plan, so ask the user first. `--no-index` stops the search by meaning, so do that only when the user asks for it.
+- New memories get chunks and the search index, and no entities, no graph and no summary, until the user wants them for a vault. They use the AI of the Knowz plan, so ask the user first. The graph helps most in a vault about people, places and appointments, where the answer is often in another memory about the same person. `--no-index` stops the search by meaning, so do that only when the user asks for it.
 - A new agent in OpenBot needs `knowz-openbot connect --later` once. It restarts OpenBot when no agent works, so ask the user first, and tell the user what the command says. If you are an OpenBot agent, end your turn after it. `knowz-openbot doctor` shows the result in a new chat.
 - An account that is new here can make macOS ask for permission, for example after `vaults --account <account>`. Tell the user before you run it.
 - To add an account, do step 4 of `knowz-openbot guide`. When a sign-in ended, do the same with `knowz-openbot account renew`. The user must see the address and the code in the chat before the approval, and only the user approves. On the settings page, the user can do both without you.

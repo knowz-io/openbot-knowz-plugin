@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test, type TestContext } from "node:test";
-import { loadConfig, saveConfig } from "../src/config.ts";
+import { loadConfig, saveConfig, USUAL } from "../src/config.ts";
 import { readSignIn } from "../src/credentials.ts";
 import { OpenBotBusy } from "../src/openbot-app.ts";
 import type { OpenBotControl } from "../src/openbot-work.ts";
@@ -112,8 +112,8 @@ test("the page chooses what Knowz makes from new memories", async (t) => {
   const { adapter, knowz, call, open } = await setUp(t);
   const session = await open();
   const { json: state } = await call("GET", "state", undefined, session);
-  assert.deepEqual(state.vaults[0].processing, { index: true, summary: false, graph: false });
-  state.vaults[0].processing = { index: true, summary: true, graph: true };
+  assert.deepEqual(state.vaults[0].processing, USUAL);
+  state.vaults[0].processing = { index: true, summary: true, summaryFrom: 10, graph: true };
   assert.equal((await call("PUT", "routing", change(state), session)).status, 200);
   await adapter.call(adapter.keys.alpha, "/mcp", "retain", { content: "Acme signs on Friday." });
   const plan = [...knowz.items.values()].at(-1)!.plan;
@@ -182,7 +182,7 @@ test("a vault that somebody makes later goes to the agents that may use later va
   knowz.addVault("Below Team", { parentVaultId: vaults.team });
   knowz.addVault("Closed", { canRead: false });
   const { json: later } = await call("GET", "state", undefined, session);
-  assert.deepEqual(later.vaults.slice(3), [{ name: "acme-contracts", profile: "test", vaultId: made, children: true, protected: false, processing: { index: true, summary: false, graph: false }, save: "", search: "" }]);
+  assert.deepEqual(later.vaults.slice(3), [{ name: "acme-contracts", profile: "test", vaultId: made, children: true, protected: false, processing: USUAL, save: "", search: "" }]);
   assert.deepEqual(later.agents[0].also, [{ vault: "team", write: true }]);
   assert.deepEqual(later.agents[1].also, [{ vault: "team", write: false }, { vault: "acme-contracts", write: false }]);
   assert.deepEqual(later.newAgents.also, [{ vault: "acme-contracts", write: true }]);

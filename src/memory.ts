@@ -1,4 +1,4 @@
-import { type AdapterConfig, madeFrom, type Processing, type VaultConfig } from "./config.ts";
+import { type AdapterConfig, madeFrom, type Steps, stepsFor, type VaultConfig } from "./config.ts";
 import { versionOf } from "./credentials.ts";
 import { MemoryError, toMemoryError } from "./errors.ts";
 import { pause, sameId } from "./helpers.ts";
@@ -11,6 +11,12 @@ const MAX_QUERY_CHARS = 1_000;
 const MAX_TITLE_CHARS = 120;
 const MEANING_HITS = 8;
 const WORD_HITS = 3;
+/** The best hits whose names a search follows, and what that can add to its answer. */
+const FOLLOWED_HITS = 2;
+const FOLLOWED_NAMES = 3;
+const LINKED_HITS = 5;
+/** The memories behind a name are an extra, and an agent waits for the answer. */
+const FOLLOW_MS = 2_500;
 const DUPLICATE_CANDIDATES = 20;
 const SIMILAR_CANDIDATES = 3;
 /** A search answer has at least this much of a note. */
@@ -50,6 +56,8 @@ export interface RecallResult {
   complete: boolean;
   /** Searched vaults without search by meaning, because their store has none or the user switched the index off. */
   byWords: string[];
+  /** Names from the best hits that the question does not have. The last memories are there because of them. */
+  followed: string[];
   searched: string[];
   left: Scope[];
   /** Vaults that did not answer. The other vaults can still have the memory. */
@@ -120,12 +128,19 @@ export class MemoryService {
           api.semanticSearch(scope.vaultId, wanted, MEANING_HITS, scope.children),
           api.wordSearch(scope.vaultId, wanted, WORD_HITS, scope.children),
         ]);
-        const ids = [...new Set([...meaning.hits, ...words].map((hit) => hit.id))];
-        const memories = await Promise.all(ids.map((id) => this.#readFor(access, id, scope.profile)));
+        const hits = [...meaning.hits, ...words].filter((hit, index, all) => all.findIndex(({ id }) => id === hit.id) === index);
+        const read = async (some: Hit[]) => (await Promise.all(some.map(({ id }) => this.#readFor(access, id, scope.profile)))).filter((memory) => memory !== null);
+        const [direct, linked] = await Promise.all([
+          read(hits),
+          inTime(FOLLOW_MS, { names: [], memories: [] }, async () => {
+            const { names, hits: more } = await this.#follow(scope, wanted, hits);
+            return { names, memories: await read(more) };
+          }),
+        ]);
         const byWords = api.lacks.includes("meaning") || !scope.processing.index;
         // Knowz also reports an empty vault as incomplete, and there is nothing to miss in one.
         const complete = meaning.complete || byWords || (await api.listItems(scope.vaultId, 1, 1, scope.children)).total === 0;
-        return { memories: memories.filter((memory) => memory !== null), complete, byWords: byWords ? [scope.name] : [] };
+        return { memories: [...direct, ...linked.memories], complete, byWords: byWords ? [scope.name] : [], followed: linked.memories.length > 0 ? linked.names : [] };
       }),
     );
     const found = answers.flatMap((answer) => (answer.status === "fulfilled" ? [answer.value] : []));
@@ -137,10 +152,33 @@ export class MemoryService {
       memories: interleave(found.map((entry) => entry.memories)).filter(({ id }) => !seen.has(id) && Boolean(seen.add(id))),
       complete: found.every((entry) => entry.complete),
       byWords: found.flatMap((entry) => entry.byWords),
+      followed: [...new Set(found.flatMap((entry) => entry.followed))],
       searched: scopes.filter((_, index) => !errors[index]).map((scope) => scope.name),
       left,
       failed: scopes.flatMap((scope, index) => (errors[index] ? [{ vault: scope.name, reason: toMemoryError(errors[index]).message }] : [])),
     };
+  }
+
+  /**
+   * The step from one memory to the next, over the people and places that Knowz found in the best hits. A question
+   * about "the guest on Friday" finds who comes, and only that name leads to what the guest cannot eat.
+   */
+  async #follow({ profile, vaultId, children, processing }: Scope, question: string, hits: Hit[]): Promise<{ names: string[]; hits: Hit[] }> {
+    const api = this.api(profile);
+    if (!processing.graph || !processing.index || api.lacks.includes("names")) return { names: [], hits: [] };
+    const best = hits.slice(0, FOLLOWED_HITS);
+    const found = await Promise.all(best.map(({ id }) => api.namesIn(id)));
+    const asked = question.toLowerCase();
+    const unasked = found.map((names) => names.filter((name) => !asked.includes(name.toLowerCase())).slice(0, FOLLOWED_NAMES));
+    const from = unasked.findIndex((names) => names.length > 0);
+    if (from === -1) return { names: [], hits: [] };
+    const names = unasked[from]!;
+    // What the first memory says already would only find that memory again.
+    const known = new Set(wordsOf(best[from]!.start.toLowerCase()));
+    const rest = wordsOf(question).filter((word) => !known.has(word.toLowerCase()));
+    const linked = await api.semanticSearch(vaultId, `${names.join(", ")}: ${rest.join(" ")}`.slice(0, MAX_QUERY_CHARS), MEANING_HITS, children);
+    const seen = new Set(hits.map(({ id }) => id));
+    return { names, hits: linked.hits.filter(({ id }) => !seen.has(id)).slice(0, LINKED_HITS) };
   }
 
   async read(access: Access, id: string, part: number): Promise<NotePart> {
@@ -152,7 +190,7 @@ export class MemoryService {
 
   /** Replaces the whole text of a short memory, or the piece `old` of a note of any length. */
   async correct(access: Access, id: string, content: string, old?: string): Promise<Memory> {
-    const { scope } = await this.#writable(access, id);
+    const { scope, own } = await this.#writable(access, id);
     const change = async () => {
       const api = this.api(scope.profile);
       // Read here, so two changes at the same moment do not undo each other.
@@ -160,7 +198,10 @@ export class MemoryService {
       if (!item) throw new MemoryError("not-found", "Knowz has no such vault or memory.");
       const text = old === undefined ? wholeText(item.content, content) : withPiece(item.content, old, content);
       const title = ownTitle(item) ? {} : { title: titleOf(text) };
-      await api.updateItem(id, { ...title, content: text, changeReason: "Corrected by an OpenBot agent" }, scope.processing);
+      const steps = stepsFor(scope.processing, text);
+      // The note was too short for a summary until now.
+      const grown = own && steps.summary && !stepsFor(scope.processing, item.content).summary;
+      await api.updateItem(id, { ...title, content: text, changeReason: "Corrected by an OpenBot agent" }, steps, grown);
       return this.#confirm(id, scope, text);
     };
     return this.#inVault(scope.vaultId, () => settled(change));
@@ -182,7 +223,8 @@ export class MemoryService {
       await settled(() => api.updateItem(id, { vaultId: to.vaultId, changeReason: `Moved to ${to.name} by an OpenBot agent` }));
       const moved = await this.#confirm(id, to, memory.text);
       // The memory is moved also when this fails, as with a sign-in that is limited to some vaults.
-      if (own && adds(to.processing, from.processing)) await api.process(id, to.processing).catch(() => undefined);
+      const steps = stepsFor(to.processing, memory.text);
+      if (own && adds(steps, stepsFor(from.processing, memory.text))) await api.process(id, steps).catch(() => undefined);
       return moved;
     }
     // Asked before anything is saved, because a copy that stays behind could not be corrected or forgotten together with the new one.
@@ -212,7 +254,7 @@ export class MemoryService {
         try {
           const api = this.api(scope.profile);
           const [vault, page] = await Promise.all([api.getVault(scope.vaultId), api.listItems(scope.vaultId, 1, 1, scope.children)]);
-          const place = api.lacks.includes("processing") ? { kept: "in a file on this computer" as const } : { knowz_makes: madeFrom(scope.processing) || "nothing" };
+          const place = api.lacks.includes("processing") ? { kept: "in a file on this computer" as const } : { knowz_makes: madeFrom(scope.processing, api.lacks.includes("steps")) || "nothing" };
           return { vault: name, write: scope.write && vault.canWrite, knowz_vault: vault.name, ...place, memories: page.total, save, search };
         } catch (error) {
           return { vault: name, write: false, problem: toMemoryError(error).message, save, search };
@@ -257,7 +299,7 @@ export class MemoryService {
       // A note with the same title ranks first, so equal text is always among the candidates.
       const existing = await this.#sameAmong(await api.wordSearch(scope.vaultId, titleOf(text), DUPLICATE_CANDIDATES), scope, text);
       if (existing) return { memory: existing, created: false };
-      const id = await api.createItem(scope.vaultId, title, text, origin, scope.processing);
+      const id = await api.createItem(scope.vaultId, title, text, origin, stepsFor(scope.processing, text));
       const memory = await this.#read(id, scope).catch((error: unknown) => {
         throw new MemoryError("unconfirmed", `Knowz accepted the memory, and then did not show it. ${toMemoryError(error).message}`, { cause: error });
       });
@@ -411,8 +453,23 @@ export async function settled<T>(change: () => Promise<T>): Promise<T> {
   return change();
 }
 
+const wordsOf = (line: string): string[] => line.match(/[\p{L}\p{N}]+/gu) ?? [];
+
+/** The result of the job, or `without` when it fails or takes too long. */
+async function inTime<T>(ms: number, without: T, job: () => Promise<T>): Promise<T> {
+  let timer: NodeJS.Timeout | undefined;
+  const late = new Promise<T>((resolve) => {
+    timer = setTimeout(resolve, ms, without);
+  });
+  try {
+    return await Promise.race([job().catch(() => without), late]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 /** Whether a vault asks for something that the other one does not. */
-function adds(to: Processing, from: Processing): boolean {
+function adds(to: Steps, from: Steps): boolean {
   return (to.index && !from.index) || (to.summary && !from.summary) || (to.graph && !from.graph);
 }
 

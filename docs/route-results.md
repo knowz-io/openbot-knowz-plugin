@@ -33,6 +33,17 @@
 | mcp | 30 / 30 of 30 | 24 / 26 of 30 | 368 | 268 | 256 | 2026-12-24, the same server, by its MCP server |
 | local-words | 30 / 30 of 30 | 2 / 6 of 30 | under 1 | 2 | 1 | 2026-12-24 |
 
+## What the graph gives to a search
+
+`scripts/compare-graph.ts` asks questions whose answer is one step away. "Which food must I leave out for the dinner guest on the second of April?" finds only who comes on that day. Another memory says what this person cannot eat, and eleven more say the same about others. With the graph, the search reads the names that Knowz found in the best match and searches once more with them.
+
+| | The answer is among the memories found | Memories in a result | Search, ms |
+| --- | --- | --- | --- |
+| Without the graph | 6 of 18 | 8 | 263 |
+| With the graph | 18 of 18 | 12 | 460 |
+
+2026-12-26, 114 memories, 0.50.352, a Knowz server on the same Mac, with Bedrock. The time is the middle one of all searches.
+
 ## Time in ms, and requests to the server
 
 |  | api (live) | api (stand-in) | api, hybrid (stand-in) | mcp (live) | mcp (stand-in) | local (live) | local, hybrid (live) | local, real-model (live) | local, with-model (live) |

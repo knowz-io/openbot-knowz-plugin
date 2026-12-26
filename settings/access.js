@@ -9,7 +9,7 @@
 /** @typedef {"none" | "read" | "write" | "main"} Level */
 
 /** What Knowz makes from a new memory when nobody chose anything. */
-export const USUAL = { index: true, summary: false, graph: false };
+export const USUAL = { index: true, summary: false, summaryFrom: 2000, graph: false };
 
 const same = (left, right) => left?.toLowerCase() === right?.toLowerCase();
 
@@ -175,6 +175,12 @@ export function setStep(line, step, on, together = false) {
   line.processing = { ...line.processing, ...(together && step !== "index" ? { summary: on, graph: on } : { [step]: on }) };
 }
 
+/** The length from which on a memory gets a summary. Anything that is no number of characters leaves it as it is. */
+export function setSummaryFrom(line, value) {
+  const wanted = Number(value);
+  if (value.trim() !== "" && Number.isInteger(wanted) && wanted >= 0 && wanted <= 8000) line.processing = { ...line.processing, summaryFrom: wanted };
+}
+
 export function removeLine(draft, name) {
   draft.vaults = draft.vaults.filter((line) => line.name !== name);
   for (const access of everyone(draft)) access.also = access.also.filter((entry) => entry.vault !== name);
@@ -228,9 +234,10 @@ const WORDS = { none: "no access", read: "read", write: "read and write", main: 
 
 const STEPS = {
   index: ["get chunks and a search index", "get no chunks and no search index"],
+  graph: ["get entities and go into the graph", "get no entities and do not go into the graph"],
   summary: ["get a summary", "get no summary"],
-  graph: ["go into the graph", "do not go into the graph"],
 };
+const lengthOf = ({ summaryFrom }) => (summaryFrom > 0 ? `from ${summaryFrom} characters` : "of any length");
 
 /** The changes in words, so nobody saves something by mistake. */
 export function changesOf(saved, draft) {
@@ -259,6 +266,7 @@ export function changesOf(saved, draft) {
     for (const [step, [on, off]] of Object.entries(STEPS)) {
       if (old.processing[step] !== line.processing[step]) lines.push(`${title}: new memories ${line.processing[step] ? on : off}`);
     }
+    if (line.processing.summary && old.processing.summaryFrom !== line.processing.summaryFrom) lines.push(`${title}: a summary for memories ${lengthOf(line.processing)} (was ${lengthOf(old.processing)})`);
   }
   return lines;
 }
