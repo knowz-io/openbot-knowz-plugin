@@ -58,7 +58,7 @@ They start OpenBot in a new profile that they remove at the end, also the folder
 
 The tests say "save in your memory" and not only "remember". With OpenBot 0.96.3 and a small model (Qwen3-Coder-Next), "Remember that …" got the answer "Got it" and no save, in 9 of 9 chats with Knowz and in 4 of 4 with the memory of OpenBot itself. For the same reason, a question ends with "Check your memory". The agents of these tests also read the instructions for all projects in your home folder, such as `~/.claude/CLAUDE.md`, because OpenBot and opencode do.
 
-A small model does not do the same every time. In one of five runs of `marketplace.test.ts`, the agent did not find the tool `remember` of OpenBot, saved nothing and said so. When a test fails, read what the agent said, and run it again.
+A small model does not do the same every time. With Qwen3-Coder-Next, 7 of 8 runs of `marketplace.test.ts` passed. In the other one, the agent did not look for the approval of the person. In 2 of 20 other chats, the agent said "saved", but its code did not wait for the answer of `remember`, so the call was stopped and nothing was saved. When a test fails, read what the agent said, and run it again.
 
 The server of the app is called `knowz-setup` and not `knowz-memory`, because a small model that hears "memory" looks for a server with that name first.
 
