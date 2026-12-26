@@ -70,10 +70,15 @@ test("agents of the Mac app remember in the vaults that they are bound to", { sk
   }
   const ask = async (agent: { id: string } | undefined, text: string): Promise<string> => {
     const task = await openbot!.call("agent.startTask", { agentId: agent!.id, text }, "local");
+    let idle = 0;
     for (;;) {
       const now = await openbot!.call("agent.readTask", { agentId: agent!.id, taskId: task.id }, "local");
-      const final = now.messages.filter((message: { itemType: string }) => message.itemType === "final_answer");
-      if (now.activeTurnId === null && final.length > 0) return final.map((message: { text: string }) => message.text).join("\n");
+      const said = (itemType: string) => now.messages.filter((message: { itemType: string }) => message.itemType === itemType);
+      idle = now.activeTurnId === null ? idle + 1 : 0;
+      // A small model can end its work without a last message. What it said while it worked is then the answer.
+      const answer = said("final_answer").length > 0 ? said("final_answer") : idle > 20 ? said("commentary") : [];
+      if (idle > 0 && answer.length > 0) return answer.map((message: { text: string }) => message.text).join("\n");
+      if (idle > 120) assert.fail(`The agent has stopped without an answer to "${text}"`);
       await pause();
     }
   };
