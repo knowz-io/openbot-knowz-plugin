@@ -5,7 +5,7 @@
 | `npm run check` | The real adapter and command line, with a stand-in for the Knowz server that can fail in chosen ways | 20 s |
 | `npm run routes` | One list of tests for every way to a store, with stand-ins for the Knowz servers and real files on this computer. It writes [route-results.md](route-results.md) | 1 min |
 | `npm run test:live` | A real Knowz server | 1 min |
-| `npm run test:openbot` | OpenBot 0.94.0 in a container and the OpenBot app of this Mac (0.95.0), a real model, and a real Knowz server for the container | 20 min |
+| `npm run test:openbot` | OpenBot 0.94.0 in a container and the OpenBot app of this Mac (0.96.3), a real model, and a real Knowz server for the container | 20 min |
 
 The last two save made-up facts in new vaults. Use a test account, never your own. They delete no vaults.
 
@@ -46,6 +46,7 @@ export OPENBOT_TEST_MODEL_URL=http://127.0.0.1:8000/v1
 node --test test/openbot/connect.test.ts
 node --test test/openbot/sync.test.ts
 node --test test/openbot/setup.test.ts
+node --test test/openbot/marketplace.test.ts
 OPENBOT_TEST_SLOW=1 node --test --test-name-pattern "by itself" test/openbot/setup.test.ts
 ```
 
@@ -53,12 +54,20 @@ They start OpenBot in a new profile that they remove at the end, also the folder
 
 `setup.test.ts` gives an agent the sentence from the README and nothing else, once in a terminal (opencode) and once in OpenBot. The Mac of the test has an empty home folder, no Knowz command line and no Knowz sign-in. The agent has to read `SETUP.md`, install the plugin, ask the person, show the address and the code of the sign-in, connect the agents and say what happens next. At the end, an agent in a new chat must know a fact. The slow test waits until OpenBot has ended the program of an idle agent, which takes OpenBot 10 minutes.
 
-What the test plays:
+`marketplace.test.ts` adds `openbot/plugin.json` to OpenBot as an app, and says to an agent only what a person would say. OpenBot starts an app that you add by hand with the `npx` of your Mac, and one from its own list with its own Bun. The tools must work with both. To try them with Bun, without OpenBot: `docker run --rm -i oven/bun:1.4.2 bunx --bun -y @knowzai/openbot-memory marketplace`.
+
+What these tests play:
 
 - **The person**: a few short answers, and quitting OpenBot. The person opens the page and approves the sign-in only after the address and the code are in the message of the agent.
-- **GitHub**: the current commit of this folder, because the repository is private.
+- **npm**: `test/registry.ts` has this package as it is in this folder, and sends every other request to npm. So `setup.test.ts` needs the network, and it reads `SETUP.md` with the `guide` command or from GitHub.
 - **Knowz**: `test/fake-knowz.ts`, also for the sign-in.
 - **The keychain**: an encrypted file. So no test sees the question of macOS.
 - **Opening OpenBot again** at the end, because the plugin does not do that for a separate profile. So this last step, with `open`, is only checked by hand.
 
 The model decides what the agent runs, so its shell is sealed with `sandbox-exec`. It cannot read your home folder, use the keychain, or reach your own adapter. It starts login services only through a check that lets those of the test pass. The test tries all of that first, and stops if something is open.
+
+## A new version
+
+1. Change the version in `package.json`, `package-lock.json` and `openbot/plugin.json`, and write `CHANGELOG.md`. Then `npm run guides` and `npm run check`.
+2. After the merge into `main`: `npm publish`, and a release on GitHub with the tag `v<version>`.
+3. The entry in the OpenBot Marketplace names one version. A pull request to OpenBot changes it there.

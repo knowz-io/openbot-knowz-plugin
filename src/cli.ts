@@ -2,6 +2,7 @@
 import { execFileSync } from "node:child_process";
 import { resolve } from "node:path";
 import { parseArgs } from "node:util";
+import { ICON_NAME, installIcon, removeIcon } from "./app-icon.ts";
 import { accountNamed, type Accounts, addAccount, listAccounts, openAccount } from "./accounts.ts";
 import { runToolsBridge } from "./bridge.ts";
 import {
@@ -25,6 +26,7 @@ import { MemoryError, toMemoryError } from "./errors.ts";
 import { oneLine } from "./helpers.ts";
 import { cancelLater, connectWhenQuiet } from "./later.ts";
 import { addressOf, addVault, agentNamed, checkVaults, connect, disconnect, firstAccess, readOldMemories, renewAccount, vaultNamed } from "./manage.ts";
+import { runMarketplaceServer } from "./marketplace.ts";
 import { MemoryService } from "./memory.ts";
 import { addNewVaults } from "./new-vaults.ts";
 import { busyCheck, openBotInstalled, OpenBotBusy } from "./openbot-app.ts";
@@ -90,6 +92,8 @@ const USAGE = `knowz-openbot ${VERSION}: Knowz as the memory of OpenBot agents
   service install | uninstall            Keep the adapter running (macOS)
   serve                                  Run the adapter in this terminal
   tools                                  The /tools address as a local MCP command (key in KNOWZ_OPENBOT_KEY)
+  marketplace                            What the OpenBot Marketplace starts: tools with which an agent sets this up
+  icon install | uninstall               Put an icon in the Applications folder that opens the settings (macOS)
   skill install | uninstall              Add the Knowz skills to ~/.agents/skills
   guide                                  Print the instructions for an AI agent that sets this up for you
   uninstall                              Remove the service, the skills and the settings
@@ -102,7 +106,7 @@ const print = (line: string): void => {
 
 /** How long a new vault in Knowz waits until the agents that may use later vaults have it. */
 const NEW_VAULTS_MS = 5 * 60_000;
-const GROUPS = ["account", "vault", "agent", "service", "skill"];
+const GROUPS = ["account", "vault", "agent", "service", "icon", "skill"];
 
 async function main(argv: string[]): Promise<void> {
   const { values, positionals } = parseArgs({
@@ -369,6 +373,12 @@ async function main(argv: string[]): Promise<void> {
       return serve();
     case "tools":
       return runToolsBridge(loadConfig().port, process.env.KNOWZ_OPENBOT_KEY);
+    case "marketplace":
+      return runMarketplaceServer();
+    case "icon install":
+      return print(`Added: ${installIcon()}. It opens the settings page.`);
+    case "icon uninstall":
+      return print(removeIcon() ? `Removed "${ICON_NAME}" from the Applications folder.` : "There was no icon.");
     case "skill install":
       return print(`Installed in ~/.agents/skills: ${installSkills().join(", ")}. Agents see them in a new chat.`);
     case "skill uninstall":
@@ -382,13 +392,14 @@ async function main(argv: string[]): Promise<void> {
       cancelLater();
       uninstallService();
       removeSkills();
+      removeIcon();
       const { vaults, agents } = configExists() ? loadConfig() : { vaults: [], agents: [] };
       const files = profiles().filter(({ name }) => routeOf(name) === "local").map(({ name }) => localFile(name));
       const own = profiles().filter(({ name, own }) => own && routeOf(name) !== "local").map(({ name }) => ({ name, route: routeOf(name) }));
       const onServer = vaults.filter(({ profile }) => routeOf(profile) !== "local");
       for (const profile of own) forgetSignIn(profile.name);
       removeAdapterFiles();
-      print("Removed the service, the skills, the settings and all agent keys. The sign-ins of your other Knowz programs were not changed.");
+      print("Removed the service, the skills, the icon, the settings and all agent keys. The sign-ins of your other Knowz programs were not changed.");
       if (own.length > 0) print(`Removed the Knowz sign-ins of this program: ${own.map((profile) => profile.name).join(", ")}.`);
       for (const { name, route } of own) print(`${name}:${STAYS[route]}`);
       const connected = agents.filter((agent) => agent.openbotId !== null).map((agent) => agent.name);

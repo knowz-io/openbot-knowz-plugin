@@ -22,6 +22,13 @@ Report a problem in private to security@knowz.io. Do not open a public issue for
 - The log has no memory text, search text or keys.
 - Recalled text goes to the agent as data inside JSON, with a note that it is not an instruction. A model can still be misled by text that somebody else can write, so choose with care who can write to a vault that your agents read.
 
+## The app from the Marketplace
+
+- OpenBot starts `knowz-openbot marketplace` from npm and gives its four tools to every agent that may use the app. It holds no key and opens no port.
+- One tool looks and changes nothing, and one opens the settings page. The other two begin a sign-in and connect the agents. They say that an agent may use them only when the user asks, and a model can be misled. So the parts that matter do not depend on the model: only the user can approve a sign-in, on the page of Knowz. When the memory is set up, the tools refuse to set it up again. No tool can change a vault, a rule or an account.
+- To connect the agents, it installs this package with npm, in the same version, for the Node.js that your shell uses. The later steps are those of `knowz-openbot start`.
+- After the setup, you can remove the app from OpenBot. The memory does not need it.
+
 ## The settings page
 
 - It opens only with a link that works once, for two minutes. `knowz-openbot settings` makes one, and an agent can ask for the page with `knowz_memory_settings`. The page then opens in your browser, and the agent does not get the link. An agent key does not open the page.

@@ -20,12 +20,11 @@ const jobPath = () => join(adapterDirectory(), "connect.plist");
 /** The settings of this program that a program of macOS does not get by itself. */
 const VARIABLES = ["KNOWZ_CONFIG_DIR", "KNOWZ_OPENBOT_DIR", "KNOWZ_FORCE_FILE_KEYSTORE", "KNOWZ_OPENBOT_SERVICE", "KNOWZ_OPENBOT_APP", "KNOWZ_OPENBOT_APP_DATA"];
 
+export const ownVariables = (): Array<[string, string]> => VARIABLES.flatMap((key) => (process.env[key] ? [[key, process.env[key]]] : []));
+
 export function servicePlist(name = label(), args = ["serve"], keep = true): string {
   const program = [stableNodePath(), fileURLToPath(new URL("./cli.js", import.meta.url)), ...args];
-  const environment = VARIABLES.flatMap((key) => {
-    const value = process.env[key];
-    return value ? [`    <key>${key}</key><string>${xml(value)}</string>`] : [];
-  });
+  const environment = ownVariables().map(([key, value]) => `    <key>${key}</key><string>${xml(value)}</string>`);
   const log = xml(logPath());
   return `<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -52,7 +51,7 @@ ${environment.join("\n")}
 }
 
 /** The path of this Node.js in PATH, because the real path can have a version in it that an update removes. */
-function stableNodePath(): string {
+export function stableNodePath(): string {
   const found = (process.env.PATH ?? "").split(delimiter).map((directory) => join(directory, "node"));
   return found.find((path) => isAbsolute(path) && existsSync(path) && realpathSync(path) === process.execPath) ?? process.execPath;
 }
@@ -115,6 +114,6 @@ function requireMac(): void {
   throw new MemoryError("config", "The service command is for macOS. On other systems, keep this running: knowz-openbot serve");
 }
 
-function xml(value: string): string {
+export function xml(value: string): string {
   return value.replace(/&/gu, "&amp;").replace(/</gu, "&lt;").replace(/>/gu, "&gt;");
 }

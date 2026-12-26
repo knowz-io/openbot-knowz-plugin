@@ -229,11 +229,14 @@ export function busyCheck(begunByAgent: boolean): () => boolean {
 }
 
 const OWN_PROGRAM = /\/OpenBot\.app\/Contents\/|^\/usr\/bin\/caffeinate$/u;
+/** What the Marketplace starts for this plugin. It only waits for questions, so it does not mean that an agent works. */
+const OUR_PROGRAM = /openbot-memory(?:@[\w.-]+)?(?:\/\S*)? marketplace$/u;
 
 /** The process IDs. */
 function agentPrograms(pid: number): number[] {
-  const all = execFileSync("ps", ["-axo", "pid=,ppid=,comm="], { stdio: "pipe" }).toString().matchAll(/^ *(\d+) +(\d+) +(.*)$/gmu);
-  const programs = [...all].map(([, own, parent, path]) => ({ pid: Number(own), parent: Number(parent), path: path! }));
+  const list = (what: string) => execFileSync("ps", ["-axwwo", `pid=,ppid=,${what}=`], { stdio: "pipe" }).toString().matchAll(/^ *(\d+) +(\d+) +(.*)$/gmu);
+  const ours = new Set([...list("command")].flatMap(([, own, , command]) => (OUR_PROGRAM.test(command!) ? [Number(own)] : [])));
+  const programs = [...list("comm")].map(([, own, parent, path]) => ({ pid: Number(own), parent: Number(parent), path: path! })).filter((entry) => !ours.has(entry.pid));
   const below = (parent: number): typeof programs => programs.filter((entry) => entry.parent === parent).flatMap((entry) => [entry, ...below(entry.pid)]);
   return below(pid).flatMap((entry) => (OWN_PROGRAM.test(entry.path) ? [] : [entry.pid]));
 }

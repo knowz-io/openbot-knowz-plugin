@@ -374,11 +374,11 @@ test("the guide for an AI agent names only commands that exist", async (t) => {
   assert.ok(JSON.parse(readFileSync(new URL("package.json", root), "utf8")).files.includes("SETUP.md"));
   const guide = file + readFileSync(new URL("skills/knowz-memory-setup/SKILL.md", root), "utf8");
   const help = (await run("--help")).out;
-  const used = [...guide.matchAll(/knowz-openbot ((?:account|vault|agent|service|skill) [a-z]+|[a-z][a-z-]*)/gu)].map((match) => match[1]!);
+  const used = [...guide.matchAll(/knowz-openbot ((?:account|vault|agent|service|icon|skill) [a-z]+|[a-z][a-z-]*)/gu)].map((match) => match[1]!);
   assert.ok(used.length > 8);
   for (const command of new Set(used)) assert.ok(help.includes(command.split(" ")[0]!), command);
   assert.doesNotMatch(guide, /@knowzai\/cli/u, "the Knowz command line is not needed");
-  const npm = ["--yes", "--allow-git", "--version"];
+  const npm = ["--yes", "--version"];
   for (const option of new Set(guide.match(/--[a-z][a-z-]*/gu))) assert.ok(help.includes(option) || npm.includes(option), option);
 });
 

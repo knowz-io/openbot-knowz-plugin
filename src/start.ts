@@ -4,11 +4,12 @@ import { tmpdir } from "node:os";
 import { join, sep } from "node:path";
 import { createInterface, type Interface } from "node:readline/promises";
 import { fileURLToPath } from "node:url";
+import { ICON_NAME, installIcon } from "./app-icon.ts";
 import { accountNamed, addAccount, listAccounts, openAccount, type SavedAccount } from "./accounts.ts";
 import { configExists, loadConfig, newConfig, profilesOf, saveConfig } from "./config.ts";
 import { routeOf } from "./credentials.ts";
 import { adapterState, runDoctor } from "./doctor.ts";
-import { MemoryError } from "./errors.ts";
+import { MemoryError, toMemoryError } from "./errors.ts";
 import { pause } from "./helpers.ts";
 import { connectLater, WHEN } from "./later.ts";
 import { addressOf, addVault, connect, type Print } from "./manage.ts";
@@ -70,6 +71,7 @@ export async function start(options: StartOptions, print: Print): Promise<boolea
     if (!manual) {
       plan.push("The memory program of Knowz runs in the background and starts when you log in");
       plan.push("Two skills go to ~/.agents/skills. They tell AI agents on this computer how to use this memory, and how to change it for you");
+      plan.push(`The icon "${ICON_NAME}" goes to the Applications folder. It opens the settings`);
       plan.push("OpenBot restarts when no agent works: it opens, closes once more, and opens again. Chats, and memories that OpenBot has now, stay in OpenBot");
     }
     print("\nThis happens now:");
@@ -83,6 +85,12 @@ export async function start(options: StartOptions, print: Print): Promise<boolea
       return true;
     }
     installSkills();
+    try {
+      installIcon();
+    } catch (error) {
+      // The settings also open without it.
+      print(`No icon in the Applications folder: ${toMemoryError(error).message}`);
+    }
     installService();
     await untilReady(config.port);
     print("\nConnecting your agents.");
@@ -90,7 +98,7 @@ export async function start(options: StartOptions, print: Print): Promise<boolea
     if (connected === null) return true;
     print("");
     const healthy = await runDoctor({ readOnly: false, print });
-    print("\nTo choose accounts, vaults and rules for each agent, run: knowz-openbot settings");
+    print(`\nTo choose accounts, vaults and rules for each agent, open "${ICON_NAME}" in your Applications folder, or run: knowz-openbot settings`);
     return connected && healthy;
   } finally {
     questions?.close();

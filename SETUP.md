@@ -1,4 +1,4 @@
-# Set up Knowz memory for OpenBot
+# Set up Knowz Memory for OpenBot
 
 You are an AI agent, and a person asked you to do this. You work in a terminal, or you are an OpenBot agent that can run commands on the computer of the user. The steps are the same. `knowz-openbot guide` prints this file.
 
@@ -24,7 +24,7 @@ sw_vers -productVersion; node --version; ls -d /Applications/OpenBot.app; knowz-
 ## 2. Install the plugin
 
 ```bash
-npx --yes --allow-git=all github:knowz-io/openbot-knowz-plugin install
+npx --yes @knowzai/openbot-memory install
 ```
 
 The last line but one says where `knowz-openbot` is. If your shell does not find it by its name, use that path in every command below.
@@ -46,6 +46,7 @@ Facts for the user:
 
 - OpenBot has to restart. It opens, closes once more, and opens again, so the user waits for the second time. It does not close while an agent works.
 - A small program of Knowz starts at each login and runs in the background. The agents reach their memory through it.
+- An icon with the name "Knowz Memory - OpenBot" goes to the Applications folder. It opens the settings.
 - Two skills go to `~/.agents/skills`. They tell agents how to use and change this memory, and other AI agents on this computer can read them too.
 - What OpenBot remembers now stays in OpenBot, and the agents do not see it any more. After the setup, the user can copy it with `knowz-openbot settings`, under **What OpenBot remembered before**. `knowz-openbot disconnect` brings the old memory back.
 - Only for a sign-in from `not_opened`: macOS can ask if `node` may use it. The user then enters the login password of the Mac and chooses **Always Allow**.
@@ -105,4 +106,4 @@ Never say that it works before the doctor says so.
 
 ## Later
 
-`knowz-openbot settings` opens a page in the browser of the user. There the user can give agents different accounts or vaults, write rules for what is saved where, and copy the old memories of OpenBot. When the user asks you to do it, read the skill `knowz-memory-setup` in `~/.agents/skills`. It is there after step 5.
+`knowz-openbot settings`, or the icon "Knowz Memory - OpenBot" in the Applications folder, opens a page in the browser of the user. There the user can give agents different accounts or vaults, write rules for what is saved where, and copy the old memories of OpenBot. When the user asks you to do it, read the skill `knowz-memory-setup` in `~/.agents/skills`. It is there after step 5.

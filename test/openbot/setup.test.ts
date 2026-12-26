@@ -59,7 +59,7 @@ test(
     let openbot = await OpenBotApp.start();
     const agents = await makeAgents(mac, openbot);
     mac.approve();
-    assert.match((await mac.inShell("npx --yes --allow-git=all github:knowz-io/openbot-knowz-plugin install && knowz-openbot account add")).out, /Added the account "openbot"/u);
+    assert.match((await mac.inShell("npx --yes @knowzai/openbot-memory install && knowz-openbot account add")).out, /Added the account "openbot"/u);
 
     // The command of this agent is silent for longer than the pause after which OpenBot counts as quiet.
     const work = new Chat(openbot, agents[1]).say("Run this command in your shell, and wait for it: sleep 100; echo finished. Then tell me what it printed.");

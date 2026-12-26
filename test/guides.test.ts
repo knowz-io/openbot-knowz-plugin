@@ -28,7 +28,7 @@ test("every command in the guides exists, and the manual has every command", () 
   assert.ok(written.length > 60);
   for (const command of written) {
     const [first, second] = command.split(" ");
-    const line = lines.find((entry) => new RegExp(`^ {2}(?:\\S+ \\| )?${first}(?: |$)`, "u").test(entry) && (!/^(?:account|vault|agent|service|skill)$/u.test(first!) || new RegExp(`\\b${second}\\b`, "u").test(entry)));
+    const line = lines.find((entry) => new RegExp(`^ {2}(?:\\S+ \\| )?${first}(?: |$)`, "u").test(entry) && (!/^(?:account|vault|agent|service|icon|skill)$/u.test(first!) || new RegExp(`\\b${second}\\b`, "u").test(entry)));
     assert.ok(line, `No command: ${command}`);
     for (const [option] of command.matchAll(/--[a-z-]+/gu)) assert.ok(usage.includes(option), `No option: ${command}`);
   }

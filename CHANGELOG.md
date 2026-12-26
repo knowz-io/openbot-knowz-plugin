@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.8.0
+
+- **On npm.** The install command is now `npx --yes @knowzai/openbot-memory start`.
+- **An icon in the Applications folder.** "Knowz Memory - OpenBot" opens the settings page, because OpenBot has no place where a plugin can show one. `start` puts it there, `uninstall` removes it, and `icon install` and `icon uninstall` do only that.
+- **An app for OpenBot.** `marketplace` starts four tools with which an OpenBot agent sets up the memory, checks it and opens its settings. It needs no key. Add it under Marketplace, Apps, and tell an agent: "Set up my Knowz memory."
+- The tools of this app do not count as an agent that works, so they do not hold up the restart of OpenBot.
+- The guides begin with where to find everything, and say how to look after the memory.
+
 ## 0.7.0
 
 - **One file for any AI agent:** say "go to this repository and follow SETUP.md". The agent installs the plugin, asks where your agents should remember, connects them and checks the result. For a new sign-in, it shows you the address and the code in the chat. Only you open the page and approve. `guide` prints the same file.

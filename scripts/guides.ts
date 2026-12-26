@@ -23,12 +23,14 @@ interface Chapter extends Part {
   parts: Part[];
 }
 
-const PRODUCT = "Knowz memory for OpenBot";
+const PRODUCT = "Knowz Memory for OpenBot";
 const VERSIONS = {
   "getting-started": { "getting-started.html": "To read", "getting-started-steps.html": "One step at a time", "getting-started-paper.html": "On paper" },
   manual: { "manual.html": "To read", "manual-lookup.html": "To look something up", "manual-paper.html": "On paper" },
 };
 const SHOTS: Record<string, string> = {
+  icon: "The icon Knowz Memory - OpenBot, a white brain on blue, in the Applications folder.",
+  knows: "The page Knows of an agent in OpenBot, with the memory service Hindsight.",
   chart: "The settings page: a chart with one row for each vault and one column for each agent. A mark shows what the agent can do in the vault.",
   vault: "The window of the vault Customers, with the two rules, the name, the protection and the choice for all agents at once.",
   account: "The window Add an account, with the three ways: Knowz account, Knowz account by MCP, and this computer only.",

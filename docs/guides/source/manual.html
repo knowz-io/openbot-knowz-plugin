@@ -11,6 +11,34 @@
 </ul>
 <p>OpenBot shows this memory under the name "Hindsight", because it has no place where a plugin can add a name of its own. No Hindsight account is used.</p>
 
+<h3 id="can">What it can do</h3>
+<table>
+<thead><tr><th>You want</th><th>What there is for it</th></tr></thead>
+<tbody>
+<tr><th>Agents that know what other agents learned</th><td>One vault for all agents, or for some of them. <a href="#marks">What the marks mean</a></td></tr>
+<tr><th>Agents that know nothing of each other</th><td>A private main vault for each one. <a href="#change-main">Give an agent another main vault</a></td></tr>
+<tr><th>Facts in the right place, without saying where</th><td>Two rules for each vault. <a href="#rules">Write good rules</a></td></tr>
+<tr><th>Rules, contracts or prices that no agent changes</th><td>Protection. <a href="#protect">Protect a vault</a></td></tr>
+<tr><th>Work and home apart</th><td>More than one Knowz account at the same time. <a href="#add-account">Add an account</a></td></tr>
+<tr><th>Memories that stay on this Mac</th><td>A file without an account and without a network. <a href="#local">Memories on this computer only</a></td></tr>
+<tr><th>What OpenBot remembered before</th><td>A list from which you choose what to copy. <a href="#sync">Copy what OpenBot remembered before</a></td></tr>
+<tr><th>To correct or delete what an agent knows</th><td>Say it to the agent, or change the note in Knowz. <a href="#say">What you can say to an agent</a></td></tr>
+<tr><th>The same knowledge in other programs</th><td>Every program with your Knowz account sees the same vaults, for example Claude Code.</td></tr>
+<tr><th>To know if all of it works</th><td>One command that checks every part. <a href="#doctor">Check everything</a></td></tr>
+<tr><th>To undo it</th><td>One command that brings the old memory back. <a href="#go-back">Go back to the memory of OpenBot</a></td></tr>
+</tbody>
+</table>
+
+<h3 id="examples">Three examples</h3>
+<table>
+<thead><tr><th>Who</th><th>Vaults</th><th>Agents</th></tr></thead>
+<tbody>
+<tr><th>A family</th><td>Home, for all things of the house. House rules, protected.</td><td>Shopper and Planner save in Home. Both read House rules.</td></tr>
+<tr><th>A small company with customers</th><td>Team, for what fits no customer. One vault for each customer, such as Acme.</td><td>Support saves in Team, and also reads and writes in Acme. Research only reads Acme.</td></tr>
+<tr><th>One person with a job and a private life</th><td>Work, in the account of the company. Private, on this Mac only.</td><td>Corporate has Work, and Shopper has Private. Neither can open the vault of the other.</td></tr>
+</tbody>
+</table>
+
 <h3 id="how">How it works</h3>
 <figure data-figure="flow"><figcaption>The key of an agent decides which vaults open. The model only chooses between those.</figcaption></figure>
 <p>A small program runs in the background on your Mac. OpenBot sends it every "remember" and every memory search. The program looks at the key of the agent, opens only the vaults that belong to that key, and saves or searches there.</p>
@@ -27,6 +55,38 @@
 <dt>Memory program</dt><dd>The part of the plugin that runs in the background.</dd>
 </dl>
 
+<h2 id="find-it">Where to find everything</h2>
+
+<h3 id="places">Three ways to the settings</h3>
+<p>OpenBot has no place where a plugin can show a page of its own. So you do not find this plugin in the menus of OpenBot. You open its settings in one of these ways:</p>
+<ul>
+<li><strong>The icon.</strong> Open <strong>Knowz Memory - OpenBot</strong> in your Applications folder. You can also type "Knowz" in Spotlight, or keep the icon in the Dock.</li>
+<li><strong>An agent.</strong> Say "Open the memory settings" in a chat in OpenBot.</li>
+<li><strong>The Terminal.</strong> Run the command below.</li>
+</ul>
+<pre>knowz-openbot settings</pre>
+<figure data-shot="icon" class="narrow"><figcaption>The icon in the Applications folder</figcaption></figure>
+
+<h3 id="who-does-what">What you do where</h3>
+<table>
+<thead><tr><th>You want to</th><th>Go to</th></tr></thead>
+<tbody>
+<tr><th>Choose what each agent can open, write rules, protect a vault</th><td>The settings page</td></tr>
+<tr><th>Add an account, or sign in again</th><td>The settings page, below the chart</td></tr>
+<tr><th>Connect a new agent, or copy old memories</th><td>The settings page, below the chart</td></tr>
+<tr><th>Save, search, correct or forget one fact</th><td>A chat with an agent</td></tr>
+<tr><th>Read or edit many memories, or share a vault with people</th><td><a href="https://app.knowz.io">app.knowz.io</a>, in your browser</td></tr>
+<tr><th>Check, repair, update or uninstall</th><td>The Terminal, with <code>knowz-openbot</code></td></tr>
+<tr><th>Make, rename or delete an agent</th><td>OpenBot</td></tr>
+</tbody>
+</table>
+
+<h3 id="in-openbot">What you see in OpenBot</h3>
+<p>Open an agent in OpenBot and go to <strong>Knows</strong>. After the setup, its memory service is <strong>Hindsight</strong>. That is how OpenBot names its place for an outside memory, and Knowz Memory connects there. Leave this setting as it is.</p>
+<figure data-shot="knows"><figcaption>An agent after the setup. The names here are made up.</figcaption></figure>
+<p>Each agent also has one app of its own, with a name such as <code>knowz-shopper</code>. You find it under <strong>Marketplace</strong>, <strong>Apps</strong>. The agent uses it to correct, move, list and forget memories.</p>
+<p>If you do not see <strong>Marketplace</strong> in the bar on the left, click that bar with the right mouse button and choose <strong>Show Marketplace</strong>.</p>
+
 <h2 id="install">Install</h2>
 
 <h3 id="needs">What you need</h3>
@@ -38,15 +98,24 @@
 <p>You do not need the Knowz command line. If you use it already, you can choose one of its sign-ins. For OpenBot in a container or on another system, see <a href="#container">Set it up by hand</a>.</p>
 
 <h3 id="install-terminal">Install in the Terminal</h3>
-<pre>npx --yes --allow-git=all github:knowz-io/openbot-knowz-plugin start</pre>
+<pre>npx --yes @knowzai/openbot-memory start</pre>
 <p>This installs the command <code>knowz-openbot</code>. Then it asks where your agents should remember, and if they share one memory, each have a private one, or use a vault that you have already. For a new account, it opens the browser. After that, it shows what it will do and asks if it may go on. Only then it changes your settings, connects your agents and checks everything.</p>
-<p>npm 12 needs <code>--allow-git=all</code>, because the package comes from GitHub and not from the npm registry. Older versions of npm accept it too.</p>
 
 <h3 id="install-agent">Let an AI agent install it</h3>
 <p>Paste this into Claude Code or another agent with a terminal, or into a chat with an OpenBot agent that can run commands on your Mac:</p>
-<pre class="say">Set up Knowz as the memory of my OpenBot agents. Go to https://github.com/knowz-io/openbot-knowz-plugin and follow the instructions in the file SETUP.md. If you cannot open it there, this command prints it: npx --yes --allow-git=all github:knowz-io/openbot-knowz-plugin guide</pre>
+<pre class="say">Set up Knowz as the memory of my OpenBot agents. Go to https://github.com/knowz-io/openbot-knowz-plugin and follow the instructions in the file SETUP.md. If you cannot open it there, this command prints it: npx --yes @knowzai/openbot-memory guide</pre>
 <p>The agent asks you the same questions. For a new sign-in, it shows you the address of a Knowz page and a code. Only you open the page, compare the code and approve. The agent never needs a password or a key.</p>
 <p>An OpenBot agent cannot restart OpenBot while it works. So it ends its turn and tells you to quit OpenBot. When OpenBot has opened for the second time, ask an agent in a new chat to run <code>knowz-openbot doctor</code>.</p>
+
+<h3 id="install-app">Add it to OpenBot as an app</h3>
+<p>This way needs no Terminal. OpenBot gets four tools that install the plugin, and an agent uses them for you:</p>
+<ol>
+<li>In OpenBot, open <strong>Marketplace</strong> and then <strong>Apps</strong>. If <strong>Knowz Memory</strong> is in the list, press <strong>Connect</strong> and go to step 3.</li>
+<li>If it is not in the list, choose <strong>Add custom</strong>. Enter the name <code>knowz-memory</code>, the command <code>npx</code>, and the arguments <code>-y @knowzai/openbot-memory marketplace</code>. It needs no key.</li>
+<li>Say this in a chat with one of your agents:</li>
+</ol>
+<pre class="say">Set up my Knowz memory.</pre>
+<p>The agent asks the same questions as the Terminal. Later you can say "Check if my Knowz memory works" or "Open my Knowz memory settings". When the setup is done, the memory does not need this app any more, and you can remove it.</p>
 
 <h3 id="approve">Approve the sign-in</h3>
 <ol>
@@ -83,6 +152,7 @@
 <tbody>
 <tr><th>The command <code>knowz-openbot</code></th><td>With your other global npm commands</td></tr>
 <tr><th>The memory program</th><td>It starts at each login, and answers only on this computer at <code>127.0.0.1:8791</code></td></tr>
+<tr><th>The icon <strong>Knowz Memory - OpenBot</strong></th><td>In the Applications folder. It opens the settings page.</td></tr>
 <tr><th>Settings and log</th><td><code>~/.knowz/openbot-memory</code></td></tr>
 <tr><th>Two skills</th><td><code>~/.agents/skills</code>. They tell AI agents how to use this memory, and how to change it for you. Other AI agents on this computer can read them too.</td></tr>
 <tr><th>Your sign-in</th><td>The keychain of macOS, as <code>knowz-openbot</code></td></tr>
@@ -133,8 +203,9 @@
 <h2 id="settings">The settings page</h2>
 
 <h3 id="open-settings">Open the page</h3>
+<p>Open <strong>Knowz Memory - OpenBot</strong> in your Applications folder, ask an agent to open the memory settings, or run:</p>
 <pre>knowz-openbot settings</pre>
-<p>Or ask an agent to open the memory settings. The page opens in your browser with a link that works once, for two minutes. To open it again, run the command again.</p>
+<p>The page opens in your browser with a link that works once, for two minutes. So a bookmark does not work. To see the page again, open the icon again.</p>
 <figure data-shot="chart"><figcaption>Rows are vaults, and columns are agents. The names here are made up.</figcaption></figure>
 <p><strong>Find a vault</strong> and <strong>Only vaults in use</strong> make a long chart shorter. Under each agent, the page says when it last used the memory, or that the last call did not work. Below the chart are the old memories of OpenBot, and the accounts and agents of this computer.</p>
 
@@ -311,6 +382,40 @@ knowz-openbot agent set Shopper --also home</pre>
 <pre>knowz-openbot connect --later</pre>
 <p>Both restart OpenBot, and never while an agent works. The page then asks you to try again, and the command waits in the background. The column <strong>New agents</strong> on the page says which vaults such agents get. An agent that you deleted in OpenBot leaves the list at the next connect, and its memories stay in Knowz.</p>
 
+<h2 id="care">Look after it</h2>
+
+<h3 id="occasions">When you have to do something</h3>
+<p>From day to day, nothing. The memory program starts by itself and needs no attention. These are the moments when it needs you:</p>
+<table>
+<thead><tr><th>What happened</th><th>What to do</th></tr></thead>
+<tbody>
+<tr><th>You made a new agent in OpenBot</th><td>Press <strong>Connect new agents</strong> on the settings page. <a href="#new-agents">Connect a new agent</a></td></tr>
+<tr><th>You have a new customer, project or topic</th><td>Press <strong>New vault</strong> on the settings page, write its two rules, and choose the marks. <a href="#add-vault">Add a vault</a></td></tr>
+<tr><th>Facts land in the wrong vault</th><td>Make the rules of both vaults clearer. <a href="#rules">Write good rules</a></td></tr>
+<tr><th>An agent says that it cannot reach its memory</th><td>Run <code>knowz-openbot doctor</code>. <a href="#messages">Messages and what to do</a></td></tr>
+<tr><th>Node.js has a new version</th><td>Run <code>knowz-openbot doctor</code>. If nothing answers, run <code>knowz-openbot service install</code>.</td></tr>
+<tr><th>OpenBot has a new version</th><td>Most often nothing. Run <code>knowz-openbot doctor</code> if an agent does not remember.</td></tr>
+<tr><th>The plugin has a new version</th><td><a href="#update">Update</a>. Your settings stay.</td></tr>
+<tr><th>Memories are on this Mac only</th><td>Make a backup now and then. <a href="#backup">Back up the local file</a></td></tr>
+</tbody>
+</table>
+
+<h3 id="review">See what your agents know</h3>
+<ul>
+<li><strong>One vault, in OpenBot:</strong> ask an agent "List what you remember in the team vault."</li>
+<li><strong>All of it, in Knowz:</strong> open <a href="https://app.knowz.io">app.knowz.io</a> and choose the vault. Each memory is a note there. What you change or delete there is changed or deleted for your agents too.</li>
+<li><strong>Who used it when:</strong> the settings page says under each agent when it last used the memory. The <a href="#log">log</a> has every call, without the text.</li>
+</ul>
+
+<h3 id="new-mac">Move to a new Mac</h3>
+<p>Memories in a Knowz account are there already. On the new Mac:</p>
+<ol>
+<li>Install OpenBot and your agents, then run the <a href="#install-terminal">install command</a>. Sign in to the same Knowz account.</li>
+<li>When it asks how your agents should remember, choose <strong>A vault that I already have</strong>.</li>
+<li>Choose the marks for each agent again, and look at the rules. They are saved on each Mac and not in Knowz. <code>knowz-openbot show</code> on the old Mac prints them.</li>
+</ol>
+<p>Memories on this computer only do not move by themselves. Copy the file as in <a href="#backup">Back up the local file</a>, and put it back on the new Mac.</p>
+
 <h2 id="repair">Check and repair</h2>
 
 <h3 id="doctor">Check everything</h3>
@@ -339,6 +444,7 @@ knowz-openbot agent set Shopper --also home</pre>
 <tr><th>Version … runs, but … is installed</th><td><code>knowz-openbot service install</code></td></tr>
 <tr><th>Another program uses http://127.0.0.1:8791</th><td>Stop the other program. Or choose another port: first run <code>knowz-openbot disconnect</code>, and then <code>knowz-openbot start --port &lt;n&gt;</code>. Without the first command, your agents stay on the old port.</td></tr>
 <tr><th>The Knowz memory key is missing or not valid (401)</th><td><code>knowz-openbot connect</code></td></tr>
+<tr><th>The icon shows a message and no page</th><td>The message says what is wrong. If you cannot find a reason, run <code>knowz-openbot doctor</code>.</td></tr>
 <tr><th>Knowz memory is not set up</th><td><code>knowz-openbot start</code></td></tr>
 <tr><th>The settings were changed in another place</th><td>Load the settings page again, then make your change.</td></tr>
 <tr><th>A save is not confirmed</th><td>Ask the agent to search for the fact before it saves it again.</td></tr>
@@ -403,8 +509,8 @@ knowz-openbot agent set Shopper --also home</pre>
 <h2 id="change">Update, go back, uninstall</h2>
 
 <h3 id="update">Update</h3>
-<pre>npx --yes --allow-git=all github:knowz-io/openbot-knowz-plugin start</pre>
-<p>This is the install command again. Use this form with <code>npx</code>, because <code>knowz-openbot start</code> repairs only with the version that you have. Agents, vaults and rules stay as they are. OpenBot restarts as in the installation.</p>
+<pre>npx --yes @knowzai/openbot-memory@latest start</pre>
+<p>Use this form with <code>npx</code>, because <code>knowz-openbot start</code> repairs only with the version that you have. <code>knowz-openbot --version</code> shows that one. Agents, vaults and rules stay as they are. OpenBot restarts as in the installation.</p>
 
 <h3 id="go-back">Go back to the memory of OpenBot</h3>
 <pre>knowz-openbot disconnect</pre>
@@ -414,7 +520,7 @@ knowz-openbot agent set Shopper --also home</pre>
 <pre>knowz-openbot disconnect
 knowz-openbot uninstall
 npm uninstall -g @knowzai/openbot-memory</pre>
-<p>Run them in this order. The second one removes the memory program, the skills, the settings and, from this computer, the Knowz sign-ins that this plugin made. In Knowz, a usual sign-in works until you revoke it there. It prints the vaults that stay in Knowz, and the local file if you have one. To use a vault again later, give its ID to <code>knowz-openbot start --vault &lt;id&gt;</code>. After that, <code>sync</code> no longer knows what an agent forgot, so look at its list before you copy.</p>
+<p>Run them in this order. The second one removes the memory program, the skills, the icon, the settings and, from this computer, the Knowz sign-ins that this plugin made. In Knowz, a usual sign-in works until you revoke it there. It prints the vaults that stay in Knowz, and the local file if you have one. To use a vault again later, give its ID to <code>knowz-openbot start --vault &lt;id&gt;</code>. After that, <code>sync</code> no longer knows what an agent forgot, so look at its list before you copy.</p>
 
 <h2 id="container">Set it up by hand</h2>
 
@@ -450,7 +556,8 @@ knowz-openbot serve</pre>
 <tr><th><code>show</code></th><td>Show agents, vaults and rules.</td></tr>
 <tr><th><code>doctor</code></th><td>Check everything, with a test memory in each main vault. <code>--read-only</code> saves nothing.</td></tr>
 <tr><th><code>guide</code></th><td>Print the instructions for an AI agent that sets this up.</td></tr>
-<tr><th><code>uninstall</code></th><td>Remove the memory program, the skills, the settings and the sign-ins of this plugin.</td></tr>
+<tr><th><code>icon install</code></th><td>Put the icon in the Applications folder again. <code>icon uninstall</code> removes it.</td></tr>
+<tr><th><code>uninstall</code></th><td>Remove the memory program, the skills, the icon, the settings and the sign-ins of this plugin.</td></tr>
 </tbody>
 </table>
 <p>Write <code>knowz-openbot</code> before each one, for example <code>knowz-openbot show</code>. <code>show</code>, <code>accounts</code>, <code>vaults</code> and <code>sync</code> also take <code>--json</code>.</p>
@@ -534,6 +641,7 @@ knowz-openbot serve</pre>
 <tr><th><code>service uninstall</code></th><td>Stop it. Saving and searching then fail until you install it again.</td></tr>
 <tr><th><code>serve</code></th><td>Run it in this terminal.</td></tr>
 <tr><th><code>tools</code></th><td>The memory tools as a local MCP command, with the key of an agent in <code>KNOWZ_OPENBOT_KEY</code>.</td></tr>
+<tr><th><code>marketplace</code></th><td>The tools with which an agent sets this up, for an app in OpenBot. OpenBot starts it. See <a href="#install-app">Add it to OpenBot as an app</a>.</td></tr>
 <tr><th><code>skill install</code></th><td>Put the two skills in <code>~/.agents/skills</code>. <code>skill uninstall</code> removes them.</td></tr>
 </tbody>
 </table>
@@ -556,5 +664,17 @@ knowz-openbot serve</pre>
 <tr><th><code>knowz_memory_list</code></th><td>List the memories of one vault, the newest first.</td></tr>
 <tr><th><code>knowz_memory_status</code></th><td>Show the vaults of the agent, their rules, and if Knowz answers.</td></tr>
 <tr><th><code>knowz_memory_settings</code></th><td>Open the settings page in your browser. The agent does not get the link.</td></tr>
+</tbody>
+</table>
+
+<h3 id="setup-tools">The tools of the app that sets it up</h3>
+<p>These belong to the app <strong>Knowz Memory</strong>, if you <a href="#install-app">added it to OpenBot</a>. An agent may use the second and the third only when you ask for it.</p>
+<table class="commands">
+<thead><tr><th>Tool</th><th>What it does</th></tr></thead>
+<tbody>
+<tr><th><code>knowz_memory_setup</code></th><td>Look at the setup, check it, and name the next step. It changes nothing.</td></tr>
+<tr><th><code>knowz_memory_sign_in</code></th><td>Begin a Knowz sign-in, and show the address and the code. Only you approve it.</td></tr>
+<tr><th><code>knowz_memory_connect</code></th><td>Install the plugin and connect all agents. When the memory is set up already, it refuses.</td></tr>
+<tr><th><code>knowz_memory_open_settings</code></th><td>Open the settings page in your browser.</td></tr>
 </tbody>
 </table>
