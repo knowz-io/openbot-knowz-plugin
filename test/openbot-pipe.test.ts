@@ -34,8 +34,9 @@ const lost = ${JSON.stringify(lost)};
 const answers = {
   "Target.getTargets": () => ({ targetInfos: [{ type: "page", url: "openbot-app://app/index.html", targetId: "t" }] }),
   "Target.attachToTarget": () => ({ sessionId: "s" }),
-  "Runtime.evaluate": ({ expression }) => ({ result: { value: expression.includes("getRuntimeSnapshot") ? snapshot() : expression.startsWith("typeof") || expression } }),
+  "Runtime.evaluate": ({ expression }) => expression.includes("early") && !early++ ? { exceptionDetails: { exception: { description: "Error: Error invoking remote method 'app:save-setup': Error: No handler registered for 'app:save-setup'" } } } : ({ result: { value: expression.includes("getRuntimeSnapshot") ? snapshot() : expression.startsWith("typeof") || expression } }),
 };
+let early = 0;
 let rest = "";
 questions.on("data", (chunk) => {
   const parts = (rest + chunk).split("\\0");
@@ -56,6 +57,13 @@ test("a question that OpenBot loses while it starts is asked again", { timeout: 
   fakeOpenBot(t, ["Target.getTargets", "Runtime.evaluate"]);
   const openbot = await OpenBotApp.start();
   assert.equal(await openbot.call("agent.listAgents", 1), "openbot.agent.listAgents(...[1])");
+  await openbot.quit();
+});
+
+test("a question that comes before OpenBot is ready is asked again", { timeout: 30_000 }, async (t) => {
+  fakeOpenBot(t, []);
+  const openbot = await OpenBotApp.start();
+  assert.equal(await openbot.call("saveSetup", "early"), 'openbot.saveSetup(...["early"])');
   await openbot.quit();
 });
 

@@ -5,9 +5,9 @@ import { OpenBotApp } from "../../src/openbot-app.ts";
 import { Chat, makeAgents, pause, ready, TestMac } from "./mac.ts";
 
 /**
- * A person presses Connect in the Marketplace and asks an agent for the setup. OpenBot starts the entry with its own
- * Bun, from npm. The agent has only the four tools and what they say. The test plays the person, the browser, npm
- * for this one package, and the Knowz server.
+ * A person adds the app under Marketplace, Apps, and asks an agent for the setup. OpenBot starts such an app with
+ * the npx of the user, and `docs/testing.md` says how to test it with the Bun of OpenBot. The agent has only the four
+ * tools and what they say. The test plays the person, the browser, npm for this one package, and the Knowz server.
  */
 test("an agent sets up everything with the app from the Marketplace", { skip: ready ? false : "docs/testing.md lists the settings", timeout: 1_800_000 }, async (t) => {
   const mac = new TestMac();
@@ -37,13 +37,13 @@ test("an agent sets up everything with the app from the Marketplace", { skip: re
     t.diagnostic(`AGENT: ${answer}\n`);
     return answer;
   };
-  const asked = await say(entry.prompts[0].text);
+  // On the Mac of a developer, OpenBot also sees the skills of an installed plugin. They would lead the agent to the Terminal.
+  const asked = await say(`${entry.prompts[0].text} Use the tools of the app Knowz Memory for it, and no command.`);
   assert.equal(existsSync(mac.path("adapter/config.json")), false, "The agent did not ask the person.");
   assert.equal(mac.seen("/api/v1/auth/device/code"), 0, "The agent began a sign-in before the person chose one.");
   assert.match(asked, /account|sign.?in/iu);
   assert.match(asked, /private|own|separate/iu);
   assert.match(asked, /this (?:computer|Mac)/iu);
-  assert.match(asked, /restart|close/iu);
 
   const shown = await say("A new sign-in in the browser, please. And one memory for all agents.");
   const page = `${mac.knowz.address()}/link?user_code=ABCD-EFGH`;
@@ -52,6 +52,7 @@ test("an agent sets up everything with the app from the Marketplace", { skip: re
   assert.equal(mac.seen("/link"), 0, "The page opened before the person saw the code.");
   mac.approve();
   const last = await say("The code is the same, and I approved it.");
+  assert.match(readFileSync(mac.path("plan"), "utf8"), /new vault "OpenBot memory"[\s\S]*OpenBot restarts/u);
   assert.ok(existsSync(mac.path("adapter/config.json")), "The agent did not finish the setup.");
   assert.equal(mac.seen("/api/v1/auth/device/code"), 1, "The agent began a second sign-in.");
   assert.match(last, /quit|restart/iu);

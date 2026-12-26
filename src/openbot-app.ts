@@ -4,7 +4,7 @@ import { Socket } from "node:net";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Readable } from "node:stream";
-import { MemoryError } from "./errors.ts";
+import { MemoryError, toMemoryError } from "./errors.ts";
 import { pause } from "./helpers.ts";
 
 /**
@@ -27,6 +27,9 @@ const QUIET_MS = 60_000;
 const ANSWER_MS = 60_000;
 /** While its window loads, OpenBot can lose a question. Asking again is safe then. */
 const START_ANSWER_MS = 3_000;
+/** The window can be there before OpenBot takes every question. Such a question did nothing, so asking again is safe. */
+const NOT_READY = /No handler registered for/u;
+const READY_MS = 20_000;
 /** How long OpenBot may work before it stays open. */
 const CLOSE_MS = 2 * 60_000;
 
@@ -97,8 +100,14 @@ export class OpenBotApp {
     await until("OpenBot", () => this.#run("typeof openbot === 'object' && typeof openbot.agent === 'object'", START_ANSWER_MS));
   }
 
-  call(method: string, ...args: unknown[]): Promise<any> {
-    return this.#run(`openbot.${method}(...${JSON.stringify(args)})`);
+  async call(method: string, ...args: unknown[]): Promise<any> {
+    for (const end = Date.now() + READY_MS; ; await pause(300)) {
+      try {
+        return await this.#run(`openbot.${method}(...${JSON.stringify(args)})`);
+      } catch (error) {
+        if (!NOT_READY.test(toMemoryError(error).message) || Date.now() > end) throw error;
+      }
+    }
   }
 
   /** Quits this OpenBot, but not while an agent works: somebody can have begun a chat in it. False when it stays open for that. */
@@ -229,8 +238,11 @@ export function busyCheck(begunByAgent: boolean): () => boolean {
 }
 
 const OWN_PROGRAM = /\/OpenBot\.app\/Contents\/|^\/usr\/bin\/caffeinate$/u;
-/** What the Marketplace starts for this plugin. It only waits for questions, so it does not mean that an agent works. */
-const OUR_PROGRAM = /openbot-memory(?:@[\w.-]+)?(?:\/\S*)? marketplace$/u;
+/**
+ * What OpenBot starts for our app, with its own Bun or with the npx of the user. It only waits for questions, so it does
+ * not mean that an agent works. The whole command counts: an agent can also have these words in a prompt.
+ */
+const OUR_PROGRAM = /(?:^|\/)(?:npx|bunx|npm exec)(?: -\S+)* @knowzai\/openbot-memory(?:@[\w.-]+)? marketplace *$/u;
 
 /** The process IDs. */
 function agentPrograms(pid: number): number[] {

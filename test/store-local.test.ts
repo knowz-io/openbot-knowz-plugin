@@ -614,7 +614,7 @@ test("the commands: a setup with memories on this computer only, from the first 
   const model = new FakeModel();
   const url = await model.start();
   t.after(() => model.stop());
-  const env = { ...process.env, HOME: home, KNOWZ_OPENBOT_SERVICE: "io.knowz.openbot-memory.test", BROWSER: "none" };
+  const env = { ...process.env, HOME: home, KNOWZ_OPENBOT_SERVICE: "io.knowz.openbot-memory.test", KNOWZ_OPENBOT_APPLICATIONS: join(home, "Applications"), BROWSER: "none" };
   const run = (...args: string[]) =>
     new Promise<{ code: number | null; out: string }>((resolve) => {
       const program = spawn(process.execPath, [CLI, ...args], { env });

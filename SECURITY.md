@@ -25,8 +25,11 @@ Report a problem in private to security@knowz.io. Do not open a public issue for
 ## The app from the Marketplace
 
 - OpenBot starts `knowz-openbot marketplace` from npm and gives its four tools to every agent that may use the app. It holds no key and opens no port.
-- One tool looks and changes nothing, and one opens the settings page. The other two begin a sign-in and connect the agents. They say that an agent may use them only when the user asks, and a model can be misled. So the parts that matter do not depend on the model: only the user can approve a sign-in, on the page of Knowz. When the memory is set up, the tools refuse to set it up again. No tool can change a vault, a rule or an account.
-- To connect the agents, it installs this package with npm, in the same version, for the Node.js that your shell uses. The later steps are those of `knowz-openbot start`.
+- One tool looks and changes nothing, and one opens the settings page. The other two change something: `knowz_memory_sign_in` adds a Knowz account to this computer, and `knowz_memory_connect` connects all agents. It makes a vault, or gives the agents write access to one that exists.
+- The tools say that an agent may use those two only when the user asks, but a model can be misled. So neither step depends on the model: only you can approve a new sign-in, on the page of Knowz, and a window of macOS shows you the plan before `knowz_memory_connect` changes anything. Without your click on **Go on**, no agent is connected.
+- An agent that may run commands could still run `knowz-openbot start` itself, as with every other program. OpenBot decides which agents may run commands.
+- What limits the harm: no tool returns a memory or a key, or deletes a memory. When the memory is set up, the tools refuse to set it up again. `knowz-openbot disconnect` brings the memory of OpenBot back.
+- For a sign-in and to connect, it installs this package with npm, in the same version, for the Node.js that your shell uses. The later steps are those of `knowz-openbot start`.
 - After the setup, you can remove the app from OpenBot. The memory does not need it.
 
 ## The settings page

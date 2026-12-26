@@ -33,6 +33,9 @@ const SHOTS: Record<string, string> = {
   knows: "The page Knows of an agent in OpenBot, with the memory service Hindsight.",
   chart: "The settings page: a chart with one row for each vault and one column for each agent. A mark shows what the agent can do in the vault.",
   vault: "The window of the vault Customers, with the two rules, the name, the protection and the choice for all agents at once.",
+  many: "The chart with the boxes of three agents chosen. Above it: 3 chosen, a change for one of them changes all.",
+  newvault: "The window New vault, with fields for the name, for what belongs there and for the Knowz account.",
+  computer: "The part This computer: the accounts, the button Add an account, the button Connect new agents, and the version of the memory program.",
   account: "The window Add an account, with the three ways: Knowz account, Knowz account by MCP, and this computer only.",
   old: "Old memories of four agents, each with a box to choose it and the vault it goes to. Two of them are left out, because Knowz has something like them.",
 };

@@ -70,6 +70,8 @@ export class TestMac {
 
     // The browser: it only opens the page.
     script("bin/open", `#!/bin/sh\nexec /usr/bin/curl --silent "$1"\n`);
+    // The window of macOS: the person presses Go on.
+    script("bin/osascript", `#!/bin/sh\nfor plan; do :; done\nprintf '%s' "$plan" > '${this.path("plan")}'\necho 'Go on'\n`);
     script("bin/launchctl", `#!/bin/sh\nexec "${this.path("tools/node")}" "${this.path("launchctl.mjs")}" "$@"\n`);
     writeFileSync(
       this.path("launchctl.mjs"),
@@ -246,6 +248,8 @@ process.on("SIGTERM", () => app.end());\n`,
       app.kill("SIGTERM");
       await ended;
     }
+    // Such as a sign-in that nobody approved. It would wait for 15 minutes.
+    spawnSync("/usr/bin/pkill", ["-f", this.root]);
     this.#broker.close();
     this.#apps.close();
     this.#registry?.stop();
@@ -289,6 +293,8 @@ export async function makeAgents(mac: TestMac, openbot: OpenBotApp): Promise<[Ag
 
 /** Longer than any answer took, also on a busy Mac. */
 const ANSWER_MS = 10 * 60_000;
+/** A model can end its turn without a word. */
+const SILENT_MS = 30_000;
 
 /** One chat with an OpenBot agent. */
 export class Chat {
@@ -319,13 +325,15 @@ export class Chat {
     } else if (this.#task === null) this.#task = (await call("startTask", { agentId, text })).id;
     else await call("sendMessage", { agentId, taskId: this.#task, text, clientMessageId: randomUUID() });
     const limit = Date.now() + ANSWER_MS;
+    let idleSince = Infinity;
     for (;;) {
       await pause();
       this.#question = (await this.#openbot.call("agent.listPendingPrompts", "local")).find((prompt: { agentId: string }) => prompt.agentId === agentId) ?? null;
       if (this.#question) return this.#question.questions.map(({ question }) => question).join("\n");
       const { working, texts, all } = await messages();
       if (!working && texts.length > before) return texts.slice(before).join("\n");
-      if (Date.now() > limit) assert.fail(`No answer, and the agent ${working ? "still works" : "has stopped"}: ${JSON.stringify(all, null, 2).slice(-6_000)}`);
+      idleSince = working ? Infinity : Math.min(idleSince, Date.now());
+      if (Date.now() > limit || Date.now() - idleSince > SILENT_MS) assert.fail(`No answer, and the agent ${working ? "still works" : "has stopped"}: ${JSON.stringify(all, null, 2).slice(-6_000)}`);
     }
   }
 }

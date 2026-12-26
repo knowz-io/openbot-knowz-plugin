@@ -21,7 +21,7 @@ async function setUp(t: TestContext) {
   });
   const { KNOWZ_CONFIG_DIR: _c, KNOWZ_OPENBOT_DIR: _d, ...rest } = process.env;
   // Tests use no keychain and open no browser.
-  const env = { ...rest, HOME: home, KNOWZ_OPENBOT_SERVICE: "io.knowz.openbot-memory.test", KNOWZ_FORCE_FILE_KEYSTORE: "1", BROWSER: "none" };
+  const env = { ...rest, HOME: home, KNOWZ_OPENBOT_SERVICE: "io.knowz.openbot-memory.test", KNOWZ_OPENBOT_APPLICATIONS: join(home, "Applications"), KNOWZ_FORCE_FILE_KEYSTORE: "1", BROWSER: "none" };
   // The fake server runs in this process, so the command must not block it.
   const run = (...args: string[]) =>
     new Promise<{ code: number | null; out: string }>((resolve) => {

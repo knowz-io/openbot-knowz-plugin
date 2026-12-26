@@ -14,7 +14,7 @@
   ],
   "apps": [
     {
-      "id": "app-knowz-memory",
+      "id": "app-knowz-memory-mcp",
       "name": "Knowz Memory",
       "description": "Sets up Knowz as the memory of your agents, checks it, and opens its settings, over a local server from Knowz. Needs the OpenBot app on a Mac and Node.js.",
       "iconUrl": "https://knowz.io/apple-touch-icon.png",

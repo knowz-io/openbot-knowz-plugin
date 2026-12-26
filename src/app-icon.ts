@@ -31,17 +31,25 @@ export function installIcon(): string {
   const path = iconPath();
   if (existsSync(path) && !isOurs(path)) throw new MemoryError("invalid", `${path} is a different program. Move it, then try again.`);
   const contents = join(path, "Contents");
-  for (const name of ["MacOS", "Resources"]) mkdirSync(join(contents, name), { recursive: true });
-  cpSync(new URL("../settings/icon.icns", import.meta.url), join(contents, "Resources", "icon.icns"));
-  writeFileSync(join(contents, "Info.plist"), infoPlist());
-  writeFileSync(join(contents, "MacOS", "settings"), launcher(), { mode: 0o755 });
+  try {
+    for (const name of ["MacOS", "Resources"]) mkdirSync(join(contents, name), { recursive: true });
+    cpSync(new URL("../settings/icon.icns", import.meta.url), join(contents, "Resources", "icon.icns"));
+    writeFileSync(join(contents, "Info.plist"), infoPlist());
+    writeFileSync(join(contents, "MacOS", "settings"), launcher(), { mode: 0o755 });
+  } catch (error) {
+    throw new MemoryError("config", `macOS does not let this user change ${path}.`, { cause: error });
+  }
   return path;
 }
 
 /** True when there was one. */
 export function removeIcon(): boolean {
   if (process.platform !== "darwin" || !isOurs(iconPath())) return false;
-  rmSync(iconPath(), { recursive: true });
+  try {
+    rmSync(iconPath(), { recursive: true });
+  } catch (error) {
+    throw new MemoryError("config", `macOS does not let this user delete ${iconPath()}. Move it to the Trash yourself.`, { cause: error });
+  }
   return true;
 }
 

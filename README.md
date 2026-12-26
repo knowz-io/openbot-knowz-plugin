@@ -14,7 +14,7 @@
 - **Several accounts work side by side**, for example one for work and one for home. Or use no account at all, and keep the memories [on this computer only](#where-the-memories-are).
 - **It says so when a save fails.** Nothing waits in a queue, and nothing is saved in OpenBot instead.
 
-**New here?** Download the folder [docs/guides](docs/guides) and open `index.html`: a getting started guide and a complete manual with pictures, to read, to look something up, or to print.
+**New here?** The [guides](https://knowz-io.github.io/openbot-knowz-plugin/guides/) have a getting started page and a complete manual with pictures, to read, to look something up, or to print. They are also in the folder [docs/guides](docs/guides).
 
 ## Install
 

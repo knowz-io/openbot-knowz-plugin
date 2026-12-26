@@ -3,7 +3,7 @@
   "version": "0.8.0",
   "description": "One memory for your OpenBot agents that you control: choose which Knowz vaults each agent can read or change, with rules for what is saved where",
   "keywords": ["openbot", "openbot-plugin", "agent-memory", "ai-agents", "memory", "mcp", "mcp-server", "knowz", "knowledge-base", "local-first"],
-  "homepage": "https://github.com/knowz-io/openbot-knowz-plugin#readme",
+  "homepage": "https://knowz-io.github.io/openbot-knowz-plugin/guides/",
   "bugs": "https://github.com/knowz-io/openbot-knowz-plugin/issues",
   "type": "module",
   "license": "MIT",

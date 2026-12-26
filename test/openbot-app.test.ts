@@ -10,8 +10,9 @@ import { busyCheck, openBotBusy, openOpenBot, quitOpenBot } from "../src/openbot
 const STAND_IN = `const { spawn } = require("node:child_process");
 const child = (name) => spawn("/bin/bash", ["-c", 'exec -a "$0" cat', name]);
 child(process.argv[1] + "/Contents/Frameworks/OpenBot Helper.app/Contents/MacOS/OpenBot Helper");
-spawn("/bin/bash", ["-c", "cat; true", "/tmp/bunx-501-@knowzai/openbot-memory@0.8.0/node_modules/.bin/knowz-openbot", "marketplace"]);
-const engine = child("/Users/ada/Library/Application Support/OpenBot/provider-runtimes/opencode");
+child("/Users/ada/Library/Application Support/OpenBot/provider-runtimes/bun/bin/bunx --bun -y @knowzai/openbot-memory@0.8.0 marketplace");
+child("npm exec @knowzai/openbot-memory@0.8.0 marketplace    ");
+const engine = child("/Users/ada/Library/Application Support/OpenBot/provider-runtimes/opencode run npx -y @knowzai/openbot-memory marketplace");
 engine.once("spawn", () => console.log("ready"));
 engine.once("exit", () => console.log("released"));
 process.stdin.once("data", () => engine.kill());`;

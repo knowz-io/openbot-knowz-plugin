@@ -54,7 +54,7 @@ They start OpenBot in a new profile that they remove at the end, also the folder
 
 `setup.test.ts` gives an agent the sentence from the README and nothing else, once in a terminal (opencode) and once in OpenBot. The Mac of the test has an empty home folder, no Knowz command line and no Knowz sign-in. The agent has to read `SETUP.md`, install the plugin, ask the person, show the address and the code of the sign-in, connect the agents and say what happens next. At the end, an agent in a new chat must know a fact. The slow test waits until OpenBot has ended the program of an idle agent, which takes OpenBot 10 minutes.
 
-`marketplace.test.ts` adds `openbot/plugin.json` to OpenBot as an app, and says to an agent only what a person would say. OpenBot starts an app that you add by hand with the `npx` of your Mac, and one from its own list with its own Bun. The tools must work with both. To try them with Bun, without OpenBot: `docker run --rm -i oven/bun:1.4.2 bunx --bun -y @knowzai/openbot-memory marketplace`.
+`marketplace.test.ts` adds `openbot/plugin.json` to OpenBot as an app, and says to an agent only what a person would say. OpenBot starts an app that you add by hand with the `npx` of your Mac, and one from its own list with its own Bun. The tools must work with both. To test them with Bun, take the one of your OpenBot or another: `OPENBOT_TEST_BUN=<path to bun> node --test test/marketplace.test.ts`.
 
 What these tests play:
 

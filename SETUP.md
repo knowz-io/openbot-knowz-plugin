@@ -24,7 +24,7 @@ sw_vers -productVersion; node --version; ls -d /Applications/OpenBot.app; knowz-
 ## 2. Install the plugin
 
 ```bash
-npx --yes @knowzai/openbot-memory install
+npx --yes @knowzai/openbot-memory@latest install
 ```
 
 The last line but one says where `knowz-openbot` is. If your shell does not find it by its name, use that path in every command below.

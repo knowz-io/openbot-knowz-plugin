@@ -2,8 +2,8 @@
 import { execFileSync } from "node:child_process";
 import { resolve } from "node:path";
 import { parseArgs } from "node:util";
-import { ICON_NAME, installIcon, removeIcon } from "./app-icon.ts";
 import { accountNamed, type Accounts, addAccount, listAccounts, openAccount } from "./accounts.ts";
+import { ICON_NAME, installIcon, removeIcon } from "./app-icon.ts";
 import { runToolsBridge } from "./bridge.ts";
 import {
   type AdapterConfig,
@@ -56,6 +56,7 @@ const USAGE = `knowz-openbot ${VERSION}: Knowz as the memory of OpenBot agents
     --account <account>                  The Knowz account: a sign-in name, an email or a workspace
     --vault <id> | --private             One Knowz vault for all agents, or a new one for each agent
     --yes                                Ask nothing
+    --plan                               Only say what would happen
     --manual [--port <n>] [--allow-host <name>]   Only write the settings, for OpenBot in a container
   install                                Install this command, or update it. With npx, start does that too
   settings                               Open the page where you choose vaults and rules for each agent
@@ -121,6 +122,7 @@ async function main(argv: string[]): Promise<void> {
       port: { type: "string" },
       "allow-host": { type: "string", multiple: true },
       yes: { type: "boolean", short: "y", default: false },
+      plan: { type: "boolean", default: false },
       "api-url": { type: "string" },
       "mcp-url": { type: "string" },
       route: { type: "string" },
@@ -167,13 +169,13 @@ async function main(argv: string[]): Promise<void> {
   if (command !== "serve") expectPerson((line) => process.stderr.write(`${line}\n`));
   switch (route) {
     case "start": {
-      const code = continueInstalled(argv.includes("start") ? argv : ["start", ...argv], print);
+      const code = await continueInstalled(argv.includes("start") ? argv : ["start", ...argv], print);
       if (code !== null) process.exitCode = code;
       else if (!(await start({ ...values, allowHosts: values["allow-host"] }, print))) process.exitCode = 1;
       return;
     }
     case "install": {
-      const code = continueInstalled(["--version"], print);
+      const code = await continueInstalled(["--version"], print);
       if (code === null) return print(`This is the installed command, version ${VERSION}.`);
       process.exitCode = code;
       return;
@@ -392,14 +394,20 @@ async function main(argv: string[]): Promise<void> {
       cancelLater();
       uninstallService();
       removeSkills();
-      removeIcon();
+      let left = "";
+      try {
+        removeIcon();
+      } catch (error) {
+        left = toMemoryError(error).message;
+      }
       const { vaults, agents } = configExists() ? loadConfig() : { vaults: [], agents: [] };
       const files = profiles().filter(({ name }) => routeOf(name) === "local").map(({ name }) => localFile(name));
       const own = profiles().filter(({ name, own }) => own && routeOf(name) !== "local").map(({ name }) => ({ name, route: routeOf(name) }));
       const onServer = vaults.filter(({ profile }) => routeOf(profile) !== "local");
       for (const profile of own) forgetSignIn(profile.name);
       removeAdapterFiles();
-      print("Removed the service, the skills, the icon, the settings and all agent keys. The sign-ins of your other Knowz programs were not changed.");
+      print("Removed the service, the skills, the settings and all agent keys. The sign-ins of your other Knowz programs were not changed.");
+      print(left || "The icon in the Applications folder is gone too.");
       if (own.length > 0) print(`Removed the Knowz sign-ins of this program: ${own.map((profile) => profile.name).join(", ")}.`);
       for (const { name, route } of own) print(`${name}:${STAYS[route]}`);
       const connected = agents.filter((agent) => agent.openbotId !== null).map((agent) => agent.name);

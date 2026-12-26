@@ -91,7 +91,7 @@
 
 <h3 id="needs">What you need</h3>
 <ul>
-<li>A Mac with OpenBot 0.94.0 or later in the Applications folder. The plugin was tested with 0.94.0 and 0.95.0.</li>
+<li>A Mac with OpenBot 0.94.0 or later in the Applications folder. The plugin was tested with 0.94.0, 0.95.0 and 0.96.3.</li>
 <li>Node.js 22.18 or later.</li>
 <li>Most often a Knowz account. You can make one during the setup, or keep the memories <a href="#local">on this computer only</a>.</li>
 </ul>
@@ -115,7 +115,7 @@
 <li>Say this in a chat with one of your agents:</li>
 </ol>
 <pre class="say">Set up my Knowz memory.</pre>
-<p>The agent asks the same questions as the Terminal. Later you can say "Check if my Knowz memory works" or "Open my Knowz memory settings". When the setup is done, the memory does not need this app any more, and you can remove it.</p>
+<p>The agent asks the same questions as the Terminal, and then a window on your Mac shows you the plan. Your agents change only when you press <strong>Go on</strong> there. Later you can say "Check if my Knowz memory works" or "Open my Knowz memory settings". When the setup is done, the memory does not need this app any more, and you can remove it.</p>
 
 <h3 id="approve">Approve the sign-in</h3>
 <ol>
@@ -223,6 +223,7 @@
 
 <h3 id="many-agents">Change many agents at once</h3>
 <p>Choose agents with the boxes at the top of the chart, or press <strong>Choose all agents</strong>. One click in the column of a chosen agent then changes all chosen ones. <strong>Copy access from</strong> gives them the access of another agent, in place of what they had. The column <strong>New agents</strong> has a box of its own.</p>
+<figure data-shot="many"><figcaption>Three agents are chosen. The bar at the bottom of the page then lists every change before you save.</figcaption></figure>
 
 <h3 id="later-vaults">Vaults and agents that come later</h3>
 <ul>
@@ -247,6 +248,7 @@
 
 <h3 id="add-vault">Add a vault</h3>
 <p>On the settings page, the vaults of your accounts are in the chart already. Choose a mark in the row of a vault and press <strong>Save changes</strong>. <strong>New vault</strong> makes one in Knowz at once.</p>
+<figure data-shot="newvault" class="narrow"><figcaption>The window for a new vault</figcaption></figure>
 <p>With commands, find the ID first:</p>
 <pre>knowz-openbot vaults
 knowz-openbot vault add acme --vault &lt;id&gt; --save "Decisions, contacts and deadlines of the customer Acme"
@@ -381,6 +383,7 @@ knowz-openbot agent set Shopper --also home</pre>
 <p>OpenBot has no setting for the memory of new agents. After you make one, press <strong>Connect new agents</strong> on the settings page, or run:</p>
 <pre>knowz-openbot connect --later</pre>
 <p>Both restart OpenBot, and never while an agent works. The page then asks you to try again, and the command waits in the background. The column <strong>New agents</strong> on the page says which vaults such agents get. An agent that you deleted in OpenBot leaves the list at the next connect, and its memories stay in Knowz.</p>
+<figure data-shot="computer"><figcaption>The last part of the settings page has the buttons for accounts and new agents</figcaption></figure>
 
 <h2 id="care">Look after it</h2>
 
@@ -437,6 +440,7 @@ knowz-openbot agent set Shopper --also home</pre>
 <thead><tr><th>Message</th><th>What to do</th></tr></thead>
 <tbody>
 <tr><th>An agent of OpenBot works, or worked a short time ago</th><td>When your agents are done, quit OpenBot and run the command again.</td></tr>
+<tr><th>npm may not write to its folder on this computer (EACCES)</th><td>Run <code>npm config set prefix ~/.npm-global</code>. Then run <code>echo 'export PATH="$HOME/.npm-global/bin:$PATH"' &gt;&gt; ~/.zprofile</code>, open a new Terminal window, and install again.</td></tr>
 <tr><th>NOT FINISHED YET</th><td>Do not run the command again. Quit OpenBot when your agents are done. The rest happens by itself, then or later. <code>knowz-openbot doctor</code> shows the result.</td></tr>
 <tr><th>The background step ended too early, or without success</th><td><code>knowz-openbot connect --later</code></td></tr>
 <tr><th>Knowz did not accept the sign-in</th><td><code>knowz-openbot account renew</code></td></tr>
@@ -550,6 +554,7 @@ knowz-openbot serve</pre>
 <tr><th><code>start --vault &lt;id&gt;</code></th><td>Use one Knowz vault for all agents.</td></tr>
 <tr><th><code>start --private</code></th><td>Make a new vault for each agent.</td></tr>
 <tr><th><code>start --yes</code></th><td>Ask nothing.</td></tr>
+<tr><th><code>start --plan</code></th><td>Only say what would happen, and change nothing.</td></tr>
 <tr><th><code>start --manual</code></th><td>Only write the settings. Add <code>--port &lt;n&gt;</code> or <code>--allow-host &lt;name&gt;</code> if you need them.</td></tr>
 <tr><th><code>install</code></th><td>With <code>npx</code> in front, install or update the command and change nothing else. Without it, show the version.</td></tr>
 <tr><th><code>settings</code></th><td>Open the page with vaults and agents.</td></tr>
@@ -673,8 +678,8 @@ knowz-openbot serve</pre>
 <thead><tr><th>Tool</th><th>What it does</th></tr></thead>
 <tbody>
 <tr><th><code>knowz_memory_setup</code></th><td>Look at the setup, check it, and name the next step. It changes nothing.</td></tr>
-<tr><th><code>knowz_memory_sign_in</code></th><td>Begin a Knowz sign-in, and show the address and the code. Only you approve it.</td></tr>
-<tr><th><code>knowz_memory_connect</code></th><td>Install the plugin and connect all agents. When the memory is set up already, it refuses.</td></tr>
+<tr><th><code>knowz_memory_sign_in</code></th><td>Install the command <code>knowz-openbot</code>, begin a Knowz sign-in, and show the address and the code. Only you approve it.</td></tr>
+<tr><th><code>knowz_memory_connect</code></th><td>Show the plan in a window on your Mac. When you press <strong>Go on</strong>, connect all agents. When the memory is set up already, it refuses.</td></tr>
 <tr><th><code>knowz_memory_open_settings</code></th><td>Open the settings page in your browser.</td></tr>
 </tbody>
 </table>
