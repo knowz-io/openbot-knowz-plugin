@@ -104,6 +104,23 @@ Agents can then read the vault, and no agent can save, change, move or delete an
 
 Protection covers the memory tools. An agent that has a terminal can also run the `knowz` command with your sign-in, and Knowz then sees you. The plugin tells agents not to do that, but it cannot stop them. For a hard limit, sign in on this computer with a Knowz account that can only read the vault.
 
+### Choose what Knowz makes from memories
+
+| Step | What it gives | Without a choice |
+| --- | --- | --- |
+| Chunks and search index | Agents find a memory by its meaning, and not only by its words | On |
+| Summary | A short text about each memory, and tags | Off |
+| Graph | People, places and topics, and how the memories belong together | Off |
+
+You choose this for each vault, in its window on the settings page, or with a command:
+
+```bash
+knowz-openbot vault set acme --summary --graph
+knowz-openbot vault process acme
+```
+
+The first line is for new memories. The second one does the same with the memories of agents that are there already, and asks first. The summary and the graph use the AI of your Knowz plan, and a plan without AI leaves them out. `--no-summary`, `--no-graph` and `--no-index` switch a step off. Notes that people wrote stay as they are.
+
 ### Notes that people wrote
 
 A vault can also have long notes that did not come from OpenBot. A search shows the part of a long note that fits the question, and the agent can read the rest. It changes a note of more than 1,500 characters one part at a time, so the rest stays as it was. Such a note keeps its title and its processing in Knowz. Knowz keeps the older versions.

@@ -8,6 +8,9 @@
 
 /** @typedef {"none" | "read" | "write" | "main"} Level */
 
+/** What Knowz makes from a new memory when nobody chose anything. */
+export const USUAL = { index: true, summary: false, graph: false };
+
 const same = (left, right) => left?.toLowerCase() === right?.toLowerCase();
 
 export const everyone = (draft) => [...draft.agents, draft.newAgents];
@@ -104,6 +107,7 @@ export function addLine(draft, vaultId) {
     vaultId: vault.id,
     children: Boolean(deciderOf(draft, vaultId)),
     protected: isProtected(draft, vaultId),
+    processing: { ...USUAL },
     save: vault.description.replace(/\s+/g, " ").trim().slice(0, 300),
     search: "",
   };
@@ -166,6 +170,11 @@ export function protect(draft, line, on) {
   if (on) for (const { also } of everyone(draft)) for (const entry of also) if (entry.vault === line.name) entry.write = false;
 }
 
+/** Switches one step of what Knowz makes from new memories. By MCP, `together` is true: the summary and the graph have one switch. */
+export function setStep(line, step, on, together = false) {
+  line.processing = { ...line.processing, ...(together && step !== "index" ? { summary: on, graph: on } : { [step]: on }) };
+}
+
 export function removeLine(draft, name) {
   draft.vaults = draft.vaults.filter((line) => line.name !== name);
   for (const access of everyone(draft)) access.also = access.also.filter((entry) => entry.vault !== name);
@@ -185,7 +194,8 @@ export function tidy(draft) {
   const idle = draft.vaults.filter((line) => {
     const used = everyone(draft).some((access) => levelIn(access, line.name) !== "none");
     const { vault } = find(draft, line.vaultId) ?? {};
-    const plain = !line.protected && !line.search && (line.save === "" || line.save === vault?.description.replace(/\s+/g, " ").trim().slice(0, 300));
+    const usual = Object.entries(USUAL).every(([step, on]) => line.processing[step] === on);
+    const plain = !line.protected && usual && !line.search && (line.save === "" || line.save === vault?.description.replace(/\s+/g, " ").trim().slice(0, 300));
     return !used && plain && vault && !deciderOf({ ...draft, vaults: draft.vaults.filter((other) => other !== line) }, line.vaultId);
   });
   for (const line of idle) removeLine(draft, line.name);
@@ -216,6 +226,12 @@ export function routingOf({ revision, profile, vaults, agents, newAgents }) {
 
 const WORDS = { none: "no access", read: "read", write: "read and write", main: "main vault" };
 
+const STEPS = {
+  index: ["get chunks and a search index", "get no chunks and no search index"],
+  summary: ["get a summary", "get no summary"],
+  graph: ["go into the graph", "do not go into the graph"],
+};
+
 /** The changes in words, so nobody saves something by mistake. */
 export function changesOf(saved, draft) {
   const lines = [];
@@ -233,13 +249,16 @@ export function changesOf(saved, draft) {
     }
   }
   for (const line of draft.vaults) {
-    const old = lineOf(saved, line.vaultId) ?? { name: line.name, children: false, protected: false, save: "", search: "" };
+    const old = lineOf(saved, line.vaultId) ?? { name: line.name, children: false, protected: false, processing: USUAL, save: "", search: "" };
     const title = titleOf(line.vaultId);
     if (old.name !== line.name) lines.push(`${title}: agents call it "${line.name}"`);
     if (old.save !== line.save) lines.push(`${title}: belongs here, "${line.save || "no rule"}"`);
     if (old.search !== line.search) lines.push(`${title}: look here for, "${line.search || "no rule"}"`);
     if (old.protected !== line.protected) lines.push(`${title}: ${line.protected ? "protected" : "not protected any more"}`);
     if (old.children !== line.children) lines.push(`${title}: ${line.children ? "with" : "without"} the vaults below it`);
+    for (const [step, [on, off]] of Object.entries(STEPS)) {
+      if (old.processing[step] !== line.processing[step]) lines.push(`${title}: new memories ${line.processing[step] ? on : off}`);
+    }
   }
   return lines;
 }

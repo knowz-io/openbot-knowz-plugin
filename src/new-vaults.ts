@@ -1,4 +1,4 @@
-import { freeVaultName, loadConfig, readSeen, saveConfig, writeSeen } from "./config.ts";
+import { freeVaultName, loadConfig, readSeen, saveConfig, USUAL, writeSeen } from "./config.ts";
 import { toMemoryError } from "./errors.ts";
 import type { MemoryService } from "./memory.ts";
 
@@ -39,7 +39,7 @@ export async function addNewVaults(memory: MemoryService, log: (line: string) =>
       if (listed || known.includes(vault.id) || vault.parentId !== null || !vault.canRead) continue;
       const name = freeVaultName(config, vault.name);
       // Somebody else can have written the description, so it does not become a rule for the agents by itself.
-      config.vaults.push({ name, profile, vaultId: vault.id, children: true, protected: false, save: "", search: "" });
+      config.vaults.push({ name, profile, vaultId: vault.id, children: true, protected: false, processing: { ...USUAL }, save: "", search: "" });
       for (const { also, later } of [...config.agents, config.newAgents]) {
         const access = later.find((entry) => entry.profile === profile);
         if (access) also.push({ vault: name, write: access.write && vault.canWrite });

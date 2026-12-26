@@ -1,3 +1,4 @@
+import type { Processing } from "./config.ts";
 import type { Embeddings, Route } from "./credentials.ts";
 import { readSignIn, routeOf } from "./credentials.ts";
 import { MemoryError } from "./errors.ts";
@@ -7,10 +8,11 @@ import * as local from "./store-local.ts";
 import * as mcp from "./store-mcp.ts";
 
 /**
- * What a store can lack: search by meaning, deletion of a note, or a mark that says where a note came from.
+ * What a store can lack: search by meaning, deletion of a note, a mark that says where a note came from, any
+ * processing of a note, or the choice of single steps of it.
  * The caller asks before it begins something that needs it, and a call that needs it fails as "unsupported".
  */
-export type Ability = "meaning" | "forget" | "origins";
+export type Ability = "meaning" | "forget" | "origins" | "processing" | "steps";
 
 /** One place that keeps memories. Each vault is in exactly one. */
 export interface MemoryStore {
@@ -23,16 +25,21 @@ export interface MemoryStore {
   createVault(name: string, description: string): Promise<Vault>;
 
   /** A second call with the same origin makes no second note. Without an origin, a store repeats a call only when that is safe. */
-  createItem(vaultId: string, title: string, content: string, origin?: Origin): Promise<string>;
+  createItem(vaultId: string, title: string, content: string, origin?: Origin, processing?: Processing): Promise<string>;
   /** Null when the note is gone. */
   getItem(id: string): Promise<Item | null>;
-  updateItem(id: string, change: { title?: string; content?: string; vaultId?: string; changeReason: string }): Promise<void>;
+  /** The note keeps the processing that it has. A store that must be told with each text takes it from `processing`. */
+  updateItem(id: string, change: { title?: string; content?: string; vaultId?: string; changeReason: string }, processing?: Processing): Promise<void>;
+  /** Gives a note that is there another processing, and starts it. */
+  process(id: string, processing: Processing): Promise<void>;
   /** A note that is already gone counts as deleted. */
   deleteItem(id: string): Promise<void>;
   /** The newest first. */
   listItems(vaultId: string, page: number, pageSize: number, children?: boolean): Promise<ItemPage>;
   /** The origins that have a note, with the ID of the note, in all vaults of the account, or only `id`. */
   listOrigins(id?: string): Promise<Map<string, string>>;
+  /** The IDs of the notes in this one vault that this program made. */
+  listOwn(vaultId: string): Promise<string[]>;
 
   /** A note with exactly this title comes first, and a note that was just saved is there. */
   wordSearch(vaultId: string, words: string, limit: number, children?: boolean): Promise<Hit[]>;

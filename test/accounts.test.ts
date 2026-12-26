@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test, type TestContext } from "node:test";
 import { listAccounts } from "../src/accounts.ts";
-import { loadConfig, newAgent, newConfig, profilesOf, saveConfig } from "../src/config.ts";
+import { loadConfig, newAgent, newConfig, profilesOf, saveConfig, USUAL } from "../src/config.ts";
 import { forgetSignIn, routeOf, saveSignIn } from "../src/credentials.ts";
 import { addVault, renewAccount } from "../src/manage.ts";
 import { MemoryService } from "../src/memory.ts";
@@ -27,7 +27,7 @@ async function setUp(t: TestContext) {
   const team = knowz.addVault("Team");
   await saveSignIn("openbot", { apiUrl, key: knowz.key });
   const config = newConfig("openbot");
-  config.vaults.push({ name: "team", profile: "openbot", vaultId: team, children: false, protected: false, save: "", search: "" });
+  config.vaults.push({ name: "team", profile: "openbot", vaultId: team, children: false, protected: false, processing: { ...USUAL }, save: "", search: "" });
   const { agent } = newAgent("Helper", "team");
   config.agents.push(agent);
   saveConfig(config);
@@ -86,7 +86,7 @@ test("an account keeps its way when another program gets a sign-in with the same
   const profile = await (await ROUTES.local.begin({})).done;
   const vault = await storeFor(profile).createVault("Home", "");
   const config = newConfig(profile);
-  config.vaults.push({ name: "home", profile, vaultId: vault.id, children: false, protected: false, save: "", search: "" });
+  config.vaults.push({ name: "home", profile, vaultId: vault.id, children: false, protected: false, processing: { ...USUAL }, save: "", search: "" });
   const { agent } = newAgent("Shopper", "home");
   config.agents.push(agent);
 

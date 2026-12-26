@@ -4,7 +4,7 @@ import { join } from "node:path";
 import type { TestContext } from "node:test";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
-import { type AdapterConfig, configReader, newAgent, newConfig, saveConfig, type VaultConfig } from "../src/config.ts";
+import { type AdapterConfig, configReader, newAgent, newConfig, saveConfig, USUAL, type VaultConfig } from "../src/config.ts";
 import type { KnowzSignIn } from "../src/credentials.ts";
 import { KnowzApi } from "../src/knowz-api.ts";
 import { MemoryService } from "../src/memory.ts";
@@ -87,7 +87,7 @@ export async function startAdapter(
 }
 
 export function testVault(name: string, vaultId: string, more: Partial<VaultConfig> = {}): VaultConfig {
-  return { name, profile: "test", vaultId, children: false, protected: false, save: "", search: "", ...more };
+  return { name, profile: "test", vaultId, children: false, protected: false, processing: { ...USUAL }, save: "", search: "", ...more };
 }
 
 /** Connects again for every call, as OpenBot does. */

@@ -321,11 +321,21 @@ test("a new text keeps the summary of a note that has one", async (t) => {
   assert.equal(server.last.get("update_knowledge")!.enrichment, true);
 });
 
+test("a vault with a summary and the graph asks for both, with each new note and each new text", async (t) => {
+  const { server, vault, store } = await signedIn(t);
+  const all = { index: true, summary: true, graph: true };
+  const id = await store.createItem(vault, "Plain", "Plain.", undefined, all);
+  assert.equal(server.last.get("create_knowledge")!.enrichment, true);
+  // The summary is not there yet, and a correction must not stop it.
+  await store.updateItem(id, { content: "Changed.", changeReason: "Test" }, all);
+  assert.equal(server.last.get("update_knowledge")!.enrichment, true);
+});
+
 test("what the tools of Knowz cannot do is refused before any request", async (t) => {
   const { server, vault, store } = await signedIn(t);
-  assert.deepEqual(store.lacks, ["forget", "origins"]);
+  assert.deepEqual(store.lacks, ["forget", "origins", "steps"]);
   const origin = { path: "openbot/1", writtenAt: "2026-12-01T00:00:00Z" } as never;
-  for (const run of [() => store.deleteItem("1"), () => store.listOrigins(), () => store.createItem(vault, "Old", "Old.", origin)]) {
+  for (const run of [() => store.deleteItem("1"), () => store.listOrigins(), () => store.listOwn(vault), () => store.process("1", { index: true, summary: true, graph: true }), () => store.createItem(vault, "Old", "Old.", origin)]) {
     const error = await failure(server, run());
     assert.equal(error.kind, "unsupported");
     assert.match(error.message, /Nothing was changed\./u);

@@ -17,6 +17,8 @@ interface StoredItem {
   contentHash?: string;
   /** The day that Knowz shows for the note. */
   primaryDate?: string;
+  /** What Knowz does with the note: the steps, or false for a note that only gets chunks and the search index. */
+  plan?: { summarize: boolean; extractEntities: boolean; buildLocalRetrieval: boolean; indexInAzureSearch: boolean } | false;
   updatedAt: string;
 }
 
@@ -39,6 +41,8 @@ export interface Fault {
 export class FakeKnowz {
   readonly items = new Map<string, StoredItem>();
   readonly vaults = new Map<string, StoredVault>();
+  /** The notes that Knowz was asked to process again. */
+  readonly runs: { id: string; plan: StoredItem["plan"]; body: unknown }[] = [];
   readonly requests: { method: string; path: string; key: string | undefined }[] = [];
   key = "ukz_test";
   readonly account = { tenant: { tenantId: randomUUID(), name: "Test workspace" }, user: { userId: randomUUID(), email: "bot@example.com" } };
@@ -158,7 +162,7 @@ export class FakeKnowz {
     if (key !== this.key && !limited) return fail(401);
     if (limited && path === "/api/v1/vaults" && method === "POST") return fail(401);
     if (limited && body?.vaultId && !limited?.vaults.includes(body.vaultId)) return fail(403);
-    const id = /^\/api\/v1\/knowledge\/([0-9a-f-]{36})$/u.exec(path)?.[1];
+    const id = /^\/api\/v1\/knowledge\/([0-9a-f-]{36})(?:\/regenerate)?$/u.exec(path)?.[1];
 
     if (path === "/api/v1/vaults" && method === "GET") return ok([...this.vaults.values()].map((vault) => ({ ...vault, knowledgeCount: this.textsIn(vault.id).length })));
     if (path === "/api/v1/vaults" && method === "POST" && this.vaultLimitedKey) return fail(401);
@@ -199,17 +203,25 @@ export class FakeKnowz {
       if (this.vaultLimitedKey) return fail(401);
       const { query, vaultId, limit, includeChildVaults } = body.arguments;
       const stale = [...this.staleIndex].filter(([, vault]) => vault === vaultId).map(([staleId]) => ({ id: staleId, content: "old" }));
-      const items = this.vectorSearch ? [...stale, ...this.#search(query, vaultId, includeChildVaults)].slice(0, limit) : [];
+      const indexed = this.#search(query, vaultId, includeChildVaults).filter(({ plan }) => !plan || plan.indexInAzureSearch);
+      const items = this.vectorSearch ? [...stale, ...indexed].slice(0, limit) : [];
       const payload = { items, degraded: !this.vectorSearch || items.length === 0 };
       return { status: 200, body: { content: [{ type: "text", text: JSON.stringify(payload) }] } };
     }
     if (id) {
       const item = this.items.get(id);
+      if (path.endsWith("/regenerate") && (this.vaultLimitedKey || limited)) return fail(401);
       if (!item) return fail(404);
+      if (path.endsWith("/regenerate")) {
+        this.runs.push({ id, plan: item.plan, body });
+        return ok({ id, aiProcessingStatus: "Pending" });
+      }
       if (method === "DELETE") this.items.delete(id);
       if (method === "PUT") {
         for (const field of ["title", "content", "vaultId"] as const) if (body[field]) item[field] = body[field];
         if (body.content) item.contentHash = randomUUID();
+        // Only the plan changes. Knowz does nothing with the note before its text changes or somebody asks.
+        if (body.processingPlan ?? body.enrichment !== undefined) item.plan = body.processingPlan ?? body.enrichment;
         item.updatedAt = new Date().toISOString();
       }
       return ok(item);
@@ -220,8 +232,8 @@ export class FakeKnowz {
   #stored(body: any): Omit<StoredItem, "id"> {
     // The real server also changes long dashes and repeated spaces.
     const content = String(body.content).replace(/\s*[\u2013\u2014]\s*/gu, " - ").replace(/ {3,}/gu, "  ").trim().slice(0, this.cutsText ? 10 : undefined);
-    const { title, vaultId, filePath = null, contentHash, primaryDate } = body;
-    return { title, content, vaultId, filePath, contentHash, primaryDate, updatedAt: new Date().toISOString() };
+    const { title, vaultId, filePath = null, contentHash, primaryDate, processingPlan, enrichment } = body;
+    return { title, content, vaultId, filePath, contentHash, primaryDate, plan: processingPlan ?? enrichment, updatedAt: new Date().toISOString() };
   }
 
   /** The vault, and with `below` also the vaults under it. */

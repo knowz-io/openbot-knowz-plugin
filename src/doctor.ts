@@ -114,8 +114,11 @@ async function saveAndRecall(
 ): Promise<{ value: true; detail: string }> {
   const code = randomBytes(4).toString("hex");
   const started = performance.now();
-  const saved = await memory.save(config, access, `Knowz doctor test ${code}: the harbor ferry leaves at a quarter past nine.`);
-  const byWords = memory.api(access.scopes[0].profile).lacks.includes("meaning");
+  // The note goes away at once, so Knowz makes no summary of it.
+  const [main, ...others] = access.scopes;
+  const light: Access = { ...access, scopes: [{ ...main, processing: { ...main.processing, summary: false, graph: false } }, ...others] };
+  const saved = await memory.save(config, light, `Knowz doctor test ${code}: the harbor ferry leaves at a quarter past nine.`);
+  const byWords = memory.api(main.profile).lacks.includes("meaning") || !main.processing.index;
   try {
     // The question shares no key word with the memory, so only a search by meaning can find it.
     for (let attempt = 0; attempt < 15; attempt += 1) {

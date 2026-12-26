@@ -1,4 +1,4 @@
-import type { AdapterConfig, VaultConfig } from "./config.ts";
+import { type AdapterConfig, madeFrom, type Processing, type VaultConfig } from "./config.ts";
 import { versionOf } from "./credentials.ts";
 import { MemoryError, toMemoryError } from "./errors.ts";
 import { pause, sameId } from "./helpers.ts";
@@ -48,7 +48,7 @@ export interface RecallResult {
   memories: Memory[];
   /** False when search by meaning did not cover everything. */
   complete: boolean;
-  /** Searched vaults whose store has no search by meaning at all. */
+  /** Searched vaults without search by meaning, because their store has none or the user switched the index off. */
   byWords: string[];
   searched: string[];
   left: Scope[];
@@ -63,6 +63,8 @@ export interface VaultStatus {
   knowz_vault?: string;
   /** Only for a vault that is not on a Knowz server. */
   kept?: "in a file on this computer";
+  /** What Knowz makes from new memories there. Only for a vault on a Knowz server. */
+  knowz_makes?: string;
   memories?: number;
   problem?: string;
   save: string;
@@ -71,6 +73,8 @@ export interface VaultStatus {
 
 interface Owned {
   memory: Memory;
+  /** This program made it, and no person did. */
+  own: boolean;
   scope: Scope;
 }
 
@@ -118,7 +122,7 @@ export class MemoryService {
         ]);
         const ids = [...new Set([...meaning.hits, ...words].map((hit) => hit.id))];
         const memories = await Promise.all(ids.map((id) => this.#readFor(access, id, scope.profile)));
-        const byWords = api.lacks.includes("meaning");
+        const byWords = api.lacks.includes("meaning") || !scope.processing.index;
         // Knowz also reports an empty vault as incomplete, and there is nothing to miss in one.
         const complete = meaning.complete || byWords || (await api.listItems(scope.vaultId, 1, 1, scope.children)).total === 0;
         return { memories: memories.filter((memory) => memory !== null), complete, byWords: byWords ? [scope.name] : [] };
@@ -155,11 +159,8 @@ export class MemoryService {
       const item = await api.getItem(id);
       if (!item) throw new MemoryError("not-found", "Knowz has no such vault or memory.");
       const text = old === undefined ? wholeText(item.content, content) : withPiece(item.content, old, content);
-      await api.updateItem(id, {
-        ...(ownTitle(item) ? {} : { title: titleOf(text) }),
-        content: text,
-        changeReason: "Corrected by an OpenBot agent",
-      });
+      const title = ownTitle(item) ? {} : { title: titleOf(text) };
+      await api.updateItem(id, { ...title, content: text, changeReason: "Corrected by an OpenBot agent" }, scope.processing);
       return this.#confirm(id, scope, text);
     };
     return this.#inVault(scope.vaultId, () => settled(change));
@@ -173,13 +174,16 @@ export class MemoryService {
 
   /** Moves the memory, so there is one copy to correct or forget. */
   async move(access: Access, id: string, target: string): Promise<Memory> {
-    const { memory, scope: from } = await this.#writable(access, id);
+    const { memory, own, scope: from } = await this.#writable(access, id);
     const to = writable(scopeNamed(access, target));
     if (sameId(to.vaultId, from.vaultId)) return memory;
     if (to.profile === from.profile) {
       const api = this.api(to.profile);
       await settled(() => api.updateItem(id, { vaultId: to.vaultId, changeReason: `Moved to ${to.name} by an OpenBot agent` }));
-      return this.#confirm(id, to, memory.text);
+      const moved = await this.#confirm(id, to, memory.text);
+      // The memory is moved also when this fails, as with a sign-in that is limited to some vaults.
+      if (own && adds(to.processing, from.processing)) await api.process(id, to.processing).catch(() => undefined);
+      return moved;
     }
     // Asked before anything is saved, because a copy that stays behind could not be corrected or forgotten together with the new one.
     if (this.api(from.profile).lacks.includes("forget")) {
@@ -208,7 +212,8 @@ export class MemoryService {
         try {
           const api = this.api(scope.profile);
           const [vault, page] = await Promise.all([api.getVault(scope.vaultId), api.listItems(scope.vaultId, 1, 1, scope.children)]);
-          return { vault: name, write: scope.write && vault.canWrite, knowz_vault: vault.name, ...(api.route === "local" && { kept: "in a file on this computer" as const }), memories: page.total, save, search };
+          const place = api.lacks.includes("processing") ? { kept: "in a file on this computer" as const } : { knowz_makes: madeFrom(scope.processing) || "nothing" };
+          return { vault: name, write: scope.write && vault.canWrite, knowz_vault: vault.name, ...place, memories: page.total, save, search };
         } catch (error) {
           return { vault: name, write: false, problem: toMemoryError(error).message, save, search };
         }
@@ -252,7 +257,7 @@ export class MemoryService {
       // A note with the same title ranks first, so equal text is always among the candidates.
       const existing = await this.#sameAmong(await api.wordSearch(scope.vaultId, titleOf(text), DUPLICATE_CANDIDATES), scope, text);
       if (existing) return { memory: existing, created: false };
-      const id = await api.createItem(scope.vaultId, title, text, origin);
+      const id = await api.createItem(scope.vaultId, title, text, origin, scope.processing);
       const memory = await this.#read(id, scope).catch((error: unknown) => {
         throw new MemoryError("unconfirmed", `Knowz accepted the memory, and then did not show it. ${toMemoryError(error).message}`, { cause: error });
       });
@@ -333,7 +338,7 @@ export class MemoryService {
         });
       if (!item) continue;
       const scope = await this.#scopeOf(access, item.vaultId, profile);
-      if (scope) return { memory: toMemory(item, scope), scope: { ...scope, vaultId: item.vaultId } };
+      if (scope) return { memory: toMemory(item, scope), own: item.own === true, scope: { ...scope, vaultId: item.vaultId } };
     }
     if (failure) throw failure;
     throw new MemoryError("not-found", "This agent has no memory with this ID.");
@@ -394,7 +399,7 @@ function checkedText(content: string): string {
 }
 
 /** Knowz refuses a change while it still works on a note, for example just after the save. Nothing is changed then. */
-async function settled<T>(change: () => Promise<T>): Promise<T> {
+export async function settled<T>(change: () => Promise<T>): Promise<T> {
   for (const waitMs of [300, 600, 1_200, 2_400]) {
     try {
       return await change();
@@ -404,6 +409,11 @@ async function settled<T>(change: () => Promise<T>): Promise<T> {
     await pause(waitMs);
   }
   return change();
+}
+
+/** Whether a vault asks for something that the other one does not. */
+function adds(to: Processing, from: Processing): boolean {
+  return (to.index && !from.index) || (to.summary && !from.summary) || (to.graph && !from.graph);
 }
 
 /** A shortened note could come back without its end, so the whole text can only be replaced for a short one. */

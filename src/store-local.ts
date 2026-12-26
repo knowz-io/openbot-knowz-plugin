@@ -2,10 +2,10 @@ import { randomUUID } from "node:crypto";
 import { chmodSync, existsSync, mkdirSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
-import { freeName } from "./config.ts";
+import { freeName, type Processing } from "./config.ts";
 import { type Embeddings, entryOf, profiles, saveAccount } from "./credentials.ts";
 import { checkEmbeddings, embed, nearness, piecesOf } from "./embeddings.ts";
-import { MemoryError, patiently } from "./errors.ts";
+import { MemoryError, patiently, UNCHANGED } from "./errors.ts";
 import { adapterDirectory } from "./files.ts";
 import type { Account, Hit, Item, ItemPage, Origin, SemanticHits, Vault } from "./knowz-api.ts";
 import type { Ability, BeginOptions, MemoryStore, OpenOptions, SignIn } from "./store.ts";
@@ -101,7 +101,7 @@ export class LocalStore implements MemoryStore {
   }
 
   get lacks(): readonly Ability[] {
-    return this.#embeddings() ? [] : ["meaning"];
+    return this.#embeddings() ? ["processing"] : ["processing", "meaning"];
   }
 
   /** Also reads the whole file once, so a damaged one is noticed here and not in the middle of the work. */
@@ -175,6 +175,14 @@ export class LocalStore implements MemoryStore {
   async listOrigins(id?: string): Promise<Map<string, string>> {
     const rows = this.#read((db) => db.prepare("SELECT origin, id FROM notes WHERE origin = coalesce(?, origin)").all(id ?? null));
     return new Map(rows.map((row) => [String(row.origin), String(row.id)]));
+  }
+
+  async listOwn(_vaultId: string): Promise<string[]> {
+    throw noProcessing();
+  }
+
+  async process(_id: string, _processing: Processing): Promise<void> {
+    throw noProcessing();
   }
 
   async wordSearch(vaultId: string, words: string, limit: number): Promise<Hit[]> {
@@ -280,6 +288,8 @@ export class LocalStore implements MemoryStore {
     });
   }
 }
+
+const noProcessing = () => new MemoryError("unsupported", `Only Knowz can process a note, and this one is in a file on this computer. ${UNCHANGED}`);
 
 const VAULTS = "SELECT id, name, description, (SELECT count(*) FROM notes WHERE vault = vaults.id) AS notes FROM vaults";
 
