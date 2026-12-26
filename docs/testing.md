@@ -60,6 +60,8 @@ The tests say "save in your memory" and not only "remember". With OpenBot 0.96.3
 
 A small model does not do the same every time. In one of five runs of `marketplace.test.ts`, the agent did not find the tool `remember` of OpenBot, saved nothing and said so. When a test fails, read what the agent said, and run it again.
 
+The server of the app is called `knowz-setup` and not `knowz-memory`, because a small model that hears "memory" looks for a server with that name first.
+
 What these tests play:
 
 - **The person**: a few short answers, and quitting OpenBot. The person opens the page and approves the sign-in only after the address and the code are in the message of the agent.

@@ -51,7 +51,7 @@ const questions = (signIns: string) => tell("Then, for a new sign-in, call knowz
 After that, I install the command knowz-openbot with npm. Then a window on this Mac shows you the plan, and OpenBot changes only when you press **Go on** there.`);
 
 export async function runMarketplaceServer(): Promise<void> {
-  const server = new McpServer({ name: "knowz-memory-setup", title: "Knowz Memory", version: VERSION, websiteUrl: "https://knowz.io" }, { instructions: NOT_THE_MEMORY });
+  const server = new McpServer({ name: "knowz-setup", title: "Knowz Memory", version: VERSION, websiteUrl: "https://knowz.io" }, { instructions: NOT_THE_MEMORY });
   server.registerTool(
     "knowz_memory_setup",
     {
