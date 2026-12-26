@@ -250,6 +250,10 @@ async function inOpenBot<T>(run: (openbot: OpenBotApp) => Promise<T>, print: Pri
       closed = await openbot.close();
       if (!closed) print("OpenBot stays open, because an agent works in it. When the agent is done, quit OpenBot and open it again.");
     }
+  } catch (error) {
+    // Another OpenBot is open already.
+    if (error instanceof OpenBotBusy) closed = false;
+    throw error;
   } finally {
     if (closed) openOpenBot();
   }

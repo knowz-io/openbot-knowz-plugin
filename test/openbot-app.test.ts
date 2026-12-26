@@ -4,20 +4,22 @@ import { mkdirSync, mkdtempSync, rmSync, symlinkSync, utimesSync, writeFileSync 
 import { hostname, tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import { busyCheck, openBotBusy, openOpenBot, quitOpenBot } from "../src/openbot-app.ts";
+import { pause } from "../src/helpers.ts";
+import { busyCheck, OpenBotBusy, openBotBusy, openOpenBot, quitOpenBot } from "../src/openbot-app.ts";
 
-/** Stands in for the app: a helper of its own and our tools from the Marketplace run all the time, and the program of an agent until a line comes in. */
+/** Stands in for the app: helpers of its own and our tools from the Marketplace run all the time, and the program of an agent until a line comes in. */
 const STAND_IN = `const { spawn } = require("node:child_process");
 const child = (name) => spawn("/bin/bash", ["-c", 'exec -a "$0" cat', name]);
 child(process.argv[1] + "/Contents/Frameworks/OpenBot Helper.app/Contents/MacOS/OpenBot Helper");
 child("/Users/ada/Library/Application Support/OpenBot/provider-runtimes/bun/bin/bunx --bun -y @knowzai/openbot-memory@0.8.1 marketplace");
 child("npm exec @knowzai/openbot-memory@0.8.1 marketplace    ");
+child('/usr/bin/osascript -l JavaScript -e \\nObjC.import("AppKit");\\nconst performer = $.NSHapticFeedbackManager.defaultPerformer;\\n');
 const engine = child("/Users/ada/Library/Application Support/OpenBot/provider-runtimes/opencode run npx -y @knowzai/openbot-memory marketplace");
 engine.once("spawn", () => console.log("ready"));
 engine.once("exit", () => console.log("released"));
 process.stdin.once("data", () => engine.kill());`;
 
-test("OpenBot is quit only when no agent works", { skip: process.platform !== "darwin" }, async (t) => {
+test("OpenBot is quit only when no agent works", { skip: process.platform !== "darwin", timeout: 30_000 }, async (t) => {
   const home = mkdtempSync(join(tmpdir(), "knowz-openbot-busy-"));
   const [app, data] = [join(home, "OpenBot.app"), join(home, "data")];
   mkdirSync(data);
@@ -61,6 +63,18 @@ test("OpenBot is quit only when no agent works", { skip: process.platform !== "d
   assert.equal(await ended, "SIGTERM");
   assert.equal(openBotBusy(), false, "closed");
   assert.equal(unseen(), false, "closed by the person");
+
+  // OpenBot closes for its own update, and the program that installs it opens OpenBot again.
+  const installer = spawn("/bin/bash", ["-c", 'exec -a "$0/Contents/Frameworks/Squirrel.framework/Resources/ShipIt" sleep 60', app]);
+  const installed = new Promise((resolve) => installer.once("exit", resolve));
+  t.after(() => installer.kill());
+  while (!openBotBusy()) await pause(20);
+  assert.equal(unseen(), true, "OpenBot is being replaced");
+  await assert.rejects(quitOpenBot(), (error: Error) => error instanceof OpenBotBusy && /update/u.test(error.message));
+  installer.kill();
+  await installed;
+  assert.equal(openBotBusy(), false);
+  await quitOpenBot();
 });
 
 test("a test cannot reach the OpenBot of the user", async () => {

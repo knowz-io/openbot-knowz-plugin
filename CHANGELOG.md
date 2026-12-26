@@ -1,5 +1,10 @@
 # Changelog
 
+## Not released yet
+
+- **An update of OpenBot does not stop the setup any more.** When OpenBot installed its own update at the moment of the restart, two copies of OpenBot opened at the same time, and the last step ended with "OpenBot closed before it was set up". Now this step waits until the update is done, and then goes on by itself.
+- **The restart comes by itself again.** After somebody dragged something in its window, OpenBot keeps a small program for the taps of the trackpad. The setup took it for an agent that works, and waited until somebody quit OpenBot.
+
 ## 0.8.1
 
 - **The sign-in page names this plugin.** It says "Knowz memory for OpenBot", and so does the key in your list of keys at Knowz. Before, both said "Knowz CLI". A Knowz server that does not know this sign-in yet gives the one from before.

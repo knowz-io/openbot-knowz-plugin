@@ -1,11 +1,11 @@
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { spawn, spawnSync } from "node:child_process";
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { hostname, tmpdir } from "node:os";
 import { join } from "node:path";
 import { test, type TestContext } from "node:test";
 import { pause } from "../src/helpers.ts";
-import { OpenBotApp } from "../src/openbot-app.ts";
+import { OpenBotApp, OpenBotBusy } from "../src/openbot-app.ts";
 
 /** A program that answers on the pipe like OpenBot. It loses the questions that `lost` names, once each. */
 function fakeOpenBot(t: TestContext, lost: string[]): string {
@@ -81,7 +81,19 @@ test("a question and an answer can be long", { timeout: 30_000 }, async (t) => {
 test("an OpenBot that closes at the start is an error at once, and says so", { timeout: 30_000 }, async (t) => {
   const folder = fakeOpenBot(t, []);
   writeFileSync(join(folder, "Contents/MacOS/OpenBot"), readFileSync("/usr/bin/false"));
-  await assert.rejects(OpenBotApp.start(), /closed before it was set up/u);
+  await assert.rejects(OpenBotApp.start(), (error: Error) => /closed before it was set up/u.test(error.message) && !(error instanceof OpenBotBusy));
+});
+
+test("an OpenBot that closes because another one has just opened means: try again later", { skip: process.platform !== "darwin", timeout: 30_000 }, async (t) => {
+  const folder = fakeOpenBot(t, []);
+  const program = join(folder, "Contents/MacOS/OpenBot");
+  writeFileSync(program, readFileSync("/usr/bin/false"));
+  const other = spawn("/bin/bash", ["-c", 'exec -a "$0" sleep 60', program]);
+  t.after(() => other.kill());
+  symlinkSync(`${hostname()}-${other.pid}`, join(folder, "SingletonLock"));
+  while (spawnSync("ps", ["-o", "comm=", "-p", String(other.pid)]).stdout.toString().trim() !== program) await pause(20);
+  await assert.rejects(OpenBotApp.start(), (error: Error) => error instanceof OpenBotBusy && /opened again/u.test(error.message));
+  assert.equal(other.exitCode, null, "the other one stays open");
 });
 
 test("an OpenBot in which somebody has begun a chat is closed only when no agent works", { timeout: 30_000 }, async (t) => {
