@@ -351,6 +351,21 @@ test("a sign-in that is limited to some vaults is told apart from one that ended
   assert.match((await run("vault", "add", "more", "--create", "More")).out, /did not accept the sign-in/u);
 });
 
+test("the sign-in asks for the page of this plugin, and an older Knowz server gives the one of its command line", async (t) => {
+  const { knowz, run } = await setUp(t);
+  knowz.signIn = { answer: "approved", key: knowz.key };
+  const add = () => run("account", "add", "--api-url", knowz.address());
+  const added = await add();
+  assert.equal(added.code, 0, added.out);
+  assert.match(added.out, /The page says "Knowz memory for OpenBot"/u);
+  assert.equal(knowz.signInScope, "openbot");
+
+  knowz.oldSignIn = true;
+  const older = await add();
+  assert.equal(older.code, 0, older.out);
+  assert.equal(knowz.signInScope, "cli");
+});
+
 test("a sign-in that is refused or has no server changes nothing", async (t) => {
   const { knowz, home, run } = await setUp(t);
   knowz.signIn.answer = "denied";

@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.8.1
+
+- **The sign-in page names this plugin.** It says "Knowz memory for OpenBot", and so does the key in your list of keys at Knowz. Before, both said "Knowz CLI". A Knowz server that does not know this sign-in yet gives the one from before.
+- On that page you now always choose which vaults the plugin can open. Accounts that you added before stay as they are.
+
 ## 0.8.0
 
 - **On npm.** The install command is now `npx --yes @knowzai/openbot-memory start`.

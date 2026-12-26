@@ -213,7 +213,7 @@ function approval(page: string, code: string): string {
 
 Open this page, and sign in or make an account: ${page}
 
-The page can say "Knowz CLI". That is right, because Knowz uses the same sign-in for its command line.
+The page says "Knowz memory for OpenBot". An older Knowz server says "Knowz CLI" there, and that is right too.
 
 Under **Vault access**, choose what your agents can use:
 - **All vaults**: every vault of the account, also later ones. A new vault for the memory is possible. Choose this if you are not sure.

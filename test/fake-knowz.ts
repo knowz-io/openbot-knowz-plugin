@@ -53,6 +53,9 @@ export class FakeKnowz {
   cutsText = false;
   /** The sign-in in the browser: the person did nothing yet, refused it, or approved it and got this key. */
   signIn: { answer: "wait" | "denied" | "approved"; key: string } = { answer: "wait", key: "ukz_test" };
+  /** Knowz before 0.50.349 does not know the sign-in of this plugin. */
+  oldSignIn = false;
+  signInScope = "";
   /** Search still returns these although the item is changed or gone, like an index that is behind. */
   readonly staleIndex = new Map<string, string>();
   /** Searches that came while two others ran. */
@@ -139,12 +142,14 @@ export class FakeKnowz {
     const path = url.pathname;
     if (path === "/api/v1/auth/validate-key") return [this.key, this.limited?.key].includes(body.apiKey) ? ok({ isValid: true, ...this.account }) : fail(400);
     if (path === "/api/v1/auth/device/code") {
-      if (body.scope !== "cli" || !body.installationName) return { status: 400, body: { error: "invalid_request" } };
+      if (!(this.oldSignIn ? ["cli"] : ["cli", "openbot"]).includes(body.scope) || !body.installationName) return { status: 400, body: { error: "invalid_request" } };
+      this.signInScope = body.scope;
       const page = `${this.address()}/link`;
       return { status: 200, body: { device_code: "device", user_code: "ABCD-EFGH", verification_uri: page, verification_uri_complete: `${page}?user_code=ABCD-EFGH`, expires_in: 600, interval: 1 } };
     }
     if (path === "/api/v1/auth/device/token") {
       if (body.device_code !== "device") return { status: 400, body: { error: "expired_token" } };
+      if (body.scope !== this.signInScope) return { status: 400, body: { error: "access_denied" } };
       if (this.signIn.answer === "wait") return { status: 400, body: { error: "authorization_pending", interval: 1 } };
       if (this.signIn.answer === "denied") return { status: 400, body: { error: "access_denied" } };
       return { status: 200, body: { credential: this.signIn.key, credentialIssued: true, account: { displayName: "Test workspace" } } };
