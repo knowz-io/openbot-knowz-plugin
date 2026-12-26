@@ -49,12 +49,18 @@ else copyFileSync("${path("command")}", "${path("npm/bin/knowz-openbot")}");\n`,
   );
   node(
     "tools/launchctl",
-    `const [step, , file] = process.argv.slice(2);
-if (step !== "bootstrap") process.exit(1);
+    `const [step, name, file] = process.argv.slice(2);
+const { existsSync, readFileSync, writeFileSync } = require("node:fs");
+const pidOf = (label) => "${path("job-")}" + label;
+if (step === "bootout" && existsSync(pidOf(name.split("/").pop()))) {
+  try { process.kill(Number(readFileSync(pidOf(name.split("/").pop()), "utf8"))); } catch {}
+}
+if (step !== "bootstrap") process.exit(step === "bootout" ? 0 : 1);
 const { execFileSync, spawn } = require("node:child_process");
 const job = JSON.parse(execFileSync("/usr/bin/plutil", ["-convert", "json", "-o", "-", file]));
 const [node, cli, ...args] = job.ProgramArguments;
 const child = spawn(node, [cli.replace(/js$/, "ts"), ...args], { detached: true, stdio: "ignore", env: { ...process.env, ...job.EnvironmentVariables } });
+writeFileSync(pidOf(job.Label), String(child.pid));
 require("node:fs").appendFileSync("${path("pids")}", child.pid + "\\n");
 child.unref();\n`,
   );

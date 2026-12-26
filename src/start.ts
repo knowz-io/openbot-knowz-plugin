@@ -6,12 +6,13 @@ import { createInterface, type Interface } from "node:readline/promises";
 import { fileURLToPath } from "node:url";
 import { accountNamed, addAccount, listAccounts, openAccount, type SavedAccount } from "./accounts.ts";
 import { ICON_NAME, installIcon } from "./app-icon.ts";
+import { askOnScreen } from "./ask.ts";
 import { configExists, loadConfig, newConfig, profilesOf, saveConfig } from "./config.ts";
 import { routeOf } from "./credentials.ts";
 import { adapterState, runDoctor } from "./doctor.ts";
 import { MemoryError, toMemoryError } from "./errors.ts";
 import { pause, sameId } from "./helpers.ts";
-import { connectLater, WHEN } from "./later.ts";
+import { connectLater } from "./later.ts";
 import { addressOf, addVault, connect, type Print } from "./manage.ts";
 import { COMMAND_MS, installCommand, run } from "./npm.ts";
 import { OpenBotBusy, requireOpenBot } from "./openbot-app.ts";
@@ -30,8 +31,8 @@ export interface StartOptions {
   /** Only write the settings. For OpenBot in a container or on another system. */
   manual: boolean;
   yes: boolean;
-  /** Only say what would happen. */
-  plan: boolean;
+  /** An agent runs this, so the user agrees in a window of macOS. */
+  ask: boolean;
 }
 
 const SHARED_TITLE = "OpenBot memory";
@@ -41,7 +42,7 @@ export async function start(options: StartOptions, print: Print): Promise<boolea
   const manual = options.manual || process.platform !== "darwin";
   if (!manual) requireOpenBot();
   if (options.vault && options.private) throw new MemoryError("invalid", "Use --vault or --private, not both.");
-  const questions = process.stdin.isTTY && process.stdout.isTTY && !options.yes ? new Questions() : null;
+  const questions = process.stdin.isTTY && process.stdout.isTTY && !options.yes && !options.ask ? new Questions() : null;
   try {
     const known = configExists();
     const config = known ? loadConfig() : newConfig("none");
@@ -82,9 +83,9 @@ export async function start(options: StartOptions, print: Print): Promise<boolea
       plan.push("OpenBot restarts when no agent works: it opens, closes once more, and opens again. Wait for the second time");
       plan.push('What OpenBot remembers now stays in OpenBot, and connected agents do not see it. You can copy it to Knowz later. "knowz-openbot disconnect" brings it back');
     }
-    print(options.plan ? "This is the plan:" : "\nThis happens now:");
-    for (const line of plan) print(`  - ${line}`);
-    if (options.plan) return true;
+    const steps = plan.map((line) => `  - ${line}`).join("\n");
+    if (options.ask) await askOnScreen(steps);
+    print(`\nThis happens now:\n${steps}`);
     if (questions && !(await questions.yes("\nContinue?"))) throw new MemoryError("invalid", "Stopped. No setting was changed.");
 
     await makeVault?.();
@@ -181,11 +182,11 @@ export async function connectOrLater(print: Print): Promise<boolean | null> {
   const until = await connectLater();
   print(`
 NOT FINISHED YET. An agent works in OpenBot, or worked a short time ago, and a restart would stop it. So the last step waits in the background:
-  - ${WHEN}
+  - Quit OpenBot when your agents are done, and it happens at once. OpenBot opens, closes once more, and opens again. Wait for the second time.
+  - If you do not quit it, it restarts about 10 minutes after the last agent has finished, or 30 minutes with some agents such as Codex.
+  - After that, run this, or ask an agent in a new chat to run it: knowz-openbot doctor
   - If agents work until ${until}, nothing is changed. To stop it before: knowz-openbot connect --cancel
-  - You see the result with: knowz-openbot doctor
-If you are an OpenBot agent, tell the user this and end your turn now. OpenBot stays busy as long as you wait or check.
-After OpenBot has opened again, the user can ask you in a new chat to run: knowz-openbot doctor`);
+If you are an OpenBot agent, send the user these four points word for word, and end your turn now. OpenBot stays busy as long as you wait or check.`);
   return null;
 }
 

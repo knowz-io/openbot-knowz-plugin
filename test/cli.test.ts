@@ -282,7 +282,7 @@ test("account add signs in through the browser, without the Knowz command, and l
   setTimeout(() => (knowz.signIn = { answer: "approved", key: knowz.key }), 1_500);
   const added = await run("account", "add", "--api-url", knowz.address());
   assert.match(added.out, /The code is ABCD-EFGH\.\nhttp:\/\/127\.0\.0\.1:\d+\/link\?user_code=ABCD-EFGH\n/u);
-  assert.match(added.out, /Added the account "openbot": Test workspace \(bot@example\.com\)\. It can open 0 vaults\..*\nIf the account has vaults, the sign-in was limited/u);
+  assert.match(added.out, /Added the account "openbot": Test workspace \(bot@example\.com\)\. It can open 0 vaults\..*\nThat is normal for a new account/u);
   assert.doesNotMatch(added.out, /ukz_/u);
   assert.deepEqual(files(), active);
   const own = join(home, ".knowz/openbot-memory/accounts");
@@ -323,7 +323,7 @@ test("account add signs in through the browser, without the Knowz command, and l
 test("the sign-in of SETUP.md gives an agent the page and the code at once, and waits for the person", async (t) => {
   const { knowz, home, env } = await setUp(t);
   const guide = readFileSync(new URL("../SETUP.md", import.meta.url), "utf8");
-  assert.match(guide, /send the user a message.*\*\*end your turn\*\*.*\n\n- \*\*The address and the code\*\*/u, "the agent has to show both");
+  assert.match(guide, /send the message below.*\*\*end your turn\*\*.*\n\n> 1\. Open this page: \[address\][\s\S]*this code: \*\*\[code\]\*\*/u, "the agent has to show both");
   const command = /```bash\n(.*account add.*?)```/su.exec(guide)![1]!.split("```bash\n").at(-1)!;
   mkdirSync(join(home, "bin"));
   writeFileSync(join(home, "bin/knowz-openbot"), `#!/bin/sh\nexec '${process.execPath}' '${CLI}' "$@" --api-url ${knowz.address()}\n`, { mode: 0o755 });

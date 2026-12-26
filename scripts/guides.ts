@@ -30,7 +30,8 @@ const VERSIONS = {
 };
 const SHOTS: Record<string, string> = {
   icon: "The icon Knowz Memory - OpenBot, a white brain on blue, in the Applications folder.",
-  knows: "The page Knows of an agent in OpenBot, with the memory service Hindsight.",
+  knows: "OpenBot with the settings of the agent Shopper on the right. Under Knows: Memory, Hindsight, and Hindsight server, 127.0.0.1:8791.",
+  market: "The Marketplace of OpenBot with the page Apps and the button Add custom. On the left, under Your apps: Knowz memory of Shopper, knowz-shopper, and the same for two more agents.",
   chart: "The settings page: a chart with one row for each vault and one column for each agent. A mark shows what the agent can do in the vault.",
   vault: "The window of the vault Customers, with the two rules, the name, the protection and the choice for all agents at once.",
   many: "The chart with the boxes of three agents chosen. Above it: 3 chosen, a change for one of them changes all.",

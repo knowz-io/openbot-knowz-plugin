@@ -104,8 +104,8 @@ test("agents of the Mac app remember in the vaults that they are bound to", { sk
   const servers: { url: string }[] = await openbot.call("agent.listMcpServers", "local");
   assert.equal(servers.filter((server) => server.url.includes("/tools/")).length, 2);
 
-  await ask(agents[0], "Remember this: my sister Marisol is allergic to cashews.");
-  await ask(agents[0], "Remember this: our customer Acme signs the contract on Friday.");
+  await ask(agents[0], "Please save in your memory: my sister Marisol is allergic to cashews.");
+  await ask(agents[0], "Please save in your memory: our customer Acme signs the contract on Friday.");
   t.diagnostic(log);
   assert.match(inVault("OpenBot memory"), /cashew/iu);
   assert.match(inVault("Acme"), /Friday/u);

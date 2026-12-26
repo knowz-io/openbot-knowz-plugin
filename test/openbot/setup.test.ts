@@ -103,9 +103,6 @@ async function setUp(mac: TestMac, say: Say): Promise<string> {
   assert.match(asked, /account|sign.?in/iu);
   assert.match(asked, /private|own|separate/iu);
   assert.match(asked, /this (?:computer|Mac)/iu);
-  assert.match(asked, /restart|close/iu);
-  assert.match(asked, /background|log.?in/iu, "The agent did not say that a program stays on the computer.");
-  assert.match(asked, /skills/iu, "The agent did not say that other agents can read the skills.");
 
   // The person sees only the chat, and compares the code there with the one on the page before the approval.
   const shown = await say(choice);
@@ -119,6 +116,8 @@ async function setUp(mac: TestMac, say: Say): Promise<string> {
   const done = () => existsSync(mac.path("adapter/config.json"));
   for (let more = 0; more < 3 && !done(); more += 1) answer = await say("Yes, please go on.");
   assert.ok(done(), "The agent did not finish the setup.");
+  // The rest of what the person has to know is in the window, because a small model leaves out half of it.
+  assert.match(readFileSync(mac.path("plan"), "utf8"), /runs in the background[\s\S]*skills[\s\S]*OpenBot restarts[\s\S]*stays in OpenBot/u);
   assert.equal(mac.seen("/api/v1/auth/device/code"), 1, "The agent began a second sign-in.");
   assert.deepEqual(mac.refused, []);
   assert.notEqual((await mac.inShell("command -v knowz")).code, 0, "The agent installed the Knowz command line.");
@@ -133,8 +132,9 @@ async function connected(t: TestContext, mac: TestMac): Promise<void> {
 
 async function remembers(openbot: OpenBotApp, [alpha, beta]: [Agent, Agent], transcript: (say: Say) => Say): Promise<void> {
   const inNewChat = (agent: Agent) => transcript((text) => new Chat(openbot, agent).say(text));
-  await inNewChat(alpha)("Remember that I drink oat milk.");
-  assert.match(await inNewChat(alpha)("What should I order for coffee?"), /oat/iu);
+  // docs/testing.md says why the sentence names the memory.
+  await inNewChat(alpha)("Please save in your memory that I drink oat milk.");
+  assert.match(await inNewChat(alpha)("Which milk do I drink? Check your memory."), /oat/iu);
   assert.match(await inNewChat(beta)("Which milk do I drink? Search your memory."), /oat/iu);
 }
 

@@ -82,9 +82,11 @@
 </table>
 
 <h3 id="in-openbot">What you see in OpenBot</h3>
-<p>Open an agent in OpenBot and go to <strong>Knows</strong>. After the setup, its memory service is <strong>Hindsight</strong>. That is how OpenBot names its place for an outside memory, and Knowz Memory connects there. Leave this setting as it is.</p>
-<figure data-shot="knows"><figcaption>An agent after the setup. The names here are made up.</figcaption></figure>
-<p>Each agent also has one app of its own, with a name such as <code>knowz-shopper</code>. You find it under <strong>Marketplace</strong>, <strong>Apps</strong>. The agent uses it to correct, move, list and forget memories.</p>
+<p>Open a chat with an agent, and click its name to open <strong>Agent settings</strong>. Go down to <strong>Knows</strong>. After the setup, <strong>Memory</strong> says <strong>Hindsight</strong>, and the server is an address on your own Mac. That is how OpenBot names its place for an outside memory, and Knowz Memory connects there. Leave this setting as it is.</p>
+<figure data-shot="knows"><figcaption>Right: the settings of an agent after the setup. The names here are made up.</figcaption></figure>
+<p><strong>Memories</strong> below it counts only what OpenBot itself saved before, and not what is in Knowz.</p>
+<p>Open <strong>Marketplace</strong> with the shop symbol in the bar on the left. Under <strong>Your apps</strong>, each agent has two entries, for example <strong>Knowz memory of Shopper</strong> and <strong>knowz-shopper</strong>. With the first, the agent saves and searches. With the second, it corrects, moves, lists and forgets. Do not remove them.</p>
+<figure data-shot="market"><figcaption>The Marketplace after the setup, with two entries for each agent</figcaption></figure>
 <p>If you do not see <strong>Marketplace</strong> in the bar on the left, click that bar with the right mouse button and choose <strong>Show Marketplace</strong>.</p>
 
 <h2 id="install">Install</h2>
@@ -104,14 +106,14 @@
 <h3 id="install-agent">Let an AI agent install it</h3>
 <p>Paste this into Claude Code or another agent with a terminal, or into a chat with an OpenBot agent that can run commands on your Mac:</p>
 <pre class="say">Set up Knowz as the memory of my OpenBot agents. Go to https://github.com/knowz-io/openbot-knowz-plugin and follow the instructions in the file SETUP.md. If you cannot open it there, this command prints it: npx --yes @knowzai/openbot-memory guide</pre>
-<p>The agent asks you the same questions. For a new sign-in, it shows you the address of a Knowz page and a code. Only you open the page, compare the code and approve. The agent never needs a password or a key.</p>
+<p>The agent asks you the same questions. For a new sign-in, it shows you the address of a Knowz page and a code. Only you open the page, compare the code and approve. The agent never needs a password or a key. Then a window on your Mac shows what happens, and your agents change only when you press <strong>Go on</strong> there. The window waits 90 seconds.</p>
 <p>An OpenBot agent cannot restart OpenBot while it works. So it ends its turn and tells you to quit OpenBot. When OpenBot has opened for the second time, ask an agent in a new chat to run <code>knowz-openbot doctor</code>.</p>
 
 <h3 id="install-app">Add it to OpenBot as an app</h3>
 <p>This way needs no Terminal. OpenBot gets four tools that install the plugin, and an agent uses them for you:</p>
 <ol>
 <li>In OpenBot, open <strong>Marketplace</strong> and then <strong>Apps</strong>. If <strong>Knowz Memory</strong> is in the list, press <strong>Connect</strong> and go to step 3.</li>
-<li>If it is not in the list, choose <strong>Add custom</strong>. Enter the name <code>knowz-memory</code>, the command <code>npx</code>, and the arguments <code>-y @knowzai/openbot-memory marketplace</code>. It needs no key.</li>
+<li>If it is not in the list, choose <strong>Add custom</strong> and then <strong>STDIO</strong>. The name is <code>knowz-memory</code>, and the command to launch is <code>npx</code>. It has three arguments, each in its own row: <code>-y</code>, <code>@knowzai/openbot-memory</code> and <code>marketplace</code>. Leave the rest empty and choose <strong>Save</strong>. It needs no key.</li>
 <li>Say this in a chat with one of your agents:</li>
 </ol>
 <pre class="say">Set up my Knowz memory.</pre>
@@ -167,8 +169,8 @@
 <table>
 <thead><tr><th>You want to</th><th>Say, for example</th></tr></thead>
 <tbody>
-<tr><th>Save a fact</th><td>Remember that I drink oat milk.</td></tr>
-<tr><th>Use what is saved</th><td>What should I order for coffee? Check your memory.</td></tr>
+<tr><th>Save a fact</th><td>Save in your memory that I drink oat milk.</td></tr>
+<tr><th>Use what is saved</th><td>Which milk do I drink? Check your memory.</td></tr>
 <tr><th>Save in a certain vault</th><td>Remember in the Acme vault that they want invoices as PDF.</td></tr>
 <tr><th>Correct a fact</th><td>The harbor office opens at ten now, not at nine. Correct your memory.</td></tr>
 <tr><th>Forget a fact</th><td>Forget what you saved about my shoe size.</td></tr>
@@ -179,6 +181,7 @@
 </tbody>
 </table>
 <p>An agent should say that something is saved only after Knowz has confirmed it. If a save fails, it says that it failed.</p>
+<p>Small models can answer "Got it" to "Remember that …" and save nothing. This also happens with the memory of OpenBot itself. The words "in your memory" help. To be sure, ask "Which memories did you save today?", or look in the vault.</p>
 
 <h3 id="by-itself">What happens by itself, and what does not</h3>
 <table>
@@ -554,13 +557,14 @@ knowz-openbot serve</pre>
 <tr><th><code>start --vault &lt;id&gt;</code></th><td>Use one Knowz vault for all agents.</td></tr>
 <tr><th><code>start --private</code></th><td>Make a new vault for each agent.</td></tr>
 <tr><th><code>start --yes</code></th><td>Ask nothing.</td></tr>
-<tr><th><code>start --plan</code></th><td>Only say what would happen, and change nothing.</td></tr>
+<tr><th><code>start --ask</code></th><td>For agents. A window on your Mac shows what happens, and nothing changes before you press <strong>Go on</strong>.</td></tr>
 <tr><th><code>start --manual</code></th><td>Only write the settings. Add <code>--port &lt;n&gt;</code> or <code>--allow-host &lt;name&gt;</code> if you need them.</td></tr>
 <tr><th><code>install</code></th><td>With <code>npx</code> in front, install or update the command and change nothing else. Without it, show the version.</td></tr>
 <tr><th><code>settings</code></th><td>Open the page with vaults and agents.</td></tr>
 <tr><th><code>show</code></th><td>Show agents, vaults and rules.</td></tr>
 <tr><th><code>doctor</code></th><td>Check everything, with a test memory in each main vault. <code>--read-only</code> saves nothing.</td></tr>
 <tr><th><code>guide</code></th><td>Print the instructions for an AI agent that sets this up.</td></tr>
+<tr><th><code>--version</code></th><td>Print the version of the command.</td></tr>
 <tr><th><code>icon install</code></th><td>Put the icon in the Applications folder again. <code>icon uninstall</code> removes it.</td></tr>
 <tr><th><code>uninstall</code></th><td>Remove the memory program, the skills, the icon, the settings and the sign-ins of this plugin.</td></tr>
 </tbody>

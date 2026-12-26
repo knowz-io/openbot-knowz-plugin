@@ -30,9 +30,9 @@ The command asks where your agents should remember, and whether they share one m
 
 > Set up Knowz as the memory of my OpenBot agents. Go to https://github.com/knowz-io/openbot-knowz-plugin and follow the instructions in the file SETUP.md. If you cannot open it there, this command prints it: `npx --yes @knowzai/openbot-memory guide`
 
-**Or add it to OpenBot as an app.** Open **Marketplace**, **Apps**, **Add custom**. Choose the type that starts a command, with the command `npx` and the arguments `-y @knowzai/openbot-memory marketplace`. Then tell an agent: "Set up my Knowz memory." It needs no key.
+**Or add it to OpenBot as an app.** Open **Marketplace**, **Apps**, **Add custom**. Choose **STDIO**, the command `npx`, and three arguments, each in its own row: `-y`, `@knowzai/openbot-memory` and `marketplace`. Then tell an agent: "Set up my Knowz memory." It needs no key.
 
-An agent asks you the same questions. For a new sign-in, it shows you the address of a Knowz page and a code. Open the page, compare the code with the one there, and approve it yourself. The agent never does that for you, and it never needs a password or a key.
+An agent asks you the same questions. For a new sign-in, it shows you the address of a Knowz page and a code. Open the page, compare the code with the one there, and approve it yourself. The agent never does that for you, and it never needs a password or a key. Then a window on your Mac shows what happens. Your agents change only when you press **Go on** there.
 
 ### What the installation does
 
@@ -45,7 +45,7 @@ An agent asks you the same questions. For a new sign-in, it shows you the addres
 
 You do not need the Knowz command line. If you use it already, you can choose one of its sign-ins for your agents.
 
-Try it: tell one agent "Remember that I drink oat milk", and then ask "What should I order for coffee?" in a new chat. `knowz-openbot doctor` checks every part.
+Try it: tell one agent "Save in your memory that I drink oat milk", and then ask "Which milk do I drink? Check your memory." in a new chat. `knowz-openbot doctor` checks every part.
 
 ### Where to find it in OpenBot
 

@@ -56,7 +56,7 @@ const USAGE = `knowz-openbot ${VERSION}: Knowz as the memory of OpenBot agents
     --account <account>                  The Knowz account: a sign-in name, an email or a workspace
     --vault <id> | --private             One Knowz vault for all agents, or a new one for each agent
     --yes                                Ask nothing
-    --plan                               Only say what would happen
+    --ask                                For agents: ask the user in a window of macOS
     --manual [--port <n>] [--allow-host <name>]   Only write the settings, for OpenBot in a container
   install                                Install this command, or update it. With npx, start does that too
   settings                               Open the page where you choose vaults and rules for each agent
@@ -97,6 +97,7 @@ const USAGE = `knowz-openbot ${VERSION}: Knowz as the memory of OpenBot agents
   icon install | uninstall               Put an icon in the Applications folder that opens the settings (macOS)
   skill install | uninstall              Add the Knowz skills to ~/.agents/skills
   guide                                  Print the instructions for an AI agent that sets this up for you
+  --version                              Print the version of this command
   uninstall                              Remove the service, the skills and the settings
 
 show, accounts and vaults also take --json. A new key goes to the clipboard. Use --print-key to print it instead.`;
@@ -122,7 +123,7 @@ async function main(argv: string[]): Promise<void> {
       port: { type: "string" },
       "allow-host": { type: "string", multiple: true },
       yes: { type: "boolean", short: "y", default: false },
-      plan: { type: "boolean", default: false },
+      ask: { type: "boolean", default: false },
       "api-url": { type: "string" },
       "mcp-url": { type: "string" },
       route: { type: "string" },
@@ -214,7 +215,7 @@ async function main(argv: string[]): Promise<void> {
       }
       const [{ label }, vaults] = await Promise.all([openAccount(profile), storeFor(profile).listVaults()]);
       print(`Added the account "${profile}": ${label}. It can open ${vaults.length === 1 ? "one vault" : `${vaults.length} vaults`}. Use it with --account ${profile}, or on the settings page.`);
-      if (vaults.length === 0) print("If the account has vaults, the sign-in was limited to none of them. Then run account add again, and choose the vaults on the Knowz page.");
+      if (vaults.length === 0) print("That is normal for a new account: the setup makes the first vault, so go on. Only if you know that the account has vaults, the choice on the Knowz page was No vaults, and a new sign-in is needed.");
       return;
     }
     case "account renew": {

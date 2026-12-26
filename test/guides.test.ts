@@ -18,12 +18,12 @@ test("the guides in docs/guides are made from their texts and say the version of
 });
 
 test("every command in the guides exists, and the manual has every command", () => {
-  const lines = usage.split("\n").filter((line) => /^ {2}[a-z]/u.test(line));
+  const lines = usage.split("\n").filter((line) => /^ {2}[a-z-]/u.test(line));
   const manual = plain(source("manual"));
   const [reference] = source("manual").split('<h2 id="commands">')[1]!.split('<h2 id="tools">');
   const written = [
     ...[...texts.matchAll(/<(code|pre)>([\s\S]*?)<\/\1>/gu)].flatMap((match) => plain(match[2]!).split("\n")).flatMap((line) => (line.startsWith("knowz-openbot ") ? [line.slice(14)] : [])),
-    ...[...reference!.matchAll(/<th><code>([a-z].*?)<\/code>/gu)].map((match) => plain(match[1]!)),
+    ...[...reference!.matchAll(/<th><code>((?:[a-z]|--version).*?)<\/code>/gu)].map((match) => plain(match[1]!)),
   ];
   assert.ok(written.length > 60);
   for (const command of written) {

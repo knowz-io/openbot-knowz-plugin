@@ -67,7 +67,8 @@ test("an agent sets up everything with the app from the Marketplace", { skip: re
 
   openbot = await OpenBotApp.start();
   assert.match(await say(entry.prompts[2].text, new Chat(openbot, alpha)), /works|working|ok/iu);
-  await say("Remember that I drink oat milk.", new Chat(openbot, alpha));
+  // docs/testing.md says why the sentence names the memory.
+  await say("Please save in your memory that I drink oat milk.", new Chat(openbot, alpha));
   assert.match(await say("Which milk do I drink? Search your memory.", new Chat(openbot, beta)), /oat/iu);
   assert.ok([...mac.knowz.items.values()].some((item) => JSON.stringify(item).includes("oat")), "The memory is not in Knowz.");
 });

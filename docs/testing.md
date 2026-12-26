@@ -56,12 +56,15 @@ They start OpenBot in a new profile that they remove at the end, also the folder
 
 `marketplace.test.ts` adds `openbot/plugin.json` to OpenBot as an app, and says to an agent only what a person would say. OpenBot starts an app that you add by hand with the `npx` of your Mac, and one from its own list with its own Bun. The tools must work with both. To test them with Bun, take the one of your OpenBot or another: `OPENBOT_TEST_BUN=<path to bun> node --test test/marketplace.test.ts`.
 
+The tests say "save in your memory" and not only "remember". With OpenBot 0.96.3 and a small model (Qwen3-Coder-Next), "Remember that …" got the answer "Got it" and no save, in 9 of 9 chats with Knowz and in 4 of 4 with the memory of OpenBot itself. For the same reason, a question ends with "Check your memory". The agents of these tests also read the instructions for all projects in your home folder, such as `~/.claude/CLAUDE.md`, because OpenBot and opencode do.
+
 What these tests play:
 
 - **The person**: a few short answers, and quitting OpenBot. The person opens the page and approves the sign-in only after the address and the code are in the message of the agent.
 - **npm**: `test/registry.ts` has this package as it is in this folder, and sends every other request to npm. So `setup.test.ts` needs the network, and it reads `SETUP.md` with the `guide` command or from GitHub.
 - **Knowz**: `test/fake-knowz.ts`, also for the sign-in.
 - **The keychain**: an encrypted file. So no test sees the question of macOS.
+- **The window** that asks before OpenBot changes: a stand-in for `osascript` that keeps the text and presses **Go on**. The window itself is only checked by hand.
 - **Opening OpenBot again** at the end, because the plugin does not do that for a separate profile. So this last step, with `open`, is only checked by hand.
 
 The model decides what the agent runs, so its shell is sealed with `sandbox-exec`. It cannot read your home folder, use the keychain, or reach your own adapter. It starts login services only through a check that lets those of the test pass. The test tries all of that first, and stops if something is open.
