@@ -7,7 +7,9 @@ description: Use Knowz as your memory in OpenBot. Read this when the user asks y
 
 Your memory is in Knowz. OpenBot can call it Hindsight, because it uses the same connection type.
 
-The user decides which Knowz vaults you have, and what belongs in each one. If you have the tools `knowz_memory_save` and `knowz_memory_search`, you have more than one vault, and their descriptions list your vaults and rules. If you do not have them, you have one vault, and nothing to choose.
+The user decides which Knowz vaults you have, and what belongs in each one. If the descriptions of the tools `knowz_memory_save` and `knowz_memory_search` list vaults, you have more than one, and the rules are there. If they do not, you have one vault, and nothing to choose.
+
+If you do not find `openbot.remember` or `openbot.search_memories`, use `knowz_memory_save` and `knowz_memory_search`. They use the same memory.
 
 ## Search
 
@@ -30,6 +32,8 @@ Call `openbot.remember` when the user asks, or when you learn a lasting fact: a 
 Search first. If the fact is already there with old content, correct it instead.
 
 With more than one vault, call `knowz_memory_save` in place of `openbot.remember`, and name the vault whose rule fits the fact. If none fits, use your main vault. Tell the user in a few words where you saved it. If you did call `openbot.remember`, the fact is in your main vault. Its answer lists the other vaults: when one fits better, call `knowz_memory_move`.
+
+Say that a fact is saved only after the answer of the tool says so. If you call the tool from code, wait for it with `await` and return its answer: a call that nobody waits for is stopped, and saves nothing.
 
 Do not save passwords, keys, whole conversations or facts that matter only today.
 

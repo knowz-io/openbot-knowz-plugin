@@ -255,7 +255,7 @@ main > .legal { margin-top: 5rem; }
 <section class="part"><h3 id="install-app">Add it to OpenBot as an app</h3><p>This way needs no Terminal. OpenBot gets four tools that install the plugin, and an agent uses them for you:</p>
 <ol>
 <li>In OpenBot, open <strong>Marketplace</strong> and then <strong>Apps</strong>. If <strong>Knowz Memory</strong> is in the list, press <strong>Connect</strong> and go to step 3.</li>
-<li>If it is not in the list, choose <strong>Add custom</strong> and then <strong>STDIO</strong>. The name is <code>knowz-memory</code>, and the command to launch is <code>npx</code>. It has three arguments, each in its own row: <code>-y</code>, <code>@knowzai/openbot-memory</code> and <code>marketplace</code>. Leave the rest empty and choose <strong>Save</strong>. It needs no key.</li>
+<li>If it is not in the list, choose <strong>Add custom</strong> and then <strong>STDIO</strong>. The name is <code>knowz-setup</code>, and the command to launch is <code>npx</code>. It has three arguments, each in its own row: <code>-y</code>, <code>@knowzai/openbot-memory</code> and <code>marketplace</code>. Leave the rest empty and choose <strong>Save</strong>. It needs no key.</li>
 <li>Say this in a chat with one of your agents:</li>
 </ol>
 <pre class="say">Set up my Knowz memory.</pre>
@@ -313,7 +313,7 @@ main > .legal { margin-top: 5rem; }
 </tbody>
 </table>
 <p>An agent should say that something is saved only after Knowz has confirmed it. If a save fails, it says that it failed.</p>
-<p>Small models can answer "Got it" to "Remember that …" and save nothing. This also happens with the memory of OpenBot itself. The words "in your memory" help. To be sure, ask "Which memories did you save today?", or look in the vault.</p></section>
+<p>Small models can answer "Got it" or "Saved" to "Remember that …" and save nothing. This also happens with the memory of OpenBot itself. The words "in your memory" help. To be sure, ask "Which memories did you save today?", or look in the vault.</p></section>
 <section class="part"><h3 id="by-itself">What happens by itself, and what does not</h3><table>
 <tbody>
 <tr><th scope="row">Always</th><td>When a connected agent saves or searches a memory, that goes to Knowz and never to the memory of OpenBot.</td></tr>
@@ -678,8 +678,8 @@ knowz-openbot serve</pre>
 <tbody>
 <tr><th scope="row"><code>remember</code></th><td>Save a fact to the main vault.</td></tr>
 <tr><th scope="row"><code>search_memories</code></th><td>Search up to four vaults.</td></tr>
-<tr><th scope="row"><code>knowz_memory_save</code></th><td>Save to a vault by name. Only an agent that can write to more than one vault has it.</td></tr>
-<tr><th scope="row"><code>knowz_memory_search</code></th><td>Search vaults by name. Only an agent with more than one vault has it.</td></tr>
+<tr><th scope="row"><code>knowz_memory_save</code></th><td>Save a memory. An agent that can write to more than one vault names the vault.</td></tr>
+<tr><th scope="row"><code>knowz_memory_search</code></th><td>Search the memory. An agent with more than one vault can name the vaults.</td></tr>
 <tr><th scope="row"><code>knowz_memory_read</code></th><td>Read all of a long note.</td></tr>
 <tr><th scope="row"><code>knowz_memory_correct</code></th><td>Change a memory, or one part of a long note.</td></tr>
 <tr><th scope="row"><code>knowz_memory_forget</code></th><td>Delete a memory.</td></tr>
@@ -689,7 +689,7 @@ knowz-openbot serve</pre>
 <tr><th scope="row"><code>knowz_memory_settings</code></th><td>Open the settings page in your browser. The agent does not get the link.</td></tr>
 </tbody>
 </table></section>
-<section class="part"><h3 id="setup-tools">The tools of the app that sets it up</h3><p>These belong to the app <strong>Knowz Memory</strong>, if you <a href="#install-app">added it to OpenBot</a>. An agent may use the second and the third only when you ask for it.</p>
+<section class="part"><h3 id="setup-tools">The tools of the app that sets it up</h3><p>These belong to the app <strong>Knowz Memory</strong>, if you <a href="#install-app">added it to OpenBot</a>. An agent may use the second and the third only when you ask for it. After the setup, a new chat does not have these two any more.</p>
 <table class="commands">
 <thead><tr><th scope="col">Tool</th><th scope="col">What it does</th></tr></thead>
 <tbody>

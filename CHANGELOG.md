@@ -4,9 +4,10 @@
 
 - **On npm.** The install command is now `npx --yes @knowzai/openbot-memory start`.
 - **An icon in the Applications folder.** "Knowz Memory - OpenBot" opens the settings page, because OpenBot has no place where a plugin can show one. `start` puts it there, `uninstall` removes it, and `icon install` and `icon uninstall` do only that.
-- **An app for OpenBot.** `marketplace` starts four tools with which an OpenBot agent sets up the memory, checks it and opens its settings. A window shows you the plan first, and nothing changes without your click. It needs no key. Add it under Marketplace, Apps, and tell an agent: "Set up my Knowz memory."
+- **An app for OpenBot.** `marketplace` starts four tools with which an OpenBot agent sets up the memory, checks it and opens its settings. A window shows you the plan first, and nothing changes without your click. It needs no key. After the setup, a new chat has only the two tools that are still of use. Add it under Marketplace, Apps, and tell an agent: "Set up my Knowz memory."
 - When an agent does the setup, a window on the Mac shows what happens, and nothing changes in OpenBot before you press **Go on**. That is the new option `start --ask`.
 - Until an agent is connected, a new answer to the questions of `start --account` replaces the one before.
+- Every agent now has the tools `knowz_memory_save` and `knowz_memory_search`, also with one vault. Some models did not find the tools of OpenBot, and said that nothing can be saved.
 - After the sign-in to a new account, which has no vault yet, the message says that this is normal.
 - `--version` is in the help.
 - `uninstall` goes on when macOS does not let it remove the icon, and says what to delete. When npm may not write to its folder, the message says how to go on.
