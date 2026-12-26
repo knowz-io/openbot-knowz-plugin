@@ -164,6 +164,8 @@ test("an agent sets up the memory with the tools of the Marketplace", { skip: pr
   assert.ok(existsSync(path("Applications/Knowz Memory - OpenBot.app/Contents/Resources/icon.icns")));
   assert.equal(npm().length, 1, "the command is there already");
   assert.match((await use("setup")).text, /^wait {2}connection[\s\S]*end your turn/mu);
+  assert.match((await use("sign_in", { user_said: "I approved it." })).text, /when OpenBot restarts, and nothing is left to do/u);
+  assert.equal(knowz.requests.filter((request) => request.path.endsWith("/device/code")).length, 1, "a finished setup needs no second sign-in");
   await promisify(execFile)(path("npm/bin/knowz-openbot"), ["agent", "add", "helper", "--print-key"], { env: { ...own, PATH: "/usr/bin:/bin" } });
   const refused = await use("connect", { account, memory: "shared" });
   assert.equal(refused.failed, true);

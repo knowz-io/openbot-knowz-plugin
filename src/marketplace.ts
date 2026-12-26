@@ -159,6 +159,9 @@ async function signIn(startOver: boolean): Promise<string> {
   }
   // The command asks Knowz every few seconds, and the user can have approved a moment ago.
   for (const end = Date.now() + APPROVED_MS; before?.pid && !before.account && Date.now() < end; before = lastSignIn()) await pause(500);
+  if (before?.account && configExists() && loadConfig().profile === before.account) {
+    return `The agents get the account "${before.account}" when OpenBot restarts, and nothing is left to do here. Tell the user to quit OpenBot when the agents are done, or to wait. Then end your turn. Only if the user wants a different account, call this again with start_over.`;
+  }
   if (before?.account) {
     return `The sign-in worked, but nothing is connected yet. Do not write to the user now. Call knowz_memory_connect with the account "${before.account}", and with shared or private as the user chose. If Knowz refuses to make a vault there, ask the user for the ID of one that exists, and give it as vault_id.`;
   }
@@ -253,7 +256,6 @@ async function connect({ account, memory, vault_id }: { account: string; memory:
   const args = ["start", "--ask", "--account", name, ...(vault_id ? ["--vault", vault_id] : memory === "private" ? ["--private"] : [])];
   // An agent asked for this, so OpenBot does not close before that agent is done.
   const done = succeed(await runCommand({ ...env, OPENBOT_AGENT_PROCESS: "1" }, args));
-  rmSync(signInPath(), { force: true });
   return `${done}\n\nSend the user the points about the restart, word for word, and say that the user can ask in a new chat after it: "Does the Knowz memory work now?" Then end your turn. Do not say that it works before knowz_memory_setup says so.`;
 }
 
