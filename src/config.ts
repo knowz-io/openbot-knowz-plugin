@@ -24,6 +24,24 @@ export const Rule = z
 
 const Profile = z.string().min(1).max(64);
 
+/** What Knowz makes from a new memory. The note itself is always there, and search by words always finds it. */
+const Processing = z.strictObject({
+  /** Chunks and the search index, which search by meaning needs. */
+  index: z.boolean().default(true),
+  summary: z.boolean().default(false),
+  /** People, places and topics, with their links to other notes. */
+  graph: z.boolean().default(false),
+});
+export type Processing = z.infer<typeof Processing>;
+
+/** What a vault gets when nobody chooses. A memory is a fact in one or two sentences, so a summary of it says nothing new. */
+export const USUAL: Readonly<Processing> = Processing.parse({});
+
+/** In words, for people and for agents. Empty when Knowz makes nothing. */
+export function madeFrom({ index, summary, graph }: Processing): string {
+  return [index && "chunks and search index", summary && "summary", graph && "graph"].filter(Boolean).join(", ");
+}
+
 /** The parts of the settings that the settings page also uses. */
 export const ConfigParts = {
   /** The Knowz account for new vaults, as the name of a profile of the Knowz command line. */
@@ -38,6 +56,7 @@ export const ConfigParts = {
       children: z.boolean().default(false),
       /** No agent can change this vault, whatever its own line says. */
       protected: z.boolean().default(false),
+      processing: Processing.prefault({}),
       /** What belongs in this vault, and when to look in it. Agents read both. */
       save: Rule.default(""),
       search: Rule.default(""),

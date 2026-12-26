@@ -171,7 +171,7 @@ function laterRow({ profile, label }) {
 }
 
 /** What agents cannot do in the vaults of an account, by the way in which it is connected. */
-const LACKS = { meaning: "Search is by words only", forget: "Agents cannot forget a memory here", origins: "Old memories of OpenBot cannot go here" };
+const LACKS = { meaning: "Search is by words only", forget: "Agents cannot forget a memory here", origins: "Old memories of OpenBot cannot go here", processing: "No summary and no graph", steps: "Summary and graph only together" };
 
 function accountRows(account) {
   const words = view.query.toLowerCase().split(/\s+/).filter(Boolean);
@@ -291,11 +291,19 @@ function openVault(vaultId) {
     name.value = line.name;
   };
   const nameNote = make("span", { className: "problem", role: "alert" });
-  const check = (key, on, text, note, disabled = false) => {
-    const box = make("input", { type: "checkbox", checked: line[key], disabled });
-    box.onchange = () => { on(box.checked); again(); };
+  const check = (key, on, text, note, disabled = false, checked = line[key]) => {
+    const box = make("input", { type: "checkbox", checked, disabled, data: { key } });
+    box.onchange = () => { on(box.checked); again(); $("dialog").querySelector(`[data-key="${key}"]`)?.focus(); };
     return make("label", { className: "check" }, box, make("span", {}, text, make("span", { className: "quiet" }, ` ${note}`)));
   };
+  const together = account?.lacks.includes("steps") ?? false;
+  const step = (key, text, note, disabled) => check(key, (on) => rules.setStep(line, key, on, together), text, note, disabled, line.processing[key]);
+  const made = account?.lacks.includes("processing") ? null : make("fieldset", { className: "steps" }, make("legend", {}, "What Knowz makes from new memories"),
+    step("index", "Chunks and search index.", "Agents find a memory by its meaning. Without this, they find it only by its words.", together),
+    step("summary", "Summary.", "A short text about each memory, and tags. It helps with long ones."),
+    step("graph", "Graph.", "People, places and topics, and how the memories belong together."),
+    quiet(`The summary and the graph use the AI of your Knowz plan, and a plan without AI leaves them out.${together ? " By MCP they have one switch, and the search index is always on." : ""}`),
+    together ? null : quiet("Memories that are there already stay as they are. To do the same with them, save, then run ", command(`vault process ${line.name}`), "."));
   const needed = rules.isMain(draft, line.name);
   const below = (account?.vaults ?? []).filter((entry) => entry.parentId?.toLowerCase() === vault.id.toLowerCase()).length;
   openDialog(vault.name, [where,
@@ -304,6 +312,7 @@ function openVault(vaultId) {
     make("label", {}, "Name that agents use", name, nameNote),
     check("protected", (on) => rules.protect(draft, line, on), "Protected.", needed ? "It is the main vault of an agent, so it stays open." : "Agents can read it, and none can change it. That also counts for the vaults below it that have no rules of their own.", needed),
     check("children", (on) => { line.children = on; }, "Include the vaults below it.", `Agents get the same access there, also to ones made later. ${below ? `Now there ${below === 1 ? "is" : "are"} ${below}` : "There are none now"}.`),
+    made,
     everybody,
     needed ? null : make("div", {}, button("Remove its rules and all access", () => { rules.removeLine(draft, line.name); $("dialog").close(); }, { className: "plain" })),
   ], "Done");

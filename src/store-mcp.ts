@@ -1,6 +1,7 @@
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import { type CallToolResult, ErrorCode, McpError } from "@modelcontextprotocol/sdk/types.js";
+import { type Processing, USUAL } from "./config.ts";
 import { checkedApiUrl, serverOf } from "./credentials.ts";
 import { MemoryError, UNCHANGED } from "./errors.ts";
 import { asList, asRecord, parseJson, sameId, text } from "./helpers.ts";
@@ -30,7 +31,7 @@ interface Session {
 /** The part of the MCP tools of Knowz that memory needs. The answers are data for this program, and no agent sees their words. */
 class KnowzMcp implements MemoryStore {
   readonly route = "mcp";
-  readonly lacks = ["forget", "origins"] as const;
+  readonly lacks = ["forget", "origins", "steps"] as const;
   readonly #profile: string;
   readonly #timeoutMs: number;
   readonly #tokens: McpTokens;
@@ -77,10 +78,10 @@ class KnowzMcp implements MemoryStore {
   }
 
   /** The tool takes no path and no mark of its own, so a repeated call would make a second note. */
-  async createItem(vaultId: string, title: string, content: string, origin?: Origin): Promise<string> {
+  async createItem(vaultId: string, title: string, content: string, origin?: Origin, processing: Processing = USUAL): Promise<string> {
     if (origin) throw new MemoryError("unsupported", `Knowz keeps no mark over MCP that says where a note came from. ${UNCHANGED}`);
     try {
-      const reply = await this.#call("create_knowledge", { title, content, vaultId, knowledgeType: "Note", enrichment: false }, true);
+      const reply = await this.#call("create_knowledge", { title, content, vaultId, knowledgeType: "Note", enrichment: enriched(processing) }, true);
       return requiredId(goodAnswer(reply).id);
     } catch (error) {
       const unclear = error instanceof MemoryError && ["network", "timeout", "server"].includes(error.kind);
@@ -102,9 +103,9 @@ class KnowzMcp implements MemoryStore {
   }
 
   /** An answer of "partial" or "failed" only means that Knowz kept something else than it was sent. The caller reads the note back. */
-  async updateItem(id: string, { title, content, vaultId }: { title?: string; content?: string; vaultId?: string }): Promise<void> {
+  async updateItem(id: string, { title, content, vaultId }: { title?: string; content?: string; vaultId?: string }, processing: Processing = USUAL): Promise<void> {
     // The tool switches the processing of a note on or off with each new text. A note that has a summary keeps it up to date.
-    const enrichment = content !== undefined && text(goodAnswer(await this.#call("get_knowledge_item", { id })).summary) !== "";
+    const enrichment = content !== undefined && (enriched(processing) || text(goodAnswer(await this.#call("get_knowledge_item", { id })).summary) !== "");
     await this.#data("update_knowledge", { id, title, content, vaultId, enrichment });
   }
 
@@ -113,6 +114,14 @@ class KnowzMcp implements MemoryStore {
   }
 
   async listOrigins(_id?: string): Promise<Map<string, string>> {
+    throw new MemoryError("unsupported", `Knowz keeps no mark over MCP that says where a note came from. ${UNCHANGED}`);
+  }
+
+  async process(_id: string, _processing: Processing): Promise<void> {
+    throw new MemoryError("unsupported", `Knowz cannot process a note again over MCP. ${UNCHANGED}`);
+  }
+
+  async listOwn(_vaultId: string): Promise<string[]> {
     throw new MemoryError("unsupported", `Knowz keeps no mark over MCP that says where a note came from. ${UNCHANGED}`);
   }
 
@@ -245,6 +254,9 @@ class Refused extends Error {
 const NO_TOOL = 501;
 const unreadable = () => new MemoryError("server", "Knowz sent an answer that the adapter cannot read.");
 const wordsOf = (line: string): string[] => line.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [];
+
+/** The tools have one switch for the summary and the graph together. Chunks and the search index are always there. */
+const enriched = ({ summary, graph }: Processing): boolean => summary || graph;
 
 /**
  * A tool of Knowz also reports most failures as a normal result: with the HTTP status of the server behind it,

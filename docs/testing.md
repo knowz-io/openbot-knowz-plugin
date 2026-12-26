@@ -15,7 +15,7 @@ export KNOWZ_TEST_API_KEY=...
 npm run test:live
 ```
 
-With `KNOWZ_TEST_API_KEY_2`, the key of a second account, one more test lets an agent use both accounts. With `KNOWZ_TEST_USER_TOKEN`, a signed-in session of the first account, the test signs in for one vault only and checks that the server refuses the others. It approves that sign-in itself, so use this only with a test server.
+`processing.test.ts` waits for summaries and the graph, so its account needs a Knowz plan with AI. With `KNOWZ_TEST_API_KEY_2`, the key of a second account, one more test lets an agent use both accounts. With `KNOWZ_TEST_USER_TOKEN`, a signed-in session of the first account, the test signs in for one vault only and checks that the server refuses the others. It approves that sign-in itself, so use this only with a test server.
 
 `ROUTE_RESULTS=1` before a run writes its results to `docs/route-results`, and `KNOWZ_TEST_SERVER_NAME` says there which server it was. Then `node scripts/route-results.ts` writes the page.
 

@@ -17,6 +17,8 @@ Save, search by words and by meaning, read, list, correct, and move to another v
 | A save that is safe to repeat | The same tool makes a second note when it is called again. The program does not repeat it, says that the save is not confirmed, and compares titles before the next save | The same field, with one note for each value |
 | The day of the last change in a list | `list_matching_items` gives only the day of the first save, and that is the order | `updatedAt` in the answer, and an order by it |
 | The reason of a change | `update_knowledge` takes none, so the versions in Knowz do not name the agent | A field for it |
+| Only a summary, or only the graph | `create_knowledge` has one switch for both, and none for the search index | The plan with single steps that the direct way sends |
+| Processing of notes that are there already | No tool starts it, and none lists the notes of this program | A tool for it, and the field for the path |
 | Vaults that are only for reading | `list_vaults` does not say if the user can write. A save there is refused | A field for the access |
 | A sign-in for some vaults only | The page has no choice of vaults. The program gets every vault of the user | The choice that the page of the direct way has |
 | The name of the workspace | The sign-in gives only the user and the email, and no email that is not verified | A field for it |

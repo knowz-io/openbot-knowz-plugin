@@ -1,7 +1,11 @@
 # Changelog
 
-## Not released yet
+## 0.9.0
 
+- **You choose what Knowz makes from memories.** Each vault now has a choice for chunks and the search index, for a summary and for the graph. It is in the window of the vault on the settings page, and in `vault add` and `vault set` with `--summary`, `--graph` and `--no-index`. Before, every memory had chunks and the search index and nothing else, and no setting said so. Without a choice, that stays.
+- **`vault process <name>`** does the same with the memories of agents that are there already. It shows how many there are and asks first. Notes that people wrote stay as they are.
+- A memory that an agent moves to a vault with more steps gets those steps too.
+- `knowz_memory_status` and `show` say what Knowz makes in each vault, so an agent does not guess why a memory has no summary.
 - **An update of OpenBot does not stop the setup any more.** When OpenBot installed its own update at the moment of the restart, two copies of OpenBot opened at the same time, and the last step ended with "OpenBot closed before it was set up". Now this step waits until the update is done, and then goes on by itself.
 - **The restart comes by itself again.** After somebody dragged something in its window, OpenBot keeps a small program for the taps of the trackpad. The setup took it for an agent that works, and waited until somebody quit OpenBot.
 

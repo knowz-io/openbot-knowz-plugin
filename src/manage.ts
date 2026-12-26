@@ -7,10 +7,12 @@ import {
   MAX_RULE_CHARS,
   newAgent,
   newAgentKey,
+  type Processing,
   profilesOf,
   readPins,
   readSeen,
   saveConfig,
+  USUAL,
   type VaultConfig,
   writeSeen,
 } from "./config.ts";
@@ -21,7 +23,7 @@ import { MemoryError } from "./errors.ts";
 import { sameId } from "./helpers.ts";
 import { cancelLater, refuseWhileWaiting } from "./later.ts";
 import { OpenBotApp, OpenBotBusy, openBotBusy, openOpenBot, quitOpenBot, requireOpenBot } from "./openbot-app.ts";
-import { type MemoryStore, storeFor } from "./store.ts";
+import { type Ability, type MemoryStore, storeFor } from "./store.ts";
 import type { Vault } from "./knowz-api.ts";
 
 /** What the commands and the guided setup share. */
@@ -43,11 +45,14 @@ export interface NewVault {
   children?: boolean;
   /** Without it, a vault below a protected one is protected too. */
   protected?: boolean;
+  processing?: Partial<Processing>;
 }
 
 /** Puts a Knowz vault in the list of `config`, which the caller saves. */
 export async function addVault(config: AdapterConfig, wanted: NewVault, print: Print): Promise<VaultConfig> {
   const api = storeFor(wanted.profile);
+  const processing = { ...USUAL, ...wanted.processing };
+  checkProcessing({ name: wanted.name ?? wanted.title ?? "", processing }, api.lacks);
   let vault = wanted.vaultId ? await api.getVault(wanted.vaultId) : null;
   if (!vault) {
     const title = wanted.title ?? "";
@@ -67,6 +72,7 @@ export async function addVault(config: AdapterConfig, wanted: NewVault, print: P
     vaultId: vault.id,
     children: wanted.children ?? false,
     protected: closed,
+    processing,
     // A copy, so a later change in Knowz by somebody else does not steer the agents.
     save: wanted.save ?? vault.description.slice(0, MAX_RULE_CHARS),
     search: wanted.search ?? "",
@@ -120,6 +126,17 @@ export async function renewAccount(old: string | undefined, signIn: (old: string
   return profile;
 }
 
+/** Refuses a choice that this way to a vault cannot do, because Knowz would do something else without a word. */
+export function checkProcessing({ name, processing }: Pick<VaultConfig, "name" | "processing">, lacks: readonly Ability[]): void {
+  const { index, summary, graph } = processing;
+  if (lacks.includes("processing") && (!index || summary || graph)) {
+    throw new MemoryError("unsupported", `"${name}" is in a file on this computer. A summary, the graph and the choice of the search index are only there for a vault in Knowz.`);
+  }
+  if (lacks.includes("steps") && (!index || summary !== graph)) {
+    throw new MemoryError("unsupported", `"${name}" is connected by MCP. There, the summary and the graph go on or off only together, and the search index is always on.`);
+  }
+}
+
 /** Asks Knowz about a new account, and about each vault that is new or that an agent can write to for the first time. */
 export async function checkVaults(before: AdapterConfig, after: AdapterConfig, storeFor: (profile: string) => MemoryStore): Promise<void> {
   const written = (config: AdapterConfig) =>
@@ -127,6 +144,7 @@ export async function checkVaults(before: AdapterConfig, after: AdapterConfig, s
   const key = (vault: AdapterConfig["vaults"][number], config: AdapterConfig) =>
     `${vault.profile} ${vault.vaultId.toLowerCase()} ${written(config).has(vault.name)}`;
   const known = new Set(before.vaults.map((vault) => key(vault, before)));
+  for (const vault of after.vaults) checkProcessing(vault, storeFor(vault.profile).lacks);
   if (after.profile !== before.profile) await storeFor(after.profile).account();
   await Promise.all(
     after.vaults

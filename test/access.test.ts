@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import * as rules from "../settings/access.js";
+import { USUAL } from "../src/config.ts";
 
 /**
  * One account. "Customers" has a line that includes the vaults below it: Acme (with Rollout below) has no line,
@@ -8,7 +9,7 @@ import * as rules from "../settings/access.js";
  */
 function draftOf() {
   const vault = (id: string, name: string, parentId: string | null = null, more = {}) => ({ id, name, parentId, description: `About ${name}`, canRead: true, canWrite: true, notes: 0, ...more });
-  const line = (name: string, vaultId: string, more = {}) => ({ name, profile: "work", vaultId, children: false, protected: false, save: "", search: "", ...more });
+  const line = (name: string, vaultId: string, more = {}) => ({ name, profile: "work", vaultId, children: false, protected: false, processing: { ...rules.USUAL }, save: "", search: "", ...more });
   return {
     accounts: [
       { profile: "work", label: "Work", vaults: [vault("T", "Team"), vault("C", "Customers"), vault("A", "Acme", "C"), vault("R", "Rollout", "A"), vault("B", "Birch", "C"), vault("F", "Finance", null, { canWrite: false }), vault("V10", "Vault 10"), vault("V9", "Vault 9")] },
@@ -30,7 +31,7 @@ test("a vault follows the nearest line above it, and its own line decides alone"
   assert.deepEqual(levels(draft, "R"), ["write", "write", "none"]);
   assert.equal(rules.levelOf(draft, draft.agents[0], "R").from.name, "customers");
   assert.deepEqual(levels(draft, "B"), ["none", "none", "none"]);
-  draft.vaults.push({ name: "acme", profile: "work", vaultId: "A", children: false, protected: false, save: "", search: "" });
+  draft.vaults.push({ name: "acme", profile: "work", vaultId: "A", children: false, protected: false, processing: { ...rules.USUAL }, save: "", search: "" });
   assert.deepEqual(levels(draft, "R"), ["none", "none", "none"]);
 });
 
@@ -39,7 +40,7 @@ test("a change of one agent leaves the others as they were", () => {
   rules.setLevel(draft, [draft.agents[0]], "A", "read");
   assert.deepEqual(levels(draft, "A"), ["read", "write", "none"]);
   assert.deepEqual(levels(draft, "R"), ["read", "write", "none"]);
-  assert.deepEqual(draft.vaults.at(-1), { name: "acme", profile: "work", vaultId: "A", children: true, protected: false, save: "About Acme", search: "" });
+  assert.deepEqual(draft.vaults.at(-1), { name: "acme", profile: "work", vaultId: "A", children: true, protected: false, processing: rules.USUAL, save: "About Acme", search: "" });
   // The other account has a vault with the same name.
   rules.setLevel(draft, draft.agents, "H", "read");
   assert.equal(draft.vaults.at(-1).name, "acme-2");
@@ -92,9 +93,10 @@ test("lines without a use go away, except where they close a vault", () => {
   const draft = draftOf();
   rules.setLevel(draft, [draft.agents[0]], "V10", "read");
   rules.setLevel(draft, [draft.agents[0]], "V10", "none");
-  draft.vaults.push({ name: "rule", profile: "work", vaultId: "V9", children: false, protected: false, save: "My own words", search: "" });
+  draft.vaults.push({ name: "rule", profile: "work", vaultId: "V9", children: false, protected: false, processing: { ...rules.USUAL }, save: "My own words", search: "" });
+  rules.setStep(rules.addLine(draft, "A"), "summary", true);
   rules.tidy(draft);
-  assert.deepEqual(draft.vaults.map((line: any) => line.name), ["team", "customers", "birch", "rule"]);
+  assert.deepEqual(draft.vaults.map((line: any) => line.name), ["team", "customers", "birch", "rule", "acme"]);
 });
 
 test("the changes in words name every vault that somebody gains or loses", () => {
@@ -111,6 +113,25 @@ test("the changes in words name every vault that somebody gains or loses", () =>
     'Birch: agents call it "birch-and-sons"',
   ]);
   assert.deepEqual(rules.changesOf(saved, draftOf()), []);
+});
+
+test("what Knowz makes from new memories is in the changes, and by MCP the summary and the graph go together", () => {
+  assert.deepEqual({ ...rules.USUAL }, { ...USUAL });
+  const saved = draftOf();
+  const draft = draftOf();
+  const line = rules.lineOf(draft, "T");
+  rules.setStep(line, "summary", true);
+  assert.deepEqual(line.processing, { index: true, summary: true, graph: false });
+  assert.deepEqual(rules.lineOf(draft, "C").processing, rules.USUAL);
+  assert.deepEqual(rules.changesOf(saved, draft), ["Team: new memories get a summary"]);
+  rules.setStep(line, "index", false);
+  rules.setStep(line, "graph", true);
+  assert.deepEqual(rules.changesOf(saved, draft), ["Team: new memories get no chunks and no search index", "Team: new memories get a summary", "Team: new memories go into the graph"]);
+  const together = rules.lineOf(draft, "B");
+  rules.setStep(together, "graph", true, true);
+  assert.deepEqual(together.processing, { index: true, summary: true, graph: true });
+  rules.setStep(together, "summary", false, true);
+  assert.deepEqual(together.processing, rules.USUAL);
 });
 
 test("rows go from the top down, in the order of their names", () => {

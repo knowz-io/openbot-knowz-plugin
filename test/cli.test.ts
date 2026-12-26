@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
+import { randomUUID } from "node:crypto";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -253,6 +254,61 @@ test("commands bind agents to vaults and write the rules", async (t) => {
   assert.equal((await run("vault", "remove", "acme")).code, 0);
   assert.deepEqual(config().agents[0].also, []);
   assert.match((await run("new-agents", "private")).out, /New agents: saves to a new vault for each/u);
+});
+
+test("each vault says what Knowz makes from its memories, also from those that are there already", async (t) => {
+  const { knowz, run, config } = await setUp(t);
+  await run("start", "--manual", "--account", "bot");
+  const chosen = (name: string) => config().vaults.find((vault: { name: string }) => vault.name === name).processing;
+  const usual = { index: true, summary: false, graph: false };
+  assert.deepEqual(chosen("openbot-memory"), usual);
+
+  const acme = knowz.addVault("Acme");
+  assert.match((await run("vault", "add", "acme", "--vault", acme, "--summary", "--graph")).out, /Knowz makes from new memories: chunks and search index, summary, graph\./u);
+  assert.deepEqual(chosen("acme"), { index: true, summary: true, graph: true });
+  const changed = await run("vault", "set", "acme", "--no-graph");
+  assert.match(changed.out, /Knowz makes from new memories: chunks and search index, summary\.[\s\S]*vault process acme/u);
+  assert.deepEqual(chosen("acme"), { ...usual, summary: true });
+  assert.doesNotMatch((await run("vault", "set", "acme", "--save", "Acme things")).out, /Knowz makes/u);
+  assert.match((await run("vault", "set", "acme", "--no-index", "--no-summary")).out, /Knowz makes from new memories: nothing\. Agents find them by words only\./u);
+  await run("vault", "set", "acme", "--index", "--summary");
+  const shown = await run("show");
+  assert.match(shown.out, /openbot-memory .*\n.*\n {4}Knowz makes: chunks and search index\n/u);
+  assert.match(shown.out, /acme .*\n.*\n {4}Knowz makes: chunks and search index, summary\n/u);
+  assert.deepEqual(JSON.parse((await run("show", "--json")).out).vaults[1].processing, { ...usual, summary: true });
+
+  const note = (more: object) => {
+    const id = randomUUID();
+    knowz.items.set(id, { id, title: "A note", content: "A note", vaultId: acme, filePath: `openbot-memory/${id}`, updatedAt: "2026-12-01T00:00:00Z", ...more });
+    return id;
+  };
+  assert.match((await run("vault", "process", "acme")).out, /no memory of an OpenBot agent/u);
+  const ids = [note({}), note({ filePath: "openbot-memory/from-openbot/m1" })];
+  note({ filePath: "docs/written-by-a-person.md" });
+  const asked = await run("vault", "process", "acme");
+  assert.equal(asked.code, 0, asked.out);
+  assert.match(asked.out, /2 memories of OpenBot agents in "acme"\. Knowz would make: chunks and search index, summary\.[\s\S]*Nothing was changed\.[\s\S]*--yes/u);
+  assert.deepEqual(knowz.runs, []);
+  const done = await run("vault", "process", "acme", "--yes");
+  assert.equal(done.code, 0, done.out);
+  assert.match(done.out, /Knowz works on 2 memories now/u);
+  assert.deepEqual(knowz.runs.map(({ id }) => id).sort(), ids.sort());
+  assert.match((await run("vault", "process", "nowhere")).out, /no vault "nowhere"/u);
+});
+
+test("a file on this computer has no summary and no graph", async (t) => {
+  const { run, config } = await setUp(t);
+  await run("account", "add", "--route", "local");
+  await run("start", "--manual", "--account", "local");
+  const before = JSON.stringify(config());
+  for (const args of [["vault", "set", "openbot-memory", "--summary"], ["vault", "add", "home", "--create", "Home", "--graph"], ["vault", "process", "openbot-memory"]]) {
+    const refused = await run(...args);
+    assert.equal(refused.code, 1, refused.out);
+    assert.match(refused.out, /is in a file on this computer/u);
+  }
+  assert.equal(JSON.stringify(config()), before);
+  assert.doesNotMatch((await run("vaults")).out, /Home/u);
+  assert.doesNotMatch((await run("show")).out, /Knowz makes/u);
 });
 
 test("an agent cannot be bound to a vault that its sign-in cannot write to", async (t) => {

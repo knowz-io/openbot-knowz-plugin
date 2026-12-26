@@ -88,7 +88,7 @@ test("an account is ready at once, and its file is readable only by its owner", 
   const file = localFile("local");
   assert.equal(file, join(process.env.KNOWZ_OPENBOT_DIR!, "local", "local.db"));
   const store = storeFor("local");
-  assert.deepEqual([store.route, store.lacks], ["local", ["meaning"]]);
+  assert.deepEqual([store.route, store.lacks], ["local", ["processing", "meaning"]]);
   assert.deepEqual(await store.account(), { workspace: "This computer", email: "" });
   await storeFor("local-2").account();
   const { id } = await store.createVault("Home", "");
@@ -410,7 +410,7 @@ test("a save that the disk does not take is an error, and so is a folder that ca
 
 test("search by meaning finds other words, also at the end of a long note", async (t) => {
   const { store, model, vault, save, ask } = await withModel(t);
-  assert.deepEqual(store.lacks, []);
+  assert.deepEqual(store.lacks, ["processing"]);
   assert.deepEqual(await ask("When does the boat depart?"), { found: [], complete: true });
   assert.equal(model.texts.length, 0, "an empty vault needs no model");
   await save("The harbor ferry leaves at nine.");
@@ -600,7 +600,7 @@ test("the settings page makes such an account and a vault in it, and does not si
   assert.equal((await call("sign-in", { route: "local" }, session)).json.page, "");
   let state = (await call("sign-in", null, session)).json;
   for (let round = 0; round < 50 && state.state === "waiting"; round += 1) state = (await call("sign-in", null, session)).json;
-  assert.deepEqual(state.account, { profile: "local", label: "This computer", lacks: ["meaning"], vaults: [] });
+  assert.deepEqual(state.account, { profile: "local", label: "This computer", lacks: ["processing", "meaning"], vaults: [] });
   const made = await call("vaults", { profile: "local", title: "Recipes", description: "" }, session);
   assert.deepEqual([made.status, made.json.name, (await storeFor("local").listVaults()).length], [200, "Recipes", 1]);
   const again = await call("sign-in", { renew: "local" }, session);

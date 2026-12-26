@@ -8,6 +8,7 @@ Each account on this computer has one way to its memories. An agent can use vaul
 | Memories are | In your Knowz vaults | In your Knowz vaults | In a file on this computer |
 | Save, search, correct, list | Yes | Yes | Yes |
 | Search by meaning | Yes | Yes | With a model server of your own, else by words |
+| Summary and graph | You choose each one | Both or none | No |
 | Forget a memory | Yes | No | Yes |
 | Bring old memories of OpenBot | Yes | No | Yes |
 | You choose the vaults at the sign-in | Yes | No | |
