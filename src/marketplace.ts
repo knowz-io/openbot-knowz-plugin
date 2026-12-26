@@ -25,7 +25,7 @@ const HOME = "https://github.com/knowz-io/openbot-knowz-plugin";
 /** How long the first answer of a sign-in waits for the address and the code. */
 const PAGE_MS = 20_000;
 /** How long a later answer waits for an approval that the user has just given. */
-const APPROVED_MS = 8_000;
+const APPROVED_MS = 15_000;
 /** A sign-in that ended before that does not belong to this chat. */
 const SIGN_IN_MS = 30 * 60_000;
 const NODE = "22.18";
