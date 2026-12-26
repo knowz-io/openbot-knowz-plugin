@@ -260,22 +260,27 @@ test("each vault says what Knowz makes from its memories, also from those that a
   const { knowz, run, config } = await setUp(t);
   await run("start", "--manual", "--account", "bot");
   const chosen = (name: string) => config().vaults.find((vault: { name: string }) => vault.name === name).processing;
-  const usual = { index: true, summary: false, graph: false };
+  const usual = { index: true, summary: false, summaryFrom: 2000, graph: false };
   assert.deepEqual(chosen("openbot-memory"), usual);
 
   const acme = knowz.addVault("Acme");
-  assert.match((await run("vault", "add", "acme", "--vault", acme, "--summary", "--graph")).out, /Knowz makes from new memories: chunks and search index, summary, graph\./u);
-  assert.deepEqual(chosen("acme"), { index: true, summary: true, graph: true });
+  assert.match((await run("vault", "add", "acme", "--vault", acme, "--summary", "--graph")).out, /Knowz makes from new memories: chunks and search index, entities and graph, summary from 2000 characters\./u);
+  assert.deepEqual(chosen("acme"), { ...usual, summary: true, graph: true });
   const changed = await run("vault", "set", "acme", "--no-graph");
-  assert.match(changed.out, /Knowz makes from new memories: chunks and search index, summary\.[\s\S]*vault process acme/u);
+  assert.match(changed.out, /Knowz makes from new memories: chunks and search index, summary from 2000 characters\.[\s\S]*vault process acme/u);
   assert.deepEqual(chosen("acme"), { ...usual, summary: true });
   assert.doesNotMatch((await run("vault", "set", "acme", "--save", "Acme things")).out, /Knowz makes/u);
   assert.match((await run("vault", "set", "acme", "--no-index", "--no-summary")).out, /Knowz makes from new memories: nothing\. Agents find them by words only\./u);
-  await run("vault", "set", "acme", "--index", "--summary");
+  // A length also asks for the summary.
+  assert.match((await run("vault", "set", "acme", "--index", "--summary-from", "0")).out, /chunks and search index, summary\./u);
+  assert.deepEqual(chosen("acme"), { ...usual, summary: true, summaryFrom: 0 });
+  for (const wrong of ["long", "-1", "8001", "1.5", ""]) assert.match((await run("vault", "set", "acme", `--summary-from=${wrong}`)).out, /--summary-from needs a number of characters from 0 to 8000/u);
+  assert.match((await run("vault", "set", "acme", "--no-summary", "--summary-from", "9")).out, /do not go together/u);
+  await run("vault", "set", "acme", "--summary-from", "5");
   const shown = await run("show");
   assert.match(shown.out, /openbot-memory .*\n.*\n {4}Knowz makes: chunks and search index\n/u);
-  assert.match(shown.out, /acme .*\n.*\n {4}Knowz makes: chunks and search index, summary\n/u);
-  assert.deepEqual(JSON.parse((await run("show", "--json")).out).vaults[1].processing, { ...usual, summary: true });
+  assert.match(shown.out, /acme .*\n.*\n {4}Knowz makes: chunks and search index, summary from 5 characters\n/u);
+  assert.deepEqual(JSON.parse((await run("show", "--json")).out).vaults[1].processing, { ...usual, summary: true, summaryFrom: 5 });
 
   const note = (more: object) => {
     const id = randomUUID();
@@ -287,7 +292,7 @@ test("each vault says what Knowz makes from its memories, also from those that a
   note({ filePath: "docs/written-by-a-person.md" });
   const asked = await run("vault", "process", "acme");
   assert.equal(asked.code, 0, asked.out);
-  assert.match(asked.out, /2 memories of OpenBot agents in "acme"\. Knowz would make: chunks and search index, summary\.[\s\S]*Nothing was changed\.[\s\S]*--yes/u);
+  assert.match(asked.out, /2 memories of OpenBot agents in "acme"\. Knowz would make: chunks and search index, summary from 5 characters\.[\s\S]*Nothing was changed\.[\s\S]*--yes/u);
   assert.deepEqual(knowz.runs, []);
   const done = await run("vault", "process", "acme", "--yes");
   assert.equal(done.code, 0, done.out);

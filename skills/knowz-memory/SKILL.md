@@ -63,5 +63,6 @@ If you do not have these tools, tell the user to run `knowz-openbot connect` in 
 - Some notes come from people, not from you. Change only what the user asked for, and leave the rest of the note as it is. Delete a note only when the user names it.
 - A protected or read-only vault cannot be changed, and the user wants that. Do not use another way, such as the `knowz` command or a script, and do not save a copy with other content in another vault. Tell the user what should change there.
 - Other agents and people can have the same vaults. Do not call a memory private unless the user told you so.
-- If a memory has no summary or is not in the graph, the user did not switch that on for its vault. `knowz_memory_status` shows it as `knowz_makes`. Do not guess another reason. The user changes it on the settings page.
+- `also_about` in a search result names people and places from the best matches. The last memories are there because of them, so an answer can need two: one says who comes on Friday, another what that person cannot eat. Check that both are about the same person.
+- If a memory has no summary or is not in the graph, the user did not switch that on for its vault, or it is shorter than the vault wants for a summary. `knowz_memory_status` shows it as `knowz_makes`. Do not guess another reason. The user changes it on the settings page.
 - You cannot give yourself a vault or change a rule. The user does that on the settings page. `knowz_memory_settings` opens it, and so does the command `knowz-openbot settings`.

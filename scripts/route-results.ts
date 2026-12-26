@@ -16,7 +16,7 @@ interface Run {
 const folder = new URL("../docs/route-results/", import.meta.url);
 const ORDER = ["api", "mcp", "local"];
 const runs = readdirSync(folder)
-  .filter((name) => name.endsWith(".json") && !name.startsWith("search-"))
+  .filter((name) => name.endsWith(".json") && !/^(?:search|graph)-/u.test(name))
   .map((name) => JSON.parse(readFileSync(new URL(name, folder), "utf8")) as Run)
   .sort((one, other) => ORDER.indexOf(one.route) - ORDER.indexOf(other.route) || nameOf(one).localeCompare(nameOf(other)));
 const titles = [...new Set(runs.flatMap((run) => run.rows.map(({ row }) => row)))];
@@ -39,6 +39,14 @@ const comparisons = readdirSync(folder)
   .map(({ name, near, far, facts, saveMs, readyMs, searchMs, server, date }) =>
     `| ${[name, `${near.first} / ${near.five} of ${facts}`, `${far.first} / ${far.five} of ${facts}`, saveMs || "under 1", readyMs, searchMs, `${date.slice(0, 10)}${server ? `, ${server}` : ""}`].join(" | ")} |`,
   );
+
+interface Asked {
+  answered: number;
+  memories: number;
+  searchMs: number;
+}
+const graph = JSON.parse(readFileSync(new URL("graph-api.json", folder), "utf8")) as { server: string; date: string; notes: number; questions: number; without: Asked; with: Asked };
+const asked = (name: string, { answered, memories, searchMs }: Asked) => `| ${name} | ${answered} of ${graph.questions} | ${memories} | ${searchMs} |`;
 
 function nameOf({ route, variant, level }: Run): string {
   return `${route}${variant ? `, ${variant}` : ""} (${level})`;
@@ -70,6 +78,17 @@ ${table(({ result }) => (result === "fail" ? "**FAIL**" : result))}
 | | Same words | Other words | Save, ms | Ready for a search by meaning, ms | Search, ms | |
 | --- | --- | --- | --- | --- | --- | --- |
 ${comparisons.join("\n")}
+
+## What the graph gives to a search
+
+\`scripts/compare-graph.ts\` asks questions whose answer is one step away. "Which food must I leave out for the dinner guest on the second of April?" finds only who comes on that day. Another memory says what this person cannot eat, and eleven more say the same about others. With the graph, the search reads the names that Knowz found in the best match and searches once more with them.
+
+| | The answer is among the memories found | Memories in a result | Search, ms |
+| --- | --- | --- | --- |
+${asked("Without the graph", graph.without)}
+${asked("With the graph", graph.with)}
+
+${graph.date.slice(0, 10)}, ${graph.notes} memories, ${graph.server}. The time is the middle one of all searches.
 
 ## Time in ms, and requests to the server
 

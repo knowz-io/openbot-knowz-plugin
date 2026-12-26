@@ -128,12 +128,12 @@ export async function renewAccount(old: string | undefined, signIn: (old: string
 
 /** Refuses a choice that this way to a vault cannot do, because Knowz would do something else without a word. */
 export function checkProcessing({ name, processing }: Pick<VaultConfig, "name" | "processing">, lacks: readonly Ability[]): void {
-  const { index, summary, graph } = processing;
+  const { index, summary, summaryFrom, graph } = processing;
   if (lacks.includes("processing") && (!index || summary || graph)) {
-    throw new MemoryError("unsupported", `"${name}" is in a file on this computer. A summary, the graph and the choice of the search index are only there for a vault in Knowz.`);
+    throw new MemoryError("unsupported", `"${name}" is in a file on this computer. A summary, entity extraction with the graph, and the choice of the search index are only there for a vault in Knowz.`);
   }
-  if (lacks.includes("steps") && (!index || summary !== graph)) {
-    throw new MemoryError("unsupported", `"${name}" is connected by MCP. There, the summary and the graph go on or off only together, and the search index is always on.`);
+  if (lacks.includes("steps") && (!index || summary !== graph || summaryFrom !== USUAL.summaryFrom)) {
+    throw new MemoryError("unsupported", `"${name}" is connected by MCP. There, the summary and the graph go on or off only together, for memories of any length, and the search index is always on.`);
   }
 }
 

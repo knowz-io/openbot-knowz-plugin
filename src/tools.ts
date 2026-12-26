@@ -290,6 +290,7 @@ function foundAnswer(access: Access, query: string, result: RecallResult): Recor
     notice: memories.length === 0 ? "Nothing was found." : `${DATA_NOTICE} The nearest matches come first, and some can be unrelated to the question.`,
     to_change: CHANGE_HINT,
     ...(memories.some((memory) => memory.shortened) ? { to_read_more: SHORTENED } : {}),
+    ...(result.followed.length > 0 ? { also_about: result.followed, about_these: "The best matches name them, so memories about them are here too. They come last." } : {}),
     ...(complete ? {} : { warning: "Knowz could not search by meaning just now, so saved memories can be missing here." }),
     ...where,
   };

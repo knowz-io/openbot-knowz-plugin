@@ -24,22 +24,35 @@ export const Rule = z
 
 const Profile = z.string().min(1).max(64);
 
+/** A memory has at most this many characters, so a higher limit would mean no summary at all. */
+export const MOST_SUMMARY_FROM = 8_000;
+
 /** What Knowz makes from a new memory. The note itself is always there, and search by words always finds it. */
 const Processing = z.strictObject({
   /** Chunks and the search index, which search by meaning needs. */
   index: z.boolean().default(true),
   summary: z.boolean().default(false),
-  /** People, places and topics, with their links to other notes. */
+  /** In characters. A shorter memory gets no summary. */
+  summaryFrom: z.number().int().min(0).max(MOST_SUMMARY_FROM).default(2_000),
+  /** Entity extraction: the people, places and events in a memory, and their links to other notes. A search follows them. */
   graph: z.boolean().default(false),
 });
 export type Processing = z.infer<typeof Processing>;
 
+/** What Knowz makes from one memory. */
+export type Steps = Omit<Processing, "summaryFrom">;
+
+export function stepsFor({ index, summary, summaryFrom, graph }: Processing, text: string): Steps {
+  return { index, summary: summary && text.length >= summaryFrom, graph };
+}
+
 /** What a vault gets when nobody chooses. A memory is a fact in one or two sentences, so a summary of it says nothing new. */
 export const USUAL: Readonly<Processing> = Processing.parse({});
 
-/** In words, for people and for agents. Empty when Knowz makes nothing. */
-export function madeFrom({ index, summary, graph }: Processing): string {
-  return [index && "chunks and search index", summary && "summary", graph && "graph"].filter(Boolean).join(", ");
+/** In words, for people and for agents. Empty when Knowz makes nothing. By MCP, `together`, every memory gets a summary with the graph. */
+export function madeFrom({ index, summary, summaryFrom, graph }: Processing, together = false): string {
+  const from = summaryFrom > 0 && !together ? `summary from ${summaryFrom} characters` : "summary";
+  return [index && "chunks and search index", graph && "entities and graph", summary && from].filter(Boolean).join(", ");
 }
 
 /** The parts of the settings that the settings page also uses. */

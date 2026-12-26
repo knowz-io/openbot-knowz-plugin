@@ -71,7 +71,7 @@
 <table>
 <thead><tr><th>You want to</th><th>Go to</th></tr></thead>
 <tbody>
-<tr><th>Choose what each agent can open, write rules, protect a vault, switch on summaries and the graph</th><td>The settings page</td></tr>
+<tr><th>Choose what each agent can open, write rules, protect a vault, switch on entity extraction, the graph and summaries</th><td>The settings page</td></tr>
 <tr><th>Add an account, or sign in again</th><td>The settings page, below the chart</td></tr>
 <tr><th>Connect a new agent, or copy old memories</th><td>The settings page, below the chart</td></tr>
 <tr><th>Save, search, correct or forget one fact</th><td>A chat with an agent</td></tr>
@@ -242,7 +242,7 @@
 <li><strong>What belongs here</strong> and <strong>When to look here</strong> are the two rules. See <a href="#rules">Write good rules</a>.</li>
 <li><strong>Name that agents use</strong> is a short name with lowercase letters, digits and hyphens.</li>
 <li><strong>Protected</strong> closes the vault for every change by an agent. The box is grey for a main vault. See <a href="#protect">Protect a vault</a>.</li>
-<li><strong>What Knowz makes from new memories</strong> has the search index, the summary and the graph. See <a href="#processing">Choose what Knowz makes</a>.</li>
+<li><strong>What Knowz makes from new memories</strong> has the search index, entity extraction with the graph, and the summary with its shortest length. See <a href="#processing">Choose what Knowz makes</a>.</li>
 <li><strong>Include the vaults below it</strong> gives agents the same access there, also to vaults made later. A vault below that has a setting of its own follows that instead.</li>
 <li><strong>For all agents at once</strong> sets one mark for all agents that are connected. Agents that have the vault as their main vault keep it. The column <strong>New agents</strong> does not change, so look at it too.</li>
 <li><strong>Remove its rules and all access</strong> also takes the protection away. If the vault is below one that includes the vaults below it, it follows that one again.</li>
@@ -292,13 +292,15 @@ knowz-openbot agent set Corporate --also acme</pre>
 <thead><tr><th>Step</th><th>What it gives</th><th>Without a choice</th></tr></thead>
 <tbody>
 <tr><th>Chunks and search index</th><td>Agents find a memory by its meaning. Without it, they find it only by its words.</td><td>On</td></tr>
-<tr><th>Summary</th><td>A short text about each memory, and tags. It helps with long ones.</td><td>Off</td></tr>
-<tr><th>Graph</th><td>People, places and topics, and how the memories belong together.</td><td>Off</td></tr>
+<tr><th>Entity extraction and graph</th><td>Knowz finds the people, places and events in each memory, and links what belongs together. A search follows the people and places from one memory to the next.</td><td>Off</td></tr>
+<tr><th>Summary</th><td>A shorter text about a long memory, and tags. You choose from which length on.</td><td>Off, and from 2,000 characters</td></tr>
 </tbody>
 </table>
-<pre>knowz-openbot vault set acme --summary --graph</pre>
+<pre>knowz-openbot vault set acme --graph --summary-from 2000</pre>
 <ul>
-<li><strong>The summary and the graph use the AI of your Knowz plan.</strong> A plan without AI leaves them out. Most memories are one or two sentences, so both are off until you want them.</li>
+<li><strong>The graph finds what is one step away.</strong> You ask: "Which food must I leave out for Friday's guest?" One memory says who comes on Friday, and another one what that person cannot eat. With the graph, the search follows the name and brings both. This works in a Knowz account, not by MCP, and it needs the search index.</li>
+<li><strong>A summary is for long memories.</strong> A summary of a text below 2,000 characters is often longer than the text itself, so a shorter memory gets none. Choose another length on the settings page or with <code>--summary-from</code>. 0 is for every memory. A memory that grows over the length gets its summary then.</li>
+<li><strong>Entities, the graph and summaries use the AI of your Knowz plan.</strong> A plan without AI leaves them out. So they are off until you want them.</li>
 <li><strong>A choice counts for new memories.</strong> To do the same with the memories that are there already, run <code>knowz-openbot vault process acme</code>. It says how many there are, and asks before it begins.</li>
 <li><strong>A corrected memory keeps what it had.</strong> A memory that an agent moves to a vault with more steps gets those steps too.</li>
 <li><strong>A file that you add to a memory in Knowz</strong> gets the same steps as that memory.</li>
@@ -324,7 +326,8 @@ knowz-openbot agent set Corporate --also acme</pre>
 <tr><th>Memories are</th><td>In your Knowz vaults</td><td>In your Knowz vaults</td><td>In a file on this computer</td></tr>
 <tr><th>Save, search, correct, list</th><td>Yes</td><td>Yes</td><td>Yes</td></tr>
 <tr><th>Search by meaning</th><td>Yes</td><td>Yes</td><td>With a model server of your own, else by words</td></tr>
-<tr><th>Summary and graph</th><td>You choose each one</td><td>Both or none</td><td>No</td></tr>
+<tr><th>Entity extraction with the graph, and summaries</th><td>You choose each one</td><td>Both or none</td><td>No</td></tr>
+<tr><th>Search follows people and places</th><td>Yes, with the graph</td><td>No</td><td>No</td></tr>
 <tr><th>Forget a memory</th><td>Yes</td><td>No</td><td>Yes</td></tr>
 <tr><th>Copy the old memories of OpenBot</th><td>Yes</td><td>No</td><td>Yes</td></tr>
 <tr><th>Limit the sign-in to some vaults</th><td>Yes</td><td>No</td><td>No sign-in</td></tr>
@@ -476,7 +479,7 @@ knowz-openbot agent set Shopper --also home</pre>
 <tr><th>The icon shows a message and no page</th><td>The message says what is wrong. If you cannot find a reason, run <code>knowz-openbot doctor</code>.</td></tr>
 <tr><th>Knowz memory is not set up</th><td><code>knowz-openbot start</code></td></tr>
 <tr><th>The settings were changed in another place</th><td>Load the settings page again, then make your change.</td></tr>
-<tr><th>A memory has no summary, or is not in the graph</th><td>Both are off until you <a href="#processing">switch them on for the vault</a>. Knowz then also says for such a note that its processing plan is off.</td></tr>
+<tr><th>A memory has no summary, or is not in the graph</th><td>Both are off until you <a href="#processing">switch them on for the vault</a>. A memory that is shorter than the length in the window of the vault gets no summary either. Knowz then also says for such a note that its processing plan is off.</td></tr>
 <tr><th>A save is not confirmed</th><td>Ask the agent to search for the fact before it saves it again.</td></tr>
 </tbody>
 </table>
@@ -639,8 +642,9 @@ knowz-openbot serve</pre>
 <tr><th><code>--search &lt;rule&gt;</code></th><td>When to look here</td></tr>
 <tr><th><code>--children</code></th><td>Include the vaults below it. <code>--no-children</code> takes that back.</td></tr>
 <tr><th><code>--protect</code></th><td>Agents can read it, and none can change it. <code>--no-protect</code> opens it again, and then you give write access again.</td></tr>
-<tr><th><code>--summary</code></th><td>Knowz writes a summary of each new memory. <code>--no-summary</code> stops that.</td></tr>
-<tr><th><code>--graph</code></th><td>New memories go into the graph. <code>--no-graph</code> stops that.</td></tr>
+<tr><th><code>--graph</code></th><td>Entity extraction and the graph: Knowz finds the people, places and events in new memories, and a search follows them. <code>--no-graph</code> stops that.</td></tr>
+<tr><th><code>--summary</code></th><td>Knowz writes a summary of each new memory that is long enough. <code>--no-summary</code> stops that.</td></tr>
+<tr><th><code>--summary-from &lt;characters&gt;</code></th><td>The shortest memory that gets a summary, from 0 to 8000. Without it, 2000. It also switches the summary on.</td></tr>
 <tr><th><code>--no-index</code></th><td>No chunks and no search index, so agents find new memories only by their words. <code>--index</code> takes that back.</td></tr>
 </tbody>
 </table>

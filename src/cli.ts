@@ -12,6 +12,7 @@ import {
   configReader,
   loadConfig,
   madeFrom,
+  MOST_SUMMARY_FROM,
   newAgent,
   newAgentKey,
   type Processing,
@@ -80,8 +81,10 @@ const USAGE = `knowz-openbot ${VERSION}: Knowz as the memory of OpenBot agents
   vault add <name> [--account <account>] (--vault <id> | --create <title>) [--save <rule>] [--search <rule>] [--children] [--protect | --no-protect]
   vault set <name> [--save <rule>] [--search <rule>] [--children | --no-children] [--protect | --no-protect] [--rename <name>]
                                          A protected vault can be read by agents, and never changed
-    [--summary] [--graph] [--no-index]   What Knowz makes from new memories, for add and set. Usual: only chunks and the search index.
-                                         --no-summary, --no-graph and --index take a choice back
+    [--graph] [--summary] [--no-index]   What Knowz makes from new memories, for add and set. Usual: only chunks and the search index.
+                                         --graph is entity extraction and the graph, and a search then also follows people and places.
+                                         --no-graph, --no-summary and --index take a choice back
+    [--summary-from <characters>]        A summary only of memories with this length or more. Usual: 2000. For all of them: 0
   vault process <name> [--yes]           Let Knowz do the same with the memories of agents that are there already
   vault remove <name>                    The vault and its memories stay in Knowz
   agent set <agent>... | --all [--like <agent>] [--main <vault>] [--also <vault>] [--read <vault>] [--drop <vault>]
@@ -144,6 +147,7 @@ async function main(argv: string[]): Promise<void> {
       protect: { type: "boolean" },
       index: { type: "boolean" },
       summary: { type: "boolean" },
+      "summary-from": { type: "string" },
       graph: { type: "boolean" },
       rename: { type: "string" },
       main: { type: "string" },
@@ -286,10 +290,11 @@ async function main(argv: string[]): Promise<void> {
       if (!values.vault === !values.create) throw usage("Use --vault <id>, or --create <title> for a new Knowz vault.");
       const profile = values.account ? accountNamed(await listAccounts(profilesOf(config)), values.account) : config.profile;
       const { vault, create, save, search, children } = values;
-      const added = await addVault(config, { name: wanted, profile, vaultId: vault, title: create, description: save, save, search, children, protected: values.protect, processing: stepsIn(values) }, print);
+      const chosen = processingIn(values);
+      const added = await addVault(config, { name: wanted, profile, vaultId: vault, title: create, description: save, save, search, children, protected: values.protect, processing: chosen }, print);
       saveConfig(config);
       print(`Added "${added.name}". Belongs here: ${added.save || "no rule yet"}`);
-      if (Object.keys(stepsIn(values)).length > 0) printMade(added);
+      if (Object.keys(chosen).length > 0) printMade(added);
       return print(`No agent uses it yet. Next: knowz-openbot agent set <agent> ${added.protected ? "--read" : "--also"} ${added.name}`);
     }
     case "vault set": {
@@ -300,14 +305,14 @@ async function main(argv: string[]): Promise<void> {
       if (rename !== undefined) renameVault(config, vault.name, checkedName(VaultName, rename, "vault set <name> --rename <name>"));
       const limited = protect ? protectVault(config, vault) : [];
       if (protect === false) vault.protected = false;
-      const steps = stepsIn(values);
-      Object.assign(vault.processing, steps);
+      const chosen = processingIn(values);
+      Object.assign(vault.processing, chosen);
       const { lacks } = storeFor(vault.profile);
       checkProcessing(vault, lacks);
       saveConfig(config);
       if (limited.length > 0) print(`These agents could change it, and can only read it now: ${limited.join(", ")}.`);
       print(`Changed "${vault.name}". Agents use it from their next chat.`);
-      if (Object.keys(steps).length === 0) return;
+      if (Object.keys(chosen).length === 0) return;
       printMade(vault);
       return print(`The memories that are there already stay as they are.${lacks.includes("origins") ? "" : ` To do the same with them: knowz-openbot vault process ${vault.name}`}`);
     }
@@ -442,14 +447,22 @@ async function main(argv: string[]): Promise<void> {
   }
 }
 
-/** Only the steps that the person named. */
-function stepsIn({ index, summary, graph }: { index?: boolean; summary?: boolean; graph?: boolean }): Partial<Processing> {
-  return { ...(index !== undefined && { index }), ...(summary !== undefined && { summary }), ...(graph !== undefined && { graph }) };
+/** Only what the person named. A length for the summary also asks for the summary. */
+function processingIn({ index, summary, graph, "summary-from": from }: { index?: boolean; summary?: boolean; graph?: boolean; "summary-from"?: string }): Partial<Processing> {
+  if (from !== undefined && summary === false) throw usage("--no-summary and --summary-from do not go together.");
+  if (from !== undefined && !(/^\d{1,5}$/u.test(from) && Number(from) <= MOST_SUMMARY_FROM)) throw usage(`--summary-from needs a number of characters from 0 to ${MOST_SUMMARY_FROM}.`);
+  return {
+    ...(index !== undefined && { index }),
+    ...(summary !== undefined && { summary }),
+    ...(from !== undefined && { summary: true, summaryFrom: Number(from) }),
+    ...(graph !== undefined && { graph }),
+  };
 }
 
-function printMade({ processing }: VaultConfig): void {
-  print(`Knowz makes from new memories: ${madeFrom(processing) || "nothing"}.${processing.index ? "" : " Agents find them by words only."}`);
-  if (processing.summary || processing.graph) print("The summary and the graph use the AI of your Knowz plan. A plan without AI leaves them out.");
+function printMade({ profile, processing }: VaultConfig): void {
+  print(`Knowz makes from new memories: ${madeFrom(processing, routeOf(profile) === "mcp") || "nothing"}.${processing.index ? "" : " Agents find them by words only."}`);
+  if (processing.summary || processing.graph) print("Entities, the graph and summaries use the AI of your Knowz plan. A plan without AI leaves them out.");
+  if (processing.graph && !processing.index) print("Without the search index, a search does not follow the people and places.");
 }
 
 /** Notes of people stay as they are. Without a person at the terminal, the yes is the option --yes. */
@@ -532,7 +545,7 @@ function show(config: AdapterConfig, json: boolean): void {
     print(`  ${name}${closed ? " (protected)" : ""}  account ${profile}, Knowz vault ${vaultId}${children ? " and the ones below it" : ""}`);
     print(`    Belongs here: ${save || "no rule"}`);
     if (search) print(`    Look here for: ${search}`);
-    if (routeOf(profile) !== "local") print(`    Knowz makes: ${madeFrom(processing) || "nothing"}`);
+    if (routeOf(profile) !== "local") print(`    Knowz makes: ${madeFrom(processing, routeOf(profile) === "mcp") || "nothing"}`);
   }
   print("Agents");
   for (const agent of config.agents) showAgent(agent);

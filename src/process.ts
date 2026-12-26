@@ -1,4 +1,4 @@
-import type { Processing } from "./config.ts";
+import { type Processing, stepsFor } from "./config.ts";
 import { MemoryError, toMemoryError } from "./errors.ts";
 import { pause } from "./helpers.ts";
 import { settled } from "./memory.ts";
@@ -16,7 +16,7 @@ const LIMIT_WAITS = 8;
 
 /**
  * Asks Knowz to process notes that are there already. One note takes two requests, so the rest between two
- * leaves half of the Knowz limit for the agents.
+ * leaves half of the Knowz limit for the agents. A summary that depends on the length takes one more request.
  */
 export async function processNotes(
   store: MemoryStore,
@@ -27,10 +27,14 @@ export async function processNotes(
 ): Promise<ProcessResult> {
   const result: ProcessResult = { done: 0, failed: [] };
   let waits = 0;
+  const needsText = processing.summary && processing.summaryFrom > 0;
   for (const id of ids) {
     for (;;) {
       try {
-        await settled(() => store.process(id, processing));
+        const item = needsText ? await store.getItem(id) : null;
+        if (needsText && !item) throw new MemoryError("not-found", "Knowz has no such vault or memory.");
+        const steps = stepsFor(processing, item?.content ?? "");
+        await settled(() => store.process(id, steps));
         result.done += 1;
         progress(result.done);
         break;

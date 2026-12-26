@@ -1,10 +1,10 @@
 import { randomUUID } from "node:crypto";
-import { type Processing, USUAL } from "./config.ts";
+import { type Steps, USUAL } from "./config.ts";
 import type { KnowzSignIn } from "./credentials.ts";
 import { MemoryError } from "./errors.ts";
-import { asList, asRecord, parseJson, text } from "./helpers.ts";
+import { asList, asRecord, oneLine, parseJson, text } from "./helpers.ts";
 import { fetchWhole, OneAtATime, patientSend, type Reply, retryAfterMs } from "./http.ts";
-import type { MemoryStore } from "./store.ts";
+import type { ItemChange, MemoryStore } from "./store.ts";
 
 export interface Vault {
   id: string;
@@ -61,6 +61,7 @@ export interface KnowzApiOptions {
 }
 
 /** The folder of the notes that were memories of OpenBot. The rest of the path is the ID that OpenBot gave. */
+const MOST_NAME_CHARS = 80;
 const ORIGINS = "openbot-memory/from-openbot";
 /** The folder of all notes that this program makes. */
 const OWN = "openbot-memory";
@@ -119,14 +120,14 @@ export class KnowzApi implements MemoryStore {
    * The unique path makes a second attempt safe: when the first answer was lost, Knowz returns
    * the item that the first attempt made. A note with an origin has the same path in every run.
    */
-  async createItem(vaultId: string, title: string, content: string, origin?: Origin, processing: Processing = USUAL): Promise<string> {
+  async createItem(vaultId: string, title: string, content: string, origin?: Origin, steps: Steps = USUAL): Promise<string> {
     const operation = origin?.id ?? randomUUID();
     const body = {
       title,
       content,
       vaultId,
       type: "Note",
-      ...planOf(processing),
+      ...planOf(steps),
       filePath: `${origin ? ORIGINS : OWN}/${operation}`,
       contentHash: operation,
       // The day that Knowz shows, and the day that words like "tomorrow" in the text refer to.
@@ -150,17 +151,26 @@ export class KnowzApi implements MemoryStore {
     };
   }
 
-  async updateItem(
-    id: string,
-    change: { title?: string; content?: string; vaultId?: string; changeReason: string },
-  ): Promise<void> {
-    // Without a word about enrichment, a note keeps the processing that it had, such as its summary.
-    dataOf(await this.#send("PUT", itemPath(id), { body: change }));
+  async updateItem(id: string, change: ItemChange, steps: Steps = USUAL, anew = false): Promise<void> {
+    // Without a word about enrichment, a note keeps the steps that it had, such as its summary.
+    dataOf(await this.#send("PUT", itemPath(id), { body: anew ? { ...change, ...planOf(steps) } : change }));
+  }
+
+  async namesIn(id: string): Promise<string[]> {
+    const reply = await this.#send("GET", `${itemPath(id)}/linked-entities`);
+    // An older server does not know the address.
+    if (reply.status === 404) return [];
+    const data = asRecord(dataOf(reply));
+    const linked = [...asList(data?.people), ...asList(data?.places)].map((entry) => text(asRecord(entry)?.name));
+    // Knowz links a person only when it is sure who that is. A name alone is still what the note is about.
+    // A name comes from the text of a note, so it can be anything. A real one is short.
+    const names = [...asList(data?.pendingPersonNames).map(text), ...linked].map(oneLine);
+    return [...new Set(names)].filter((name) => name !== "" && name.length <= MOST_NAME_CHARS);
   }
 
   /** A change of the plan alone starts nothing, so this asks for a run too. An older Knowz server does every step in that run. */
-  async process(id: string, processing: Processing): Promise<void> {
-    dataOf(await this.#send("PUT", itemPath(id), { body: planOf(processing) }));
+  async process(id: string, steps: Steps): Promise<void> {
+    dataOf(await this.#send("PUT", itemPath(id), { body: planOf(steps) }));
     const reply = await this.#send("POST", `${itemPath(id)}/regenerate`, { body: { useStoredPlan: true } });
     // A sign-in for chosen vaults gets the same answer here as one that ended.
     if (reply.status === 401 && (await this.account().catch(() => null))) {
@@ -277,7 +287,7 @@ export class KnowzApi implements MemoryStore {
 }
 
 /** Without a choice this says what it always said, so a server of any version understands it. */
-function planOf({ index, summary, graph }: Processing): object {
+function planOf({ index, summary, graph }: Steps): object {
   if (index && !summary && !graph) return { enrichment: false };
   return { processingPlan: { version: 1, summarize: summary, extractEntities: graph, buildLocalRetrieval: index, indexInAzureSearch: index } };
 }
