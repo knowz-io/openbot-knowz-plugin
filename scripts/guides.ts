@@ -29,7 +29,7 @@ const VERSIONS = {
   manual: { "manual.html": "To read", "manual-lookup.html": "To look something up", "manual-paper.html": "On paper" },
 };
 const SHOTS: Record<string, string> = {
-  icon: "The icon Knowz Memory - OpenBot, a white brain on blue, in the Applications folder.",
+  icon: "The icon Knowz Memory - OpenBot, a white capsule K with a mint dot on a blue rounded square, in the Applications folder.",
   knows: "OpenBot with the settings of the agent Shopper on the right. Under Knows: Memory, Hindsight, and Hindsight server, 127.0.0.1:8791.",
   market: "The Marketplace of OpenBot with the page Apps and the button Add custom. On the left, under Your apps: Knowz memory of Shopper, knowz-shopper, and the same for two more agents.",
   chart: "The settings page: a chart with one row for each vault and one column for each agent. A mark shows what the agent can do in the vault.",
@@ -133,7 +133,7 @@ interface Page {
   className?: string;
 }
 
-const BRAIN = /<svg class="mark"[\s\S]*?<\/svg>/u.exec(readFileSync(new URL("../settings/page.html", import.meta.url), "utf8"))![0].replace(' class="mark"', "");
+const LOGO_MARK = /<svg class="mark"[\s\S]*?<\/svg>/u.exec(readFileSync(new URL("../settings/page.html", import.meta.url), "utf8"))![0].replace(' class="mark"', "");
 
 function page({ title, about, styles, scripts = [], body, className }: Page): string {
   return `<!DOCTYPE html>
@@ -155,7 +155,7 @@ ${scripts.map((name) => `<script>\n{\n${name.split("+").map(read).join("")}}\n</
 `;
 }
 
-const brand = `<a class="brand" href="index.html">${BRAIN}${PRODUCT}</a>`;
+const brand = `<a class="brand" href="index.html">${LOGO_MARK}${PRODUCT}</a>`;
 
 function versions(guide: keyof typeof VERSIONS, current: string): string {
   const links = Object.entries(VERSIONS[guide]).map(([file, name]) => `<a href="${file}"${file === current ? ' aria-current="page"' : ""}>${name}</a>`);
@@ -175,7 +175,7 @@ function index({ version }: Context): string {
     about: "Getting started and the complete manual, each in three versions.",
     styles: ["base.css", "index.css"],
     body: `<main>
-<p class="brand">${BRAIN}${PRODUCT}</p>
+<p class="brand">${LOGO_MARK}${PRODUCT}</p>
 <h1>Your agents remember in Knowz. These guides show you how.</h1>
 ${rows.map((row) => `<section><div><h2>${row.title}</h2><p>${row.about}</p></div><ul>${cells(row)}</ul></section>`).join("\n")}
 <p>The versions of a guide say the same. Take the one that fits what you do now.</p>
@@ -243,7 +243,7 @@ function startPaper(context: Context): string {
     styles: ["base.css", "paper.css", "getting-started-paper.css"],
     scripts: ["paper.js"],
     body: `${printBar("getting-started", "getting-started-paper.html")}
-<main class="paper"><div class="head">${BRAIN}<h1>Getting started with ${PRODUCT}</h1></div>
+<main class="paper"><div class="head">${LOGO_MARK}<h1>Getting started with ${PRODUCT}</h1></div>
 <div class="columns">${context.steps.map(step).join("\n")}</div>
 ${legal(context.version)}</main>`,
   });

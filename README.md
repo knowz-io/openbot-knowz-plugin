@@ -1,3 +1,8 @@
+<picture>
+<source media="(prefers-color-scheme: dark)" srcset="./assets/brand/knowz-wordmark-dark-blue.svg">
+<img src="./assets/brand/knowz-wordmark-light.svg" alt="Knowz" width="190">
+</picture>
+
 # Knowz Memory for OpenBot
 
 **Give your [OpenBot](https://github.com/openbot-hub/openbot) agents one memory that you control.** What they learn goes to [Knowz](https://knowz.io), or to a file on your Mac, and not to a database that only OpenBot can read. It works with whichever model runs the agent.
