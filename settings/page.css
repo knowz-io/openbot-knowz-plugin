@@ -7,8 +7,9 @@
   --ink: light-dark(#16203a, #e8ecf8);
   --quiet: light-dark(#55607b, #a3aece);
   --line: light-dark(#d2d9e5, #303c63);
-  --key: light-dark(#4b48d6, #a9abff);
-  --on-key: light-dark(#ffffff, #12173a);
+  --key: light-dark(#2563eb, #60a5fa);
+  --on-key: light-dark(#ffffff, #0e1a2e);
+  --k-hub: light-dark(#0d946f, #77e6c2);
   --brass: light-dark(#96640c, #e9b951);
   --on-brass: light-dark(#ffffff, #2a1c00);
   --fine: light-dark(#1d7a50, #63cf9b);
@@ -29,7 +30,10 @@ code { font: .9em ui-monospace, Menlo, monospace; overflow-wrap: anywhere; }
 .problem { color: var(--stop); }
 
 header { display: flex; align-items: center; gap: .6rem; padding: .9rem 2rem; background: var(--sheet); border-bottom: 1px solid var(--line); }
-.mark { width: 1.6rem; flex: none; fill: none; stroke: var(--key); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.mark { width: 1.6rem; flex: none; fill: none; }
+.mark .k-stem { fill: var(--key); stroke: none; }
+.mark .k-arm { stroke: var(--key); fill: none; }
+.mark .k-hub { fill: var(--k-hub); stroke: none; }
 .product { font-weight: 600; white-space: nowrap; }
 #health { margin-left: auto; text-align: right; font-size: .9rem; color: var(--quiet); }
 #health::before { content: ""; display: inline-block; width: .6rem; height: .6rem; margin-right: .45rem; border-radius: 50%; background: var(--fine); }
